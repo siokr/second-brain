@@ -119,6 +119,15 @@
 
 ---
 
+### D24｜仓库初始化并连接 GitHub 私有远程
+- **结论**：本地 `git init -b main` 完成第一次 commit（文档 + `.gitignore` + `.gitattributes` + `.env.example`）；随后安装 GitHub CLI 并通过 device flow 由用户本人授权，创建**私有**仓库 `siokr/second-brain` 并推送 `main`。
+- **提交者身份**：仓库级 `user.name = siokr` / `user.email = 1986064008@qq.com`（仅本仓库生效，未改全局配置）。
+- **理由**：当前环境原本无 `gh` CLI 与凭据；认证必须由用户本人完成，agent 不接触 token。device flow 是唯一不需要把 token 交给 agent 的方式。
+- **换行策略**：`.gitattributes` 统一 `text=auto eol=lf`，Windows 脚本保留 CRLF，二进制类型显式标记。
+- **仓库可见性**：私有，符合 D17（答辩后再转公开）。
+
+---
+
 ## 待定问题
 
 - Q24 每周可投入时间（决定切片粒度与整体节奏）。
