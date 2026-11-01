@@ -1,0 +1,56 @@
+:root {
+  color-scheme: dark;
+
+  --bg: #0e1013;
+  --panel: #14171c;
+  --line: #23272f;
+  --line-strong: #2f343d;
+  --text: #e7e9ee;
+  --muted: #8b93a1;
+  --dim: #5d6470;
+  --accent: #d8a657;
+  --ok: #6fbf8f;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei',
+    'PingFang SC', sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Code', 'JetBrains Mono', Consolas, 'Microsoft YaHei',
+    monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  user-select: none;
+}
+
+::selection {
+  background: rgba(216, 166, 87, 0.22);
+}
+
+h1,
+h2,
+p,
+ul {
+  margin: 0;
+}
+
+ul {
+  padding: 0;
+  list-style: none;
+}

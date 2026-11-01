@@ -1,0 +1,105 @@
+import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron'
+import { join } from 'node:path'
+import { APP_ID, APP_NAME, APP_STAGE, IPC, type AppInfo } from '../shared/app-info'
+
+/** electron-vite 在 dev 模式下注入；打包后为空。 */
+const DEV_SERVER_URL = process.env['ELECTRON_RENDERER_URL']
+const isDev = !app.isPackaged
+
+/**
+ * 应急开关：某些机器上 GPU 子进程起不来（安全软件 / 驱动 / 受限目录），
+ * Chromium 会直接 FATAL 退出。置 SECOND_BRAIN_DISABLE_GPU=1 改用软件渲染，
+ * 牺牲一点图形性能，换取能正常打开窗口。
+ */
+const disableGpu = process.env['SECOND_BRAIN_DISABLE_GPU'] === '1'
+if (disableGpu) app.disableHardwareAcceleration()
+
+let mainWindow: BrowserWindow | null = null
+
+function registerIpc(): void {
+  ipcMain.handle(IPC.APP_INFO, (): AppInfo => {
+    return {
+      name: APP_NAME,
+      version: app.getVersion(),
+      stage: APP_STAGE,
+      electron: process.versions.electron,
+      chrome: process.versions.chrome,
+      node: process.versions.node,
+      platform: process.platform,
+      isDev
+    }
+  })
+}
+
+function createWindow(): void {
+  mainWindow = new BrowserWindow({
+    width: 1280,
+    height: 840,
+    minWidth: 960,
+    minHeight: 640,
+    show: false,
+    autoHideMenuBar: true,
+    backgroundColor: '#0e1013',
+    title: APP_NAME,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      // 安全基线：渲染进程拿不到 Node，一切能力只能通过 preload 显式暴露
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      spellcheck: false
+    }
+  })
+
+  mainWindow.once('ready-to-show', () => {
+    mainWindow?.show()
+  })
+
+  // 外链交给系统浏览器；应用内不开新窗口、不跳转
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (DEV_SERVER_URL && url.startsWith(DEV_SERVER_URL)) return
+    event.preventDefault()
+  })
+
+  mainWindow.on('closed', () => {
+    mainWindow = null
+  })
+
+  if (DEV_SERVER_URL) {
+    void mainWindow.loadURL(DEV_SERVER_URL)
+  } else {
+    void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+  }
+}
+
+// 单实例：第二次启动直接聚焦已有窗口，避免两个进程写同一个数据库
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.focus()
+  })
+
+  void app.whenReady().then(() => {
+    app.setAppUserModelId(APP_ID)
+    Menu.setApplicationMenu(null)
+    registerIpc()
+    createWindow()
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    })
+  })
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit()
+  })
+}

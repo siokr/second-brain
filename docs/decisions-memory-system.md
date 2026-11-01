@@ -133,6 +133,34 @@
 - **重要**：该配置**仅存在于本机 `.git/config`，不会入库、不影响协作者**。它是一次网络绕行，不是架构决策。
 - **风险**：GitHub 若更换 IP，推送会再次失败，需重新指定可达 IP；`/etc/hosts` 需管理员权限，未采用。
 - **待办**：若长期不稳定，考虑改用 SSH over 443（`ssh.github.com:443`，已验证端口可达），但需生成并上传 SSH key。
+- **状态更新（2026-11-01）**：用户更换网络后 `github.com:443` 直连恢复（HTTP 200，约 1.2s），该 `http.curloptResolve` 配置**已删除**（`git config --unset` 已核实为空），当前推送走 HTTPS 直连。上面这段绕行只作为「再次断连时」的备用手段保留，不再是当前状态。
+
+### D26｜本机环境：工作区文件的 Low 完整性标签会让 Electron GPU 进程起不来
+- **现象**：`npm run dev` 中 Vite 正常，Electron 启动后连续报
+  `GPU process launch failed: error_code=18`，随后 `FATAL ... GPU process isn't usable. Goodbye.`，窗口不出现。
+  在 agent 沙箱内更早失败：静默 `exit 3`（Chromium 在跑主进程 JS 之前就退了，所以什么都打不出来）。
+- **已排除（同机、同 exe 内容的对照实验）**：
+  - **中文路径不是原因**：exe 放 `C:\temp`，cwd 与 app 路径都指向中文项目目录 → GPU 正常（4 个进程、0 报错）
+  - userData 被污染不是原因：用同一份 `AppData\Roaming\second-brain` 从外部启动 → 正常
+  - 显卡驱动不是原因：同一台机器从外部目录启动 GPU 进程能起
+  - 唯一变量：`electron.exe` 是否位于 DSH 工作区内
+- **真因**：DSH 会给工作区文件打 **Low 完整性标签**（ACL 中的 `Mandatory Label\Low Mandatory Level`）。
+  可执行文件带 Low 标签时，进程继承 Low IL；Chromium 的 GPU 沙箱需要创建窗口站 / 受限令牌，在 Low IL 下失败
+  （`error_code=18` 即沙箱创建的此类错误）。
+- **处置（已验证有效）**：把 electron 包显式改回 Medium
+  `icacls "node_modules\electron" /setintegritylevel "(OI)(CI)medium" /T /C`
+- **兜底**：主进程支持 `SECOND_BRAIN_DISABLE_GPU=1` → `app.disableHardwareAcceleration()`（软件渲染，绕开 GPU 进程）。
+  只作为修不动权限时的退路；M2 粒子可视化需要 GPU，届时应修标签而不是长期依赖这个开关。
+- **风险**：升级 / 重装 electron 后需要重做；DSH 重开会给新建文件重新打 Low，`npm install` 后若复现，重跑上面那行。
+- **目录命名**：用户决定把项目目录从「毕业大作业」改为 `second-brain`。这是路径健壮性的额外考虑（非本次故障的原因，见上面的排除项），改名需在 DSH 之外进行（工作区句柄会锁住目录）。
+
+---
+
+### D27｜GitHub 凭据：HTTPS 为主，SSH key 已生成但未上传，不授予 `admin:public_key`
+- **结论**：远程一律走 HTTPS（凭据在系统 keyring，`gh` token scopes = `gist, read:org, repo`）。`~/.ssh/id_ed25519` 已生成（ed25519、无口令）但**未注册到 GitHub**；用户明确不为 `gh` 追加 `admin:public_key` 权限。
+- **验证**：`gh auth status` → logged in as siokr / protocol https / 无 `admin:public_key`；`ssh -T -p 443 git@ssh.github.com` → `Permission denied (publickey)`，证明该 key 未上传。
+- **理由**：`admin:public_key` 能增删账号内**所有** SSH 公钥，比 `repo` 更敏感；而当前 HTTPS 直连正常，SSH 只是备用通道，「等真坏了再做也不迟」。
+- **影响**：那把 key 处于闲置状态，不影响任何开发与推送；日后若要切 SSH，由用户自己在 https://github.com/settings/keys 粘贴 `~/.ssh/id_ed25519.pub`，不需要给 agent 任何额外权限。
 
 ---
 

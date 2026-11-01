@@ -60,9 +60,10 @@
 
 ## 5. 当前状态（会随进度更新）
 
-- **阶段**：仅文档，**尚未开始编码**
-- **下一步**：`S0 工程骨架`（Electron + Vue3 + TS + Vite 脚手架、GitHub 私有仓库、`.gitignore`）
+- **阶段**：S0 工程骨架已跑通并存档（`npm run dev` 出窗口、IPC 往返正常；`npm run build` 双端类型检查 + 三端产物全绿）
+- **下一步**：`S1 数据模型与仓储层`（`role / branch / entry / ref / template / attachment / weight_stat` + `schema_version` 迁移 + 可插拔加密接口）
 - **已冻结**：M1 功能清单（见 `docs/m1-plan.md`）。新需求一律进 M2，不插队。
+- **本机环境注意**：工作区文件的 Low 完整性标签会让 Electron GPU 进程起不来，修法见 `docs/decisions-memory-system.md` D26
 
 ---
 
