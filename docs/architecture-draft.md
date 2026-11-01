@@ -32,10 +32,13 @@ Branch（分支）      id, parent_id, name, template_id?, security_override?
 Template（模板）    id, name, fields[], merged_into?
 Entry（条目）       id, primary_branch_id, title, body_md, template_id,
                     fields{...}, roles[], security, created_at, updated_at
-Ref（旁支软引用）   id, entry_id, branch_id, weight_manual?, weight_auto
+Ref（旁支软引用）   id, entry_id, branch_id, weight_manual?, note?, created_at, updated_at, deleted_at
 Attachment（附件）  id, entry_id, sha256, filename, mime, size, parsed?
-WeightStat（权重）  target_type, target_id, visit_count, last_visit, ref_count
+WeightStat（权重）  target_type, target_id, visit_count, last_visit_at, ref_in_count, updated_at
 ```
+
+通用约定（D28）：主键 `TEXT` UUID v4；时间 `INTEGER` epoch 毫秒；所有业务表带 `deleted_at` 软删除；
+权重不进库（`weight_auto` 读时计算，`weight_manual` 优先）。
 
 ### 2.2 关键规则
 
@@ -187,7 +190,7 @@ AI 提议：分支路径 + 模板 + 字段值 + 摘要
 - **外壳**：Electron
 - **前端**：Vue3 + TypeScript + Vite
 - **本地服务**：Node（Electron 主进程）
-- **数据库**：SQLite + SQLCipher（`better-sqlite3` 或 `sql.js` 视加密支持而定）
+- **数据库**：SQLite，走 Node/Electron 内置 `node:sqlite`（D28，零原生构建）；S8 接加密时换带 SQLCipher 的驱动或退字段级加密，只改仓储层下的 `Database` 接口
 - **加密**：`libsodium` / `node:crypto`（Argon2id + XChaCha20-Poly1305）
 - **AI**：可插拔 provider（DeepSeek / OpenAI 兼容），key 存本地加密配置
 - **代码托管**：**GitHub 私有仓库**（开发期正常使用 git / issue / Actions，答辩后转公开）

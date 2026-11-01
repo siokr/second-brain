@@ -1,7 +1,7 @@
 # 个人记忆管理系统 · 决策记录
 
 > 记录规则：每确定一条，追加「结论 + 理由」。未定的进「待定问题」区。
-> 强度：拷打（可调）。状态：讨论中，未开始实现。
+> 强度：拷打（可调）。状态：S0 工程骨架已实现并存档（2026-11-01），S1 数据层进行中。
 
 ---
 
@@ -161,6 +161,31 @@
 - **验证**：`gh auth status` → logged in as siokr / protocol https / 无 `admin:public_key`；`ssh -T -p 443 git@ssh.github.com` → `Permission denied (publickey)`，证明该 key 未上传。
 - **理由**：`admin:public_key` 能增删账号内**所有** SSH 公钥，比 `repo` 更敏感；而当前 HTTPS 直连正常，SSH 只是备用通道，「等真坏了再做也不迟」。
 - **影响**：那把 key 处于闲置状态，不影响任何开发与推送；日后若要切 SSH，由用户自己在 https://github.com/settings/keys 粘贴 `~/.ssh/id_ed25519.pub`，不需要给 agent 任何额外权限。
+
+### D28｜S1 数据层约定：`node:sqlite` 驱动、UUID v4、epoch ms、软删除、权重读时算
+- **驱动**：用 Node/Electron 内置的 `node:sqlite`（`DatabaseSync`），不引入 `better-sqlite3` / `sql.js`。
+  实测：Electron 45 内置 Node 24.22.1 与系统 Node 22.21.1 都能直接建表、执行 `exp()` 等数学函数。
+- **理由**：D20 的核心诉求是"别卡在编译期依赖"。`node:sqlite` 零原生构建、零 electron-rebuild，
+  `npm install` 不会因为 node-gyp 失败而停工。代价是它的 API 仍标 experimental（Node 大版本间可能变动），
+  因此**仓储层与 SQL 之间统一包一层 `Database` 接口**：S8 接加密时换驱动（或退化为字段级加密）只改这一层。
+- **主键**：`TEXT`，UUID v4（`crypto.randomUUID()`）。排序一律靠 `created_at`，不引入 UUIDv7。
+- **时间**：`INTEGER` epoch 毫秒（UTC）。不用 ISO 字符串——避免时区换算与字典序排序的坑。
+- **删除**：所有业务表带 `deleted_at INTEGER NULL`，默认软删除；硬删只出现在用户显式"彻底删除"路径里。
+  理由：D16 的只读镜像需要靠软删除判断"这条已经没了"，硬删会让镜像无从得知。
+- **权重不落库**：`ref.weight_auto` 这一列取消。`weight_manual` 非空则用它的值，否则读时按公式算：
+
+  ```
+  auto      = 0.45·recency + 0.35·frequency + 0.20·inrefs
+  recency   = 0.5 ^ (距上次访问天数 / 14)          // 半衰期两周
+  frequency = min(1, log10(1 + visit_count) / 2)    // 100 次访问封顶
+  inrefs    = min(1, ln(1 + ref_in_count) / ln(6))  // 5 次被引用封顶
+  ```
+
+  常数集中在一个文件里，调参不改表。理由：D11 的首版量级是几十到几百条，物化没有收益，
+  反而要处理"每次访问回写全表"的一致性问题。
+- **`ref.note`**：新增可选文本字段，记"为什么把这条挂到这个分支"（半年后自己看不懂是常态），不强制填。
+- **`weight_stat.ref_in_count`**：语义统一为"有多少东西指向我"——对条目 = 被几个分支旁支引用；
+  对分支 = 挂了多少条目（主路径 + 旁支）。
 
 ---
 
