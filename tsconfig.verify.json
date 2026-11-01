@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "out/verify",
+    "rootDir": ".",
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "isolatedModules": false,
+    "declaration": false,
+    "sourceMap": false
+  },
+  "include": ["main/db/**/*.ts", "main/repos/**/*.ts", "main/crypto/**/*.ts", "shared/**/*.ts", "scripts/**/*.ts"]
+}

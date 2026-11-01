@@ -63,9 +63,9 @@
 
 ## 5. 当前状态（会随进度更新）
 
-- **阶段**：S0 工程骨架已跑通并存档（`npm run dev` 出窗口、IPC 往返正常；`npm run build` 双端类型检查 + 三端产物全绿；tag `s0`）
-- **S1 代码完成，等确认后存档**：`main/db`、`main/repos`、`main/crypto`、`scripts/`、`shared/domain.ts`、`shared/weight.ts` 共 1570 行，全部**未提交**；验收命令 `npm run verify:s1`（期望最后一行 `✅ S1 验收通过：36 项断言`）跑通后，我说"可以"才 `git add` + `git commit`
-- **下一步**：确认 S1 → 存档并打 tag `s1` → 按 `docs/m1-plan.md` 进 S2 / S3
+- **S0 已存档**（tag `s0`）：`npm run dev` 出窗口、IPC 往返正常；`npm run build` 双端类型检查 + 三端产物全绿
+- **S1 已存档**（tag `s1`）：`main/db` 8 张表 + `schema_version` 迁移、`main/repos` 7 个仓储、`main/crypto` 加密插槽（no-op）、`scripts/verify-s1.ts`。验收命令 `npm run verify:s1` → 最后一行 `✅ S1 验收通过：36 项断言`
+- **下一步**：S3 条目录入（按 `docs/m1-plan.md` 的推进顺序 S1 → **S3** → S2，别照切片表的行序跳）
 - **已冻结**：M1 功能清单（见 `docs/m1-plan.md`）。新需求一律进 M2，不插队。
 - **本机环境注意**：工作区文件的 Low 完整性标签会让 Electron GPU 进程起不来，修法见 `docs/decisions-memory-system.md` D26
 

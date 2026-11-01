@@ -16,7 +16,7 @@
 | 切片 | 内容 | 状态 | 怎么自己验 |
 |---|---|---|---|
 | S0 | 工程骨架 + 安全基线 | ✅ 完成 | `npm run build` → 退出码 0，`out/` 下三端产物齐全 |
-| S1 | 数据模型与仓储层 | 🟡 本机已跑通，**未存档** | `npm run verify:s1` → `✅ S1 验收通过：36 项断言` |
+| S1 | 数据模型与仓储层 | ✅ 完成 | `npm run verify:s1` → `✅ S1 验收通过：36 项断言` |
 
 切片顺序与验收标准见 [`docs/m1-plan.md`](docs/m1-plan.md)；已定结论见
 [`docs/decisions-memory-system.md`](docs/decisions-memory-system.md)（**动手前必读**）。
@@ -29,6 +29,7 @@
 | 2026-11-01 | `npm run build` | 退出码 0；`out/renderer/assets/index-*.js` 160.99 kB |
 | 2026-11-01 | `npm run verify:s1` | 36 项断言通过（建角色 → 建分支 → 建条目 → 关库 → 重开 → 读回） |
 | 2026-11-01 | `npm run dev` | 主进程日志 `[db] …\second-brain.db · schema v1`；进程列表出现标题 `Second Brain` 的窗口进程 |
+| 2026-11-01 | `npm run preview` | 三端产物构建完成（退出码 0）并起窗口，进程表出现标题 `Second Brain` 的进程，无 GPU 报错 |
 
 > 最后一行有实拍为证：Electron 45.2.1 / Chromium 156.0.8078.75，标题栏与 S0 验收项同屏。
 >
@@ -52,7 +53,7 @@ npm install        # 首次安装（会下载 Electron 可执行文件，体积�
 npm run dev        # 开发：Vite dev server + Electron 窗口，支持热更新
 npm run typecheck  # 主进程 + 渲染进程双端类型检查
 npm run build      # 类型检查 + 打包到 out/
-npm run preview    # 用打包产物启动 Electron（本机未验证，见文末）
+npm run preview    # 用打包产物启动 Electron
 npm run verify:s1  # S1 验收脚本：建库→写数据→关库→重开→读回（随 S1 一起存档）
 ```
 
@@ -183,9 +184,7 @@ docs/             决策记录、架构草案、M1 切片计划
 
 | 项 | 缺什么证据 | 为什么 |
 |---|---|---|
-| `npm run preview` | 本次没跑 | 和 `dev` 走同一条构建链，但不是同一条启动链 |
 | GPU 兜底开关 `SECOND_BRAIN_DISABLE_GPU=1` | 本机这次没复现 GPU 故障，开关效果未复测 | 沿用的是 D26 当时的验证结论 |
-| S1 的 36 项断言 | 跑的是本机临时库，**S1 尚未存档** | 存档前不要把上表当成已发布状态 |
 | 加密（S8）、只读镜像（S5）、AI 回填（S6） | 未实现 | README 里只作为设计陈述出现，一律不带 ✅ |
 
 > 原「`npm run dev` 窗口可见性」一项已有实拍截图，已移出本表（见上）。

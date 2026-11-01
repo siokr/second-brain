@@ -22,5 +22,5 @@
       "@shared/*": ["shared/*"]
     }
   },
-  "include": ["main/**/*.ts", "preload/**/*.ts", "shared/**/*.ts", "electron.vite.config.ts"]
+  "include": ["main/**/*.ts", "preload/**/*.ts", "shared/**/*.ts", "scripts/**/*.ts", "electron.vite.config.ts"]
 }

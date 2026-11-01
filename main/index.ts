@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron'
 import { join } from 'node:path'
 import { APP_ID, APP_NAME, APP_STAGE, IPC, type AppInfo } from '../shared/app-info'
+import { openAppDatabase, type AppDatabase } from './db/index'
 
 /** electron-vite 在 dev 模式下注入；打包后为空。 */
 const DEV_SERVER_URL = process.env['ELECTRON_RENDERER_URL']
@@ -15,6 +16,19 @@ const disableGpu = process.env['SECOND_BRAIN_DISABLE_GPU'] === '1'
 if (disableGpu) app.disableHardwareAcceleration()
 
 let mainWindow: BrowserWindow | null = null
+let database: AppDatabase | null = null
+
+/** 真源库放在 userData 下；具体路径由 OS 决定，不进 Git（.gitignore 已挡住 *.db）。 */
+function openDatabase(): void {
+  const file = join(app.getPath('userData'), 'second-brain.db')
+  try {
+    database = openAppDatabase(file)
+    console.log(`[db] ${file} · schema v${database.migration.to}`)
+  } catch (err) {
+    // 打不开库不应让窗口起不来；错误要写清楚，别静默吞掉
+    console.error('[db] 打开或迁移失败', err)
+  }
+}
 
 function registerIpc(): void {
   ipcMain.handle(IPC.APP_INFO, (): AppInfo => {
@@ -91,12 +105,18 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     app.setAppUserModelId(APP_ID)
     Menu.setApplicationMenu(null)
+    openDatabase()
     registerIpc()
     createWindow()
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })
+  })
+
+  app.on('will-quit', () => {
+    database?.close()
+    database = null
   })
 
   app.on('window-all-closed', () => {
