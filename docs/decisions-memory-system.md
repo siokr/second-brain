@@ -126,6 +126,14 @@
 - **换行策略**：`.gitattributes` 统一 `text=auto eol=lf`，Windows 脚本保留 CRLF，二进制类型显式标记。
 - **仓库可见性**：私有，符合 D17（答辩后再转公开）。
 
+### D25｜github.com 直连不通，改用本地 curl resolve 覆盖（仅本机）
+- **现象**：`api.github.com` 可正常访问（HTTP 200），但 `github.com:443` 直连超时；DNS 解析到 `20.205.243.166` 后 TCP 建连即失败。`gh` 能建仓库，但 `git push` 连续三次报 `Failed to connect to github.com:443`。
+- **验证**：`140.82.113.3` 与 `140.82.112.3` 均可连通（HTTP 200）；`ssh.github.com:443` 与 `github.com:22` 端口可达。
+- **结论**：在本仓库 `.git/config` 中设置 `http.curloptResolve = github.com:443:140.82.113.3`，推送成功。
+- **重要**：该配置**仅存在于本机 `.git/config`，不会入库、不影响协作者**。它是一次网络绕行，不是架构决策。
+- **风险**：GitHub 若更换 IP，推送会再次失败，需重新指定可达 IP；`/etc/hosts` 需管理员权限，未采用。
+- **待办**：若长期不稳定，考虑改用 SSH over 443（`ssh.github.com:443`，已验证端口可达），但需生成并上传 SSH key。
+
 ---
 
 ## 待定问题
