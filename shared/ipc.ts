@@ -4,7 +4,8 @@
  * 规矩（沿袭 S0 的安全基线）：
  * - 一个方法一个通道，通道名集中在这里登记；
  * - preload 只暴露具体函数，不透传 ipcRenderer；
- * - 载荷类型两端共用，写错了在编译期就报。
+ * - 载荷类型两端共用，写错了在编译期就报；
+ * - 过桥的参数必须是普通值（D29）：Vue 的 reactive/ref 先拷贝再传。
  */
 import type {
   Attachment,
@@ -22,11 +23,20 @@ export const IPC = {
   ROLES_CREATE: 'data:roles:create',
   BRANCHES_LIST: 'data:branches:list',
   BRANCHES_CREATE: 'data:branches:create',
+  BRANCHES_RENAME: 'data:branches:rename',
+  BRANCHES_MOVE: 'data:branches:move',
+  BRANCHES_REMOVE: 'data:branches:remove',
+  BRANCH_WEIGHTS: 'data:branches:weights',
   ENTRIES_CREATE: 'data:entries:create',
   ENTRIES_LIST: 'data:entries:list',
   ATTACHMENTS_ADD: 'data:attachments:add',
   ATTACHMENTS_LIST: 'data:attachments:list',
-  WEIGHTS_TOUCH: 'data:weights:touch'
+  WEIGHTS_TOUCH: 'data:weights:touch',
+  REFS_ADD: 'data:refs:add',
+  REFS_LIST: 'data:refs:list-by-entry',
+  REFS_BY_BRANCH: 'data:refs:list-by-branch',
+  REFS_SET_WEIGHT: 'data:refs:set-weight',
+  REFS_REMOVE: 'data:refs:remove'
 } as const
 
 export interface CreateRolePayload {
@@ -38,6 +48,16 @@ export interface CreateBranchPayload {
   parentId: string | null
   name: string
   securityOverride?: SecurityLevel | null
+}
+
+export interface RenameBranchPayload {
+  branchId: string
+  name: string
+}
+
+export interface MoveBranchPayload {
+  branchId: string
+  parentId: string | null
 }
 
 export interface CreateEntryPayload {
@@ -62,6 +82,39 @@ export interface AddAttachmentResult {
   path: string
 }
 
+export interface AddRefPayload {
+  entryId: string
+  branchId: string
+  note?: string | null
+  /** 手填权重 0–1；不填 = 按公式自动 */
+  weightManual?: number | null
+}
+
+export interface SetRefWeightPayload {
+  refId: string
+  /** null = 清掉手填值，回到自动 */
+  weightManual: number | null
+}
+
+/** 一条旁支引用 + 它落到界面上的样子 */
+export interface RefDetail {
+  id: string
+  branchId: string
+  branchName: string
+  note: string | null
+  weightManual: number | null
+  weight: number
+  autoWeight: number
+}
+
+/** 某个分支下"挂在旁边"的条目（不是它的主路径） */
+export interface SideEntry {
+  refId: string
+  weight: number
+  note: string | null
+  entry: Entry
+}
+
 /** preload 通过 contextBridge 暴露给渲染进程的全部能力。 */
 export interface BridgeApi {
   getAppInfo(): Promise<AppInfo>
@@ -71,12 +124,23 @@ export interface BridgeApi {
 
   listBranches(roleId: string): Promise<Branch[]>
   createBranch(input: CreateBranchPayload): Promise<Branch>
+  renameBranch(input: RenameBranchPayload): Promise<Branch>
+  moveBranch(input: MoveBranchPayload): Promise<Branch>
+  removeBranch(branchId: string): Promise<void>
+  /** 分支 id → 自动权重（0–1），用来画分支热度的细条 */
+  branchWeights(roleId: string): Promise<Record<string, number>>
 
   createEntry(input: CreateEntryPayload): Promise<Entry>
   listEntries(branchId: string): Promise<Entry[]>
 
   addAttachment(input: AddAttachmentPayload): Promise<AddAttachmentResult>
   listAttachments(entryId: string): Promise<Attachment[]>
+
+  addRef(input: AddRefPayload): Promise<RefDetail>
+  listRefs(entryId: string): Promise<RefDetail[]>
+  listSideEntries(branchId: string): Promise<SideEntry[]>
+  setRefWeight(input: SetRefWeightPayload): Promise<RefDetail>
+  removeRef(refId: string): Promise<void>
 
   touchVisit(target: WeightTarget, id: string): Promise<void>
 }

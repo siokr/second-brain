@@ -18,6 +18,7 @@
 | S0 | 工程骨架 + 安全基线 | ✅ 完成 | `npm run build` → 退出码 0，`out/` 下三端产物齐全 |
 | S1 | 数据模型与仓储层 | ✅ 完成 | `npm run verify:s1` → `✅ S1 验收通过：36 项断言` |
 | S3 | 条目录入（手写） | ✅ 完成 | `npm run verify:s3` → `✅ S3 验收通过：22 项断言`；界面可写正文、选分支、挂附件 |
+| S2 | 分支树 UI（拖拽/改名/删除 + 旁支引用） | ✅ 完成 | `npm run verify:s2` → `✅ S2 验收通过：23 项断言`；界面可拖拽改层级、挂旁支、手填权重 |
 
 切片顺序与验收标准见 [`docs/m1-plan.md`](docs/m1-plan.md)；已定结论见
 [`docs/decisions-memory-system.md`](docs/decisions-memory-system.md)（**动手前必读**）。
@@ -33,6 +34,8 @@
 | 2026-11-01 | `npm run preview` | 三端产物构建完成（退出码 0）并起窗口，进程表出现标题 `Second Brain` 的进程，无 GPU 报错 |
 | 2026-11-01 | `npm run verify:s3` | 22 项断言通过（正文含 Markdown 原样落库 → 附件按 sha256 落盘 → 重开读回 → 磁盘文件比对） |
 | 2026-11-01 | 界面端到端（CDP 驱动真实点击） | 选角色 → 选分支 → 填标题正文 → 保存 → 挂附件：条目入库、列表刷新、附件写入 `attachments/b2/b28b90e0…`，sha256 与源文件一致 |
+| 2026-11-01 | `npm run verify:s2` | 23 项断言通过（拖拽防环、跨角色拒绝、移动后密级重算、删除三级保护、引用计数、手填权重覆盖） |
+| 2026-11-01 | 界面端到端（CDP 驱动真实点击） | 挂旁支（自动权重 0.08）→ 展开旁支（1）→ 重命名 → 拖「抽卡」到顶层 → 手填权重 0.6：界面显示 `0.60 · 手填`，库里 `weight_manual=0.6` |
 
 > 最后一行有实拍为证：Electron 45.2.1 / Chromium 156.0.8078.75，标题栏与 S0 验收项同屏。
 >
@@ -43,6 +46,13 @@
 > S3 界面实拍（CDP 驱动点击后：抽卡分支 3 条，附件已按 sha256 落盘，右侧给出完整落盘路径）：
 >
 > ![S3 工作区：角色 / 分支树 / 条目编辑 / 附件](docs/assets/s3-workspace.png)
+
+> S2 实拍两张：左边是拖拽后的层级（「抽卡」被拖成顶层）、改名结果与分支热度细条；
+> 右边是旁支引用面板（挂到另一个分支、写理由、手填权重 0.6）。
+>
+> ![S2 分支树：拖拽后的层级、改名、热度细条](docs/assets/s2-branch-tree.png)
+>
+> ![S2 旁支引用：挂到另一个分支 + 手填权重](docs/assets/s2-side-refs.png)
 
 ---
 
@@ -63,7 +73,8 @@ npm run build      # 类型检查 + 打包到 out/
 npm run preview    # 用打包产物启动 Electron
 npm run verify:s1  # S1 验收脚本：建库→写数据→关库→重开→读回（随 S1 一起存档）
 npm run verify:s3  # S3 验收脚本：正文落库 → 附件按 sha256 落盘 → 重开读回 → 磁盘文件校验
-npm run verify     # 一次跑完 S1 + S3 的验收
+npm run verify:s2  # S2 验收脚本：拖拽防环/跨角色、密级重算、删除保护、旁支引用与权重
+npm run verify     # 一次跑完 S1 + S3 + S2 的验收
 npm run seed:demo -- "C:/temp/second-brain-demo"  # 生成演示数据到指定目录（拒绝写已有库）
 ```
 
@@ -183,7 +194,7 @@ docs/             决策记录、架构草案、M1 切片计划
 
 ## 文档
 
-- [`docs/decisions-memory-system.md`](docs/decisions-memory-system.md) — 决策记录（已有 D1–D28，会继续长）
+- [`docs/decisions-memory-system.md`](docs/decisions-memory-system.md) — 决策记录（已有 D1–D29，会继续长）
 - [`docs/architecture-draft.md`](docs/architecture-draft.md) — 架构 v0.2（已定稿，结论以决策记录为准）
 - [`docs/m1-plan.md`](docs/m1-plan.md) — M1 实施切片与验收标准
 - [`AGENTS.md`](AGENTS.md) — 与 AI 协作的硬性约定
@@ -198,6 +209,8 @@ docs/             决策记录、架构草案、M1 切片计划
 |---|---|---|
 | GPU 兜底开关 `SECOND_BRAIN_DISABLE_GPU=1` | 本机这次没复现 GPU 故障，开关效果未复测 | 沿用的是 D26 当时的验证结论 |
 | 附件拖拽上传 | 无头环境模拟不了真实拖拽，只验了文件选择器那条路径 | 两条路径共用 `addFiles()`，风险低但没实测 |
+| 分支树的原生拖拽手势 | 用合成 `DragEvent` 验证了处理逻辑（dragstart → drop → 移动），没模拟"按住鼠标拖" | 逻辑已覆盖，手势可手动试一次 |
+| 同级分支排序 | 未实现（库里有 `sort` 字段，界面没做同层拖排序） | 属体验项，暂不影响 M1 闭环 |
 | 条目编辑 / 删除 | 未实现 | m1-plan 的 S3 只要求"能写、能选分支、能挂附件、存进库" |
 | 加密（S8）、只读镜像（S5）、AI 回填（S6） | 未实现 | README 里只作为设计陈述出现，一律不带 ✅ |
 

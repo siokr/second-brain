@@ -13,12 +13,22 @@ const bridge: BridgeApi = {
 
   listBranches: (roleId) => ipcRenderer.invoke(IPC.BRANCHES_LIST, roleId),
   createBranch: (input) => ipcRenderer.invoke(IPC.BRANCHES_CREATE, input),
+  renameBranch: (input) => ipcRenderer.invoke(IPC.BRANCHES_RENAME, input),
+  moveBranch: (input) => ipcRenderer.invoke(IPC.BRANCHES_MOVE, input),
+  removeBranch: (branchId) => ipcRenderer.invoke(IPC.BRANCHES_REMOVE, branchId),
+  branchWeights: (roleId) => ipcRenderer.invoke(IPC.BRANCH_WEIGHTS, roleId),
 
   createEntry: (input) => ipcRenderer.invoke(IPC.ENTRIES_CREATE, input),
   listEntries: (branchId) => ipcRenderer.invoke(IPC.ENTRIES_LIST, branchId),
 
   addAttachment: (input) => ipcRenderer.invoke(IPC.ATTACHMENTS_ADD, input),
   listAttachments: (entryId) => ipcRenderer.invoke(IPC.ATTACHMENTS_LIST, entryId),
+
+  addRef: (input) => ipcRenderer.invoke(IPC.REFS_ADD, input),
+  listRefs: (entryId) => ipcRenderer.invoke(IPC.REFS_LIST, entryId),
+  listSideEntries: (branchId) => ipcRenderer.invoke(IPC.REFS_BY_BRANCH, branchId),
+  setRefWeight: (input) => ipcRenderer.invoke(IPC.REFS_SET_WEIGHT, input),
+  removeRef: (refId) => ipcRenderer.invoke(IPC.REFS_REMOVE, refId),
 
   touchVisit: (target, id) => ipcRenderer.invoke(IPC.WEIGHTS_TOUCH, target, id)
 }

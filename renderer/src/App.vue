@@ -9,6 +9,7 @@ import {
   type Role,
   type SecurityLevel
 } from '@shared/domain'
+import type { RefDetail, SideEntry } from '@shared/ipc'
 import { renderMarkdown } from './lib/markdown'
 
 const SECURITY_LABEL: Record<SecurityLevel, string> = {
@@ -21,7 +22,10 @@ const SECURITY_LABEL: Record<SecurityLevel, string> = {
 const info = ref<AppInfo | null>(null)
 const roles = ref<Role[]>([])
 const branches = ref<Branch[]>([])
+const branchWeights = ref<Record<string, number>>({})
 const entries = ref<Entry[]>([])
+const sideEntries = ref<SideEntry[]>([])
+const showSide = ref(false)
 const activeRoleId = ref('')
 const activeBranchId = ref('')
 const error = ref<string | null>(null)
@@ -30,6 +34,16 @@ const busy = ref(false)
 const newRoleName = ref('')
 const newBranchName = ref('')
 const newBranchParent = ref('')
+
+const draggedBranchId = ref('')
+const dropTargetId = ref<string | null>(null)
+const editingBranchId = ref('')
+const editingName = ref('')
+
+const selectedEntry = ref<Entry | null>(null)
+const refs = ref<RefDetail[]>([])
+const refBranchId = ref('')
+const refNote = ref('')
 
 const draft = reactive({
   title: '',
@@ -79,6 +93,11 @@ const activeBranch = computed(() => branches.value.find((branch) => branch.id ==
 const rendered = computed(() => renderMarkdown(draft.bodyMd))
 const canSave = computed(() => draft.title.trim().length > 0 && activeBranchId.value !== '')
 
+function weightPercent(branchId: string): string {
+  const weight = branchWeights.value[branchId] ?? 0
+  return `${Math.round(weight * 100)}%`
+}
+
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
@@ -118,32 +137,62 @@ async function loadRoles(): Promise<void> {
 async function loadBranches(): Promise<void> {
   if (!activeRoleId.value) {
     branches.value = []
+    branchWeights.value = {}
     return
   }
   branches.value = await window.bridge.listBranches(activeRoleId.value)
+  branchWeights.value = await window.bridge.branchWeights(activeRoleId.value)
   if (!branches.value.some((branch) => branch.id === activeBranchId.value)) {
     activeBranchId.value = branches.value[0]?.id ?? ''
   }
   newBranchParent.value = ''
   await loadEntries()
+  await loadSide()
 }
 
 async function loadEntries(): Promise<void> {
   entries.value = activeBranchId.value ? await window.bridge.listEntries(activeBranchId.value) : []
 }
 
+async function loadSide(): Promise<void> {
+  sideEntries.value = activeBranchId.value ? await window.bridge.listSideEntries(activeBranchId.value) : []
+  showSide.value = false
+}
+
+async function loadRefs(entryId: string): Promise<void> {
+  refs.value = await window.bridge.listRefs(entryId)
+  if (!refBranchId.value) {
+    refBranchId.value = branches.value.find((branch) => branch.id !== selectedEntry.value?.primaryBranchId)?.id ?? ''
+  }
+}
+
 async function selectRole(roleId: string): Promise<void> {
   activeRoleId.value = roleId
   activeBranchId.value = ''
+  selectedEntry.value = null
   await run(loadBranches)
 }
 
 async function selectBranch(branchId: string): Promise<void> {
   activeBranchId.value = branchId
+  selectedEntry.value = null
   await run(async () => {
     await loadEntries()
+    await loadSide()
     await window.bridge.touchVisit('branch', branchId)
   })
+}
+
+async function selectEntry(entry: Entry): Promise<void> {
+  selectedEntry.value = entry
+  refBranchId.value = ''
+  refNote.value = ''
+  await run(() => loadRefs(entry.id))
+}
+
+function backToList(): void {
+  selectedEntry.value = null
+  refs.value = []
 }
 
 async function createRole(): Promise<void> {
@@ -174,9 +223,97 @@ async function createBranch(): Promise<void> {
     await loadBranches()
     activeBranchId.value = branch.id
     await loadEntries()
+    await loadSide()
   })
 }
 
+// ── 分支树：拖拽 / 重命名 / 删除 ─────────────────────────
+function onDragStart(branchId: string, event: DragEvent): void {
+  draggedBranchId.value = branchId
+  event.dataTransfer?.setData('text/plain', branchId)
+  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
+}
+
+async function dropOn(parentId: string | null): Promise<void> {
+  const id = draggedBranchId.value
+  draggedBranchId.value = ''
+  dropTargetId.value = null
+  if (!id) return
+  const currentParent = branches.value.find((branch) => branch.id === id)?.parentId ?? null
+  if (currentParent === parentId) return
+
+  await run(async () => {
+    await window.bridge.moveBranch({ branchId: id, parentId })
+    await loadBranches()
+  })
+}
+
+function startRename(branch: Branch): void {
+  editingBranchId.value = branch.id
+  editingName.value = branch.name
+}
+
+async function commitRename(): Promise<void> {
+  const id = editingBranchId.value
+  const name = editingName.value.trim()
+  editingBranchId.value = ''
+  if (!id || !name) return
+  await run(async () => {
+    await window.bridge.renameBranch({ branchId: id, name })
+    await loadBranches()
+  })
+}
+
+async function deleteBranch(branch: Branch): Promise<void> {
+  const ok = window.confirm(`删除分支「${branch.name}」？\n有子分支、条目或旁支引用时会被拒绝。`)
+  if (!ok) return
+  await run(async () => {
+    await window.bridge.removeBranch(branch.id)
+    if (activeBranchId.value === branch.id) activeBranchId.value = ''
+    await loadBranches()
+  })
+}
+
+// ── 旁支引用 ────────────────────────────────────────────
+async function addRef(): Promise<void> {
+  const entry = selectedEntry.value
+  if (!entry || !refBranchId.value) return
+  await run(async () => {
+    await window.bridge.addRef({
+      entryId: entry.id,
+      branchId: refBranchId.value,
+      note: refNote.value.trim() || null
+    })
+    refNote.value = ''
+    refBranchId.value = ''
+    await loadRefs(entry.id)
+    await loadSide()
+  })
+}
+
+async function removeRefById(refId: string): Promise<void> {
+  await run(async () => {
+    await window.bridge.removeRef(refId)
+    if (selectedEntry.value) await loadRefs(selectedEntry.value.id)
+    await loadSide()
+  })
+}
+
+/** 手填权重：空字符串 = 清掉，回到自动 */
+async function changeRefWeight(ref: RefDetail, event: Event): Promise<void> {
+  const raw = (event.target as HTMLInputElement).value.trim()
+  const weight = raw === '' ? null : Number(raw)
+  if (weight !== null && (Number.isNaN(weight) || weight < 0 || weight > 1)) {
+    error.value = '权重要在 0–1 之间'
+    return
+  }
+  await run(async () => {
+    await window.bridge.setRefWeight({ refId: ref.id, weightManual: weight })
+    if (selectedEntry.value) await loadRefs(selectedEntry.value.id)
+  })
+}
+
+// ── 条目与附件 ──────────────────────────────────────────
 function addFiles(files: FileList | null): void {
   if (!files || files.length === 0) return
   if (!savedEntry.value) {
@@ -187,7 +324,6 @@ function addFiles(files: FileList | null): void {
   void flushPending()
 }
 
-/** 条目已存在时，文件一进来就上传；上传完再刷新附件列表 */
 async function flushPending(): Promise<void> {
   const entry = savedEntry.value
   if (!entry || pendingFiles.value.length === 0) return
@@ -213,7 +349,7 @@ async function saveEntry(): Promise<void> {
   if (!canSave.value) return
   await run(async () => {
     // 注意：Vue 的 reactive 数组是 Proxy，直接丢给 contextBridge 会报
-    // "An object could not be cloned."，所以这里显式拷成普通数组/原始值
+    // "An object could not be cloned."，所以这里显式拷成普通数组/原始值（D29）
     const entry = await window.bridge.createEntry({
       primaryBranchId: activeBranchId.value,
       title: draft.title.trim(),
@@ -241,7 +377,10 @@ onMounted(async () => {
   await run(async () => {
     info.value = await window.bridge.getAppInfo()
     await loadRoles()
-    if (activeBranchId.value) await loadEntries()
+    if (activeBranchId.value) {
+      await loadEntries()
+      await loadSide()
+    }
   })
 })
 </script>
@@ -250,7 +389,7 @@ onMounted(async () => {
   <main class="app">
     <header class="topbar">
       <div class="brand">
-        <span class="stage">{{ info?.stage ?? 'S3 · 条目录入' }}</span>
+        <span class="stage">{{ info?.stage ?? 'S2 · 分支树' }}</span>
         <h1>{{ APP_NAME }}</h1>
       </div>
       <div class="top-meta">
@@ -286,27 +425,66 @@ onMounted(async () => {
         </section>
 
         <section class="panel grow">
-          <h2>分支</h2>
+          <h2>分支 <span class="hint">拖拽移动</span></h2>
           <ul class="list">
             <li v-for="node in branchTree" :key="node.branch.id">
-              <button
-                class="row"
-                :class="{ active: node.branch.id === activeBranchId }"
-                type="button"
+              <div
+                class="row branch"
+                :class="{
+                  active: node.branch.id === activeBranchId,
+                  target: dropTargetId === node.branch.id,
+                  dragging: draggedBranchId === node.branch.id
+                }"
                 :style="{ paddingLeft: `${10 + node.depth * 14}px` }"
+                draggable="true"
+                @dragstart="onDragStart(node.branch.id, $event)"
+                @dragend="draggedBranchId = ''"
+                @dragover.prevent="dropTargetId = node.branch.id"
+                @dragleave="dropTargetId = null"
+                @drop.prevent.stop="dropOn(node.branch.id)"
                 @click="selectBranch(node.branch.id)"
               >
                 <span class="bullet">{{ node.depth === 0 ? '◆' : '└' }}</span>
-                <span>{{ node.branch.name }}</span>
+                <input
+                  v-if="editingBranchId === node.branch.id"
+                  v-model="editingName"
+                  class="rename"
+                  maxlength="60"
+                  @click.stop
+                  @keydown.enter.prevent="commitRename"
+                  @keydown.esc.prevent="editingBranchId = ''"
+                  @blur="commitRename"
+                />
+                <span v-else class="name">{{ node.branch.name }}</span>
                 <em v-if="node.branch.security !== 'public'" class="tag">
                   {{ SECURITY_LABEL[node.branch.security] }}
                 </em>
-              </button>
+                <span class="tools">
+                  <button type="button" title="重命名" @click.stop="startRename(node.branch)">✎</button>
+                  <button type="button" title="删除" @click.stop="deleteBranch(node.branch)">✕</button>
+                </span>
+                <span class="weight-bar">
+                  <span
+                    :style="{ width: weightPercent(node.branch.id) }"
+                    :title="`热度 ${Math.round((branchWeights[node.branch.id] ?? 0) * 100)}%`"
+                  />
+                </span>
+              </div>
             </li>
             <li v-if="!branchTree.length" class="empty">
               {{ activeRole ? '这个角色还没有分支' : '先选一个角色' }}
             </li>
           </ul>
+
+          <div
+            class="root-drop"
+            :class="{ target: dropTargetId === '' }"
+            @dragover.prevent="dropTargetId = ''"
+            @dragleave="dropTargetId = null"
+            @drop.prevent.stop="dropOn(null)"
+          >
+            拖到这里 = 移到顶层
+          </div>
 
           <form class="add-stack" @submit.prevent="createBranch">
             <select v-model="newBranchParent" :disabled="!activeRoleId">
@@ -403,16 +581,73 @@ onMounted(async () => {
             <p v-if="lastAttachmentPath" class="path">{{ lastAttachmentPath }}</p>
           </article>
 
-          <article class="panel grow">
-            <h2>本分支最近条目</h2>
+          <article v-if="selectedEntry" class="panel grow">
+            <h2>
+              旁支引用
+              <span class="hint">{{ selectedEntry.title }}</span>
+              <button type="button" class="link" @click="backToList">返回列表</button>
+            </h2>
+
+            <ul class="refs">
+              <li v-for="ref in refs" :key="ref.id">
+                <span class="ref-branch">{{ ref.branchName }}</span>
+                <input
+                  class="weight-input"
+                  type="number"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  :value="ref.weightManual ?? ''"
+                  :placeholder="ref.autoWeight.toFixed(2)"
+                  :title="`自动值 ${ref.autoWeight.toFixed(2)}；填 0–1 覆盖，清空回到自动`"
+                  @change="changeRefWeight(ref, $event)"
+                />
+                <span class="dim">{{ ref.weight.toFixed(2) }}{{ ref.weightManual !== null ? ' · 手填' : ' · 自动' }}</span>
+                <button type="button" class="link" @click="removeRefById(ref.id)">移除</button>
+                <p v-if="ref.note" class="note">{{ ref.note }}</p>
+              </li>
+              <li v-if="!refs.length" class="empty">还没挂到别的分支</li>
+            </ul>
+
+            <div class="add-ref">
+              <select v-model="refBranchId">
+                <option value="">挂到哪个分支…</option>
+                <option
+                  v-for="node in branchTree"
+                  :key="node.branch.id"
+                  :value="node.branch.id"
+                  :disabled="node.branch.id === selectedEntry.primaryBranchId"
+                >
+                  {{ node.branch.name }}
+                </option>
+              </select>
+              <input v-model="refNote" placeholder="为什么挂这里（可选）" maxlength="200" />
+              <button type="button" class="primary small" :disabled="!refBranchId || busy" @click="addRef">
+                挂上
+              </button>
+            </div>
+          </article>
+
+          <article v-else class="panel grow">
+            <h2>本分支条目</h2>
             <ul class="entries">
-              <li v-for="entry in entries" :key="entry.id">
+              <li v-for="entry in entries" :key="entry.id" @click="selectEntry(entry)">
                 <span class="entry-title">{{ entry.title }}</span>
                 <span class="entry-meta">
                   {{ formatTime(entry.createdAt) }} · {{ SECURITY_LABEL[entry.security] }}
                 </span>
               </li>
               <li v-if="!entries.length" class="empty">这个分支还是空的</li>
+            </ul>
+
+            <button v-if="sideEntries.length" type="button" class="toggle" @click="showSide = !showSide">
+              {{ showSide ? '收起旁支' : `展开旁支（${sideEntries.length}）` }}
+            </button>
+            <ul v-if="showSide" class="entries side">
+              <li v-for="item in sideEntries" :key="item.refId" @click="selectEntry(item.entry)">
+                <span class="entry-title">↳ {{ item.entry.title }}</span>
+                <span class="entry-meta">旁支 · 权重 {{ item.weight.toFixed(2) }}</span>
+              </li>
             </ul>
           </article>
         </div>
@@ -487,7 +722,7 @@ h1 {
 .layout {
   flex: 1;
   display: grid;
-  grid-template-columns: 264px minmax(0, 1fr);
+  grid-template-columns: 272px minmax(0, 1fr);
   min-height: 0;
 }
 
@@ -555,6 +790,7 @@ h2 {
   font-size: 13px;
   text-align: left;
   cursor: pointer;
+  position: relative;
 }
 
 .row:hover {
@@ -564,6 +800,15 @@ h2 {
 .row.active {
   background: rgba(216, 166, 87, 0.1);
   border-color: rgba(216, 166, 87, 0.32);
+}
+
+.row.target {
+  border-color: rgba(111, 191, 143, 0.6);
+  background: rgba(111, 191, 143, 0.08);
+}
+
+.row.dragging {
+  opacity: 0.45;
 }
 
 .dot {
@@ -582,12 +827,70 @@ h2 {
   flex: none;
 }
 
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rename {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 5px;
+  font-size: 13px;
+}
+
 .tag {
   margin-left: auto;
   font-style: normal;
   font-family: var(--font-mono);
   font-size: 10px;
   color: var(--accent);
+}
+
+.tools {
+  margin-left: auto;
+  display: none;
+  gap: 2px;
+}
+
+.row:hover .tools {
+  display: flex;
+}
+
+.tools button,
+.link {
+  background: none;
+  border: none;
+  color: var(--dim);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 2px 4px;
+  font-family: var(--font-mono);
+}
+
+.tools button:hover,
+.link:hover {
+  color: var(--accent);
+}
+
+.weight-bar {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 2px;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.weight-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  opacity: 0.55;
+  transition: width 0.3s ease;
 }
 
 .empty {
@@ -604,6 +907,20 @@ h2 {
 
 .add-stack {
   flex-direction: column;
+}
+
+.root-drop {
+  border: 1px dashed var(--line-strong);
+  border-radius: 5px;
+  padding: 7px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.root-drop.target {
+  border-color: rgba(111, 191, 143, 0.6);
+  color: var(--ok);
 }
 
 input,
@@ -646,7 +963,7 @@ textarea:focus {
 
 .workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
+  grid-template-columns: minmax(0, 1fr) 340px;
   gap: 14px;
   padding: 16px;
   overflow: auto;
@@ -700,7 +1017,7 @@ textarea:focus {
 }
 
 .body-input {
-  min-height: 300px;
+  min-height: 280px;
   resize: vertical;
   line-height: 1.7;
   font-family: var(--font-mono);
@@ -709,7 +1026,7 @@ textarea:focus {
 }
 
 .preview {
-  min-height: 300px;
+  min-height: 280px;
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 5px;
@@ -792,6 +1109,11 @@ textarea:focus {
   color: var(--text);
   font-size: 13px;
   cursor: pointer;
+}
+
+.primary.small {
+  padding: 5px 12px;
+  font-size: 12px;
 }
 
 .primary:disabled {
@@ -882,10 +1204,19 @@ textarea:focus {
   gap: 2px;
   padding-bottom: 8px;
   border-bottom: 1px dashed var(--line);
+  cursor: pointer;
+}
+
+.entries li:hover .entry-title {
+  color: var(--accent);
 }
 
 .entries li:last-child {
   border-bottom: none;
+}
+
+.entries.side {
+  margin-top: 8px;
 }
 
 .entry-title {
@@ -896,6 +1227,68 @@ textarea:focus {
   font-family: var(--font-mono);
   font-size: 10px;
   color: var(--dim);
+}
+
+.toggle {
+  align-self: flex-start;
+  background: none;
+  border: 1px dashed var(--line-strong);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 4px 9px;
+  cursor: pointer;
+}
+
+.toggle:hover {
+  color: var(--accent);
+  border-color: rgba(216, 166, 87, 0.4);
+}
+
+.refs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.refs li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  border-bottom: 1px dashed var(--line);
+  padding-bottom: 8px;
+}
+
+.refs li:last-child {
+  border-bottom: none;
+}
+
+.ref-branch {
+  font-size: 13px;
+}
+
+.weight-input {
+  width: 58px;
+  padding: 2px 5px;
+  font-size: 11px;
+  text-align: center;
+}
+
+.refs .note {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.add-ref {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.add-ref .primary {
+  align-self: flex-start;
 }
 
 .error {

@@ -6,7 +6,7 @@
 
 export const APP_NAME = 'Second Brain'
 export const APP_ID = 'com.siokr.secondbrain'
-export const APP_STAGE = 'S3 · 条目录入'
+export const APP_STAGE = 'S2 · 分支树'
 
 export interface AppInfo {
   name: string

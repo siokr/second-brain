@@ -7,12 +7,18 @@ import { ipcMain } from 'electron'
 import {
   IPC,
   type AddAttachmentPayload,
+  type AddRefPayload,
   type CreateBranchPayload,
   type CreateEntryPayload,
-  type CreateRolePayload
+  type CreateRolePayload,
+  type MoveBranchPayload,
+  type RefDetail,
+  type RenameBranchPayload,
+  type SetRefWeightPayload,
+  type SideEntry
 } from '../../shared/ipc'
 import type { WeightTarget } from '../../shared/domain'
-import type { Repositories } from '../repos'
+import type { RefWithWeight, Repositories } from '../repos'
 import { saveContent } from '../storage/content-store'
 
 const MAX_ATTACHMENT_BYTES = 64 * 1024 * 1024
@@ -108,5 +114,83 @@ export function registerDataIpc(options: DataIpcOptions): void {
   ipcMain.handle(IPC.WEIGHTS_TOUCH, (_event, target: WeightTarget, id: string) => {
     if (target !== 'entry' && target !== 'branch') throw new Error(`未知的权重目标：${String(target)}`)
     repos().weights.touchVisit(target, text(id, 'targetId', 64))
+  })
+
+  // ── 分支树：重命名 / 移动 / 删除 / 热度 ──────────────────
+  ipcMain.handle(IPC.BRANCHES_RENAME, (_event, payload: RenameBranchPayload) => {
+    return repos().branches.update(text(payload?.branchId, 'branchId', 64), {
+      name: text(payload?.name, '分支名', 60)
+    })
+  })
+
+  ipcMain.handle(IPC.BRANCHES_MOVE, (_event, payload: MoveBranchPayload) => {
+    return repos().branches.move(text(payload?.branchId, 'branchId', 64), payload?.parentId ?? null)
+  })
+
+  ipcMain.handle(IPC.BRANCHES_REMOVE, (_event, branchId: string) => {
+    repos().branches.remove(text(branchId, 'branchId', 64))
+  })
+
+  ipcMain.handle(IPC.BRANCH_WEIGHTS, (_event, roleId: string) => {
+    const r = repos()
+    const weights: Record<string, number> = {}
+    for (const branch of r.branches.listByRole(text(roleId, 'roleId', 64))) {
+      weights[branch.id] = r.weights.autoWeight('branch', branch.id)
+    }
+    return weights
+  })
+
+  // ── 旁支软引用 ──────────────────────────────────────────
+  function toDetail(ref: RefWithWeight): RefDetail {
+    return {
+      id: ref.id,
+      branchId: ref.branchId,
+      branchName: repos().branches.get(ref.branchId)?.name ?? '(分支已删除)',
+      note: ref.note,
+      weightManual: ref.weightManual,
+      weight: ref.weight,
+      autoWeight: ref.autoWeight
+    }
+  }
+
+  ipcMain.handle(IPC.REFS_ADD, (_event, payload: AddRefPayload) => {
+    const weight = payload?.weightManual
+    if (weight !== null && weight !== undefined && (typeof weight !== 'number' || weight < 0 || weight > 1)) {
+      throw new Error('手填权重必须在 0–1 之间')
+    }
+    return toDetail(
+      repos().refs.add({
+        entryId: text(payload?.entryId, 'entryId', 64),
+        branchId: text(payload?.branchId, 'branchId', 64),
+        note: typeof payload?.note === 'string' && payload.note.trim() ? payload.note.trim() : null,
+        weightManual: weight ?? null
+      })
+    )
+  })
+
+  ipcMain.handle(IPC.REFS_LIST, (_event, entryId: string) => {
+    return repos()
+      .refs.listByEntry(text(entryId, 'entryId', 64))
+      .map(toDetail)
+  })
+
+  ipcMain.handle(IPC.REFS_BY_BRANCH, (_event, branchId: string): SideEntry[] => {
+    const r = repos()
+    return r.refs.listByBranch(text(branchId, 'branchId', 64)).flatMap((ref) => {
+      const entry = r.entries.get(ref.entryId)
+      return entry ? [{ refId: ref.id, weight: ref.weight, note: ref.note, entry }] : []
+    })
+  })
+
+  ipcMain.handle(IPC.REFS_REMOVE, (_event, refId: string) => {
+    repos().refs.softDelete(text(refId, 'refId', 64))
+  })
+
+  ipcMain.handle(IPC.REFS_SET_WEIGHT, (_event, payload: SetRefWeightPayload) => {
+    const weight = payload?.weightManual
+    if (weight !== null && (typeof weight !== 'number' || Number.isNaN(weight) || weight < 0 || weight > 1)) {
+      throw new Error('手填权重必须在 0–1 之间')
+    }
+    return toDetail(repos().refs.setWeight(text(payload?.refId, 'refId', 64), weight ?? null))
   })
 }

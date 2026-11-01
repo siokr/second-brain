@@ -26,6 +26,10 @@ export interface BranchRepo {
   listByRole(roleId: string): Branch[]
   children(parentId: string): Branch[]
   update(id: string, patch: UpdateBranchInput): Branch
+  /** 拖拽移动：改父节点。拒绝成环、拒绝跨角色树，并重算整棵子树的密级 */
+  move(id: string, parentId: string | null): Branch
+  /** 删除前先确认没有子分支 / 条目 / 旁支引用，避免删出一堆孤儿 */
+  remove(id: string): void
   softDelete(id: string): void
 }
 
@@ -39,13 +43,67 @@ export function createBranchRepo(db: Database, now: () => number): BranchRepo {
     return camelize<Branch>(db.prepare('SELECT * FROM branch WHERE id = :id AND deleted_at IS NULL').get({ id }))
   }
 
+  function childrenOf(parentId: string): Branch[] {
+    return camelizeAll<Branch>(
+      db
+        .prepare('SELECT * FROM branch WHERE parent_id = :parentId AND deleted_at IS NULL ORDER BY sort ASC, created_at ASC')
+        .all({ parentId })
+    )
+  }
+
   /** 子分支密级不能比父分支更公开（D9 的继承规则）。 */
   function resolveSecurity(inherited: SecurityLevel, override: SecurityLevel | null): SecurityLevel {
     const effective = override ?? inherited
     if (SECURITY_RANK[effective] < SECURITY_RANK[inherited]) {
-      throw new Error(`branch security ${effective} is more open than parent ${inherited}`)
+      throw new Error(`子分支密级不能比父分支更公开（父 ${inherited}，子 ${effective}）`)
     }
     return effective
+  }
+
+  /** 某分支的全部后代 id（用来防环） */
+  function descendantsOf(id: string): string[] {
+    const out: string[] = []
+    const queue = [id]
+    while (queue.length > 0) {
+      const current = queue.shift() as string
+      for (const kid of childrenOf(current)) {
+        out.push(kid.id)
+        queue.push(kid.id)
+      }
+    }
+    return out
+  }
+
+  /** 父节点变了，整棵子树的生效密级要跟着重算（子 ≥ 父） */
+  function recomputeSubtree(id: string): void {
+    let frontier = [id]
+    while (frontier.length > 0) {
+      const next: string[] = []
+      for (const parentId of frontier) {
+        const parent = get(parentId)
+        if (!parent) continue
+        for (const kid of childrenOf(parentId)) {
+          const security = resolveSecurity(parent.security, kid.securityOverride)
+          if (security !== kid.security) {
+            db.prepare('UPDATE branch SET security = :security, updated_at = :ts WHERE id = :id').run({
+              id: kid.id,
+              security,
+              ts: now()
+            })
+          }
+          next.push(kid.id)
+        }
+      }
+      frontier = next
+    }
+  }
+
+  function softDelete(id: string): void {
+    const ts = now()
+    db.prepare('UPDATE branch SET deleted_at = :ts, updated_at = :ts WHERE id = :id AND deleted_at IS NULL').run({
+      id,
+      ts
+    })
   }
 
   return {
@@ -54,7 +112,7 @@ export function createBranchRepo(db: Database, now: () => number): BranchRepo {
       if (input.parentId) {
         const parent = get(input.parentId)
         if (!parent) throw new Error(`parent branch not found: ${input.parentId}`)
-        if (parent.roleId !== input.roleId) throw new Error('branch must stay inside one role tree')
+        if (parent.roleId !== input.roleId) throw new Error('分支只能在同一个角色树里')
         inherited = parent.security
       }
 
@@ -95,13 +153,7 @@ export function createBranchRepo(db: Database, now: () => number): BranchRepo {
       )
     },
 
-    children(parentId) {
-      return camelizeAll<Branch>(
-        db
-          .prepare('SELECT * FROM branch WHERE parent_id = :parentId AND deleted_at IS NULL ORDER BY sort ASC, created_at ASC')
-          .all({ parentId })
-      )
-    },
+    children: childrenOf,
 
     update(id, patch) {
       const current = get(id) as BranchRow | null
@@ -132,12 +184,55 @@ export function createBranchRepo(db: Database, now: () => number): BranchRepo {
       return get(id) as Branch
     },
 
-    softDelete(id) {
-      const ts = now()
-      db.prepare('UPDATE branch SET deleted_at = :ts, updated_at = :ts WHERE id = :id AND deleted_at IS NULL').run({
-        id,
-        ts
+    move(id, parentId) {
+      const branch = get(id)
+      if (!branch) throw new Error(`branch not found: ${id}`)
+
+      if (parentId !== null) {
+        if (parentId === id) throw new Error('不能把分支挂到自己下面')
+        if (descendantsOf(id).includes(parentId)) throw new Error('不能把分支挂到它自己的子分支下面（会成环）')
+        const parent = get(parentId)
+        if (!parent) throw new Error(`target branch not found: ${parentId}`)
+        if (parent.roleId !== branch.roleId) throw new Error('分支只能在同一个角色树里移动')
+      }
+
+      const inherited: SecurityLevel = parentId ? ((get(parentId)?.security ?? 'public') as SecurityLevel) : 'public'
+      // 先算：移动后这个分支自身密级是否还合法（新父级可能比它更严格）
+      const security = resolveSecurity(inherited, branch.securityOverride)
+
+      db.transaction(() => {
+        db.prepare('UPDATE branch SET parent_id = :parentId, security = :security, updated_at = :ts WHERE id = :id').run({
+          id,
+          parentId,
+          security,
+          ts: now()
+        })
+        recomputeSubtree(id)
       })
-    }
+
+      return get(id) as Branch
+    },
+
+    remove(id) {
+      if (!get(id)) return
+
+      if (childrenOf(id).length > 0) throw new Error('这个分支下还有子分支，先把它们移走或删掉')
+
+      const entryCount =
+        db
+          .prepare('SELECT COUNT(*) AS c FROM entry WHERE primary_branch_id = :id AND deleted_at IS NULL')
+          .get<{ c: number }>({ id })?.c ?? 0
+      if (entryCount > 0) throw new Error(`这个分支还挂着 ${entryCount} 条条目，先移走再删`)
+
+      const refCount =
+        db
+          .prepare('SELECT COUNT(*) AS c FROM ref WHERE branch_id = :id AND deleted_at IS NULL')
+          .get<{ c: number }>({ id })?.c ?? 0
+      if (refCount > 0) throw new Error(`这个分支还被 ${refCount} 条旁支引用，先取消引用再删`)
+
+      softDelete(id)
+    },
+
+    softDelete
   }
 }
