@@ -11,8 +11,11 @@ import type {
   Attachment,
   Branch,
   Entry,
+  FieldValue,
   Role,
   SecurityLevel,
+  Template,
+  TemplateFieldType,
   WeightTarget
 } from './domain'
 import type { AppInfo } from './app-info'
@@ -29,6 +32,13 @@ export const IPC = {
   BRANCH_WEIGHTS: 'data:branches:weights',
   ENTRIES_CREATE: 'data:entries:create',
   ENTRIES_LIST: 'data:entries:list',
+  ENTRIES_UPDATE: 'data:entries:update',
+  ENTRIES_REMOVE: 'data:entries:remove',
+  TEMPLATES_LIST: 'data:templates:list',
+  TEMPLATES_CREATE: 'data:templates:create',
+  TEMPLATES_UPDATE: 'data:templates:update',
+  TEMPLATES_MERGE: 'data:templates:merge',
+  TEMPLATES_REMOVE: 'data:templates:remove',
   ATTACHMENTS_ADD: 'data:attachments:add',
   ATTACHMENTS_LIST: 'data:attachments:list',
   WEIGHTS_TOUCH: 'data:weights:touch',
@@ -66,6 +76,42 @@ export interface CreateEntryPayload {
   bodyMd: string
   security: SecurityLevel
   roleIds: string[]
+  templateId?: string | null
+  fields?: Record<string, FieldValue>
+}
+
+export interface UpdateEntryPayload {
+  entryId: string
+  title?: string
+  bodyMd?: string
+  templateId?: string | null
+  fields?: Record<string, FieldValue>
+  security?: SecurityLevel
+  roleIds?: string[]
+}
+
+export interface TemplateFieldPayload {
+  key: string
+  type: TemplateFieldType
+  label?: string
+  options?: string[]
+  max?: number
+}
+
+export interface CreateTemplatePayload {
+  name: string
+  fields?: TemplateFieldPayload[]
+}
+
+export interface UpdateTemplatePayload {
+  templateId: string
+  name?: string
+  fields?: TemplateFieldPayload[]
+}
+
+export interface MergeTemplatePayload {
+  fromId: string
+  toId: string
 }
 
 export interface AddAttachmentPayload {
@@ -131,7 +177,15 @@ export interface BridgeApi {
   branchWeights(roleId: string): Promise<Record<string, number>>
 
   createEntry(input: CreateEntryPayload): Promise<Entry>
+  updateEntry(input: UpdateEntryPayload): Promise<Entry>
+  removeEntry(entryId: string): Promise<void>
   listEntries(branchId: string): Promise<Entry[]>
+
+  listTemplates(): Promise<Template[]>
+  createTemplate(input: CreateTemplatePayload): Promise<Template>
+  updateTemplate(input: UpdateTemplatePayload): Promise<Template>
+  mergeTemplates(input: MergeTemplatePayload): Promise<void>
+  removeTemplate(templateId: string): Promise<void>
 
   addAttachment(input: AddAttachmentPayload): Promise<AddAttachmentResult>
   listAttachments(entryId: string): Promise<Attachment[]>

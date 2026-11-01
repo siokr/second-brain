@@ -3,14 +3,19 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { APP_NAME, type AppInfo } from '@shared/app-info'
 import {
   SECURITY_LEVELS,
+  TEMPLATE_FIELD_LABEL,
   type Attachment,
   type Branch,
   type Entry,
+  type FieldValue,
   type Role,
-  type SecurityLevel
+  type SecurityLevel,
+  type Template,
+  type TemplateFieldType
 } from '@shared/domain'
-import type { RefDetail, SideEntry } from '@shared/ipc'
+import type { RefDetail, SideEntry, TemplateFieldPayload } from '@shared/ipc'
 import { renderMarkdown } from './lib/markdown'
+import FieldTable from './components/FieldTable.vue'
 
 const SECURITY_LABEL: Record<SecurityLevel, string> = {
   public: '公开',
@@ -58,6 +63,30 @@ const savedEntry = ref<Entry | null>(null)
 const savedAttachments = ref<Attachment[]>([])
 const lastAttachmentPath = ref('')
 const fileInput = ref<HTMLInputElement | null>(null)
+
+// ── 模板与字段表 ───────────────────────────────────────
+const templates = ref<Template[]>([])
+const draftTemplateId = ref('')
+const draftFields = ref<Record<string, FieldValue>>({})
+const editingEntryId = ref<string | null>(null)
+
+interface FieldRow {
+  key: string
+  label: string
+  type: TemplateFieldType
+  optionsText: string
+  max: number
+}
+
+const templateModalOpen = ref(false)
+const templateEditingId = ref<string | null>(null)
+const templateName = ref('')
+const templateRows = ref<FieldRow[]>([])
+const mergeTargetId = ref('')
+
+const activeTemplate = computed(
+  () => templates.value.find((template) => template.id === draftTemplateId.value) ?? null
+)
 
 function openPicker(): void {
   fileInput.value?.click()
@@ -345,18 +374,181 @@ async function flushPending(): Promise<void> {
   })
 }
 
+// ── 模板与字段表（S4）──────────────────────────────────
+async function loadTemplates(): Promise<void> {
+  templates.value = await window.bridge.listTemplates()
+}
+
+/** 换模板：同名字段已填的值保留 */
+function onTemplateChange(): void {
+  const keep = draftFields.value
+  const next: Record<string, FieldValue> = {}
+  for (const field of activeTemplate.value?.fields ?? []) {
+    if (field.key in keep) next[field.key] = keep[field.key] ?? null
+  }
+  draftFields.value = next
+}
+
+function newFieldRow(): FieldRow {
+  return { key: '', label: '', type: 'text', optionsText: '', max: 5 }
+}
+
+function openTemplateModal(template?: Template): void {
+  templateEditingId.value = template?.id ?? null
+  templateName.value = template?.name ?? ''
+  templateRows.value =
+    template?.fields.map((field) => ({
+      key: field.key,
+      label: field.label ?? '',
+      type: field.type,
+      optionsText: (field.options ?? []).join(', '),
+      max: field.max ?? 5
+    })) ?? []
+  if (templateRows.value.length === 0) templateRows.value = [newFieldRow()]
+  mergeTargetId.value = ''
+  templateModalOpen.value = true
+}
+
+function addFieldRow(): void {
+  templateRows.value = [...templateRows.value, newFieldRow()]
+}
+
+function removeFieldRow(index: number): void {
+  templateRows.value = templateRows.value.filter((_, i) => i !== index)
+}
+
+function fieldPayload(): TemplateFieldPayload[] {
+  return templateRows.value
+    .filter((row) => row.key.trim())
+    .map((row) => ({
+      key: row.key.trim(),
+      type: row.type,
+      label: row.label.trim() || undefined,
+      options:
+        row.type === 'select'
+          ? row.optionsText
+              .split(',')
+              .map((option) => option.trim())
+              .filter(Boolean)
+          : undefined,
+      max: row.type === 'rating' ? Number(row.max) || 5 : undefined
+    }))
+}
+
+async function saveTemplate(): Promise<void> {
+  const name = templateName.value.trim()
+  if (!name) {
+    error.value = '模板要有名字'
+    return
+  }
+  const fields = fieldPayload()
+  const editingId = templateEditingId.value
+  let newId: string | null = null
+
+  await run(async () => {
+    if (editingId) {
+      await window.bridge.updateTemplate({ templateId: editingId, name, fields })
+    } else {
+      const created = await window.bridge.createTemplate({ name, fields })
+      newId = created.id
+    }
+    templateModalOpen.value = false
+    await loadTemplates()
+  })
+
+  // 等模板列表刷新完再选：此时 <select> 里已经有这个 option，v-model 才能同步上
+  if (newId) draftTemplateId.value = newId
+  if (newId || editingId) onTemplateChange()
+}
+
+async function deleteTemplate(): Promise<void> {
+  const id = templateEditingId.value
+  if (!id) return
+  if (!window.confirm('删除这个模板？用过的条目不会丢数据，只是不再显示字段表。')) return
+  await run(async () => {
+    await window.bridge.removeTemplate(id)
+    if (draftTemplateId.value === id) draftTemplateId.value = ''
+    templateModalOpen.value = false
+    await loadTemplates()
+  })
+}
+
+async function mergeTemplate(): Promise<void> {
+  const fromId = templateEditingId.value
+  const toId = mergeTargetId.value
+  if (!fromId || !toId || fromId === toId) return
+  if (!window.confirm('合并后：旧模板独有的字段会追加到目标模板，历史条目自动指向目标模板。继续？')) return
+  await run(async () => {
+    await window.bridge.mergeTemplates({ fromId, toId })
+    templateModalOpen.value = false
+    await loadTemplates()
+    await loadEntries()
+  })
+  if (draftTemplateId.value === fromId) {
+    draftTemplateId.value = toId
+    onTemplateChange()
+  }
+}
+
+// ── 条目编辑 / 删除（S4 补 S3 遗留）────────────────────
+function editEntry(entry: Entry): void {
+  editingEntryId.value = entry.id
+  draft.title = entry.title
+  draft.bodyMd = entry.bodyMd
+  draft.security = entry.security
+  draft.roleIds = [...entry.roleIds]
+  draftTemplateId.value = entry.templateId ?? ''
+  draftFields.value = { ...entry.fields }
+  savedEntry.value = entry
+  savedAttachments.value = []
+  selectedEntry.value = null
+  preview.value = false
+}
+
+function cancelEdit(): void {
+  editingEntryId.value = null
+  draft.title = ''
+  draft.bodyMd = ''
+  draft.roleIds = []
+  draftFields.value = {}
+  draftTemplateId.value = ''
+  savedEntry.value = null
+  savedAttachments.value = []
+  lastAttachmentPath.value = ''
+}
+
+async function deleteEntry(): Promise<void> {
+  const id = editingEntryId.value
+  if (!id) return
+  if (!window.confirm('删除这条条目？（软删除，附件文件保留在磁盘上）')) return
+  await run(async () => {
+    await window.bridge.removeEntry(id)
+    cancelEdit()
+    await loadEntries()
+    await loadSide()
+  })
+}
+
 async function saveEntry(): Promise<void> {
   if (!canSave.value) return
   await run(async () => {
-    // 注意：Vue 的 reactive 数组是 Proxy，直接丢给 contextBridge 会报
-    // "An object could not be cloned."，所以这里显式拷成普通数组/原始值（D29）
-    const entry = await window.bridge.createEntry({
-      primaryBranchId: activeBranchId.value,
+    const base = {
       title: draft.title.trim(),
       bodyMd: draft.bodyMd,
       security: draft.security,
-      roleIds: [...draft.roleIds]
-    })
+      roleIds: [...draft.roleIds],
+      templateId: draftTemplateId.value || null,
+      fields: { ...draftFields.value }
+    }
+
+    if (editingEntryId.value) {
+      savedEntry.value = await window.bridge.updateEntry({ entryId: editingEntryId.value, ...base })
+      await loadEntries()
+      await loadSide()
+      return
+    }
+
+    const entry = await window.bridge.createEntry({ primaryBranchId: activeBranchId.value, ...base })
     savedEntry.value = entry
     savedAttachments.value = []
     lastAttachmentPath.value = ''
@@ -365,6 +557,7 @@ async function saveEntry(): Promise<void> {
     draft.title = ''
     draft.bodyMd = ''
     draft.roleIds = []
+    draftFields.value = {}
     preview.value = false
   })
 }
@@ -377,6 +570,7 @@ onMounted(async () => {
   await run(async () => {
     info.value = await window.bridge.getAppInfo()
     await loadRoles()
+    await loadTemplates()
     if (activeBranchId.value) {
       await loadEntries()
       await loadSide()
@@ -499,12 +693,35 @@ onMounted(async () => {
             </div>
           </form>
         </section>
+
+        <section class="panel">
+          <h2>模板 <span class="hint">字段表</span></h2>
+          <ul class="list">
+            <li v-for="template in templates" :key="template.id">
+              <button
+                class="row"
+                :class="{ active: template.id === draftTemplateId }"
+                type="button"
+                @click="draftTemplateId = template.id; onTemplateChange()"
+              >
+                <span class="dot" />
+                <span class="name">{{ template.name }}</span>
+                <em class="tag">{{ template.fields.length }} 字段</em>
+                <span class="tools">
+                  <button type="button" title="编辑字段" @click.stop="openTemplateModal(template)">✎</button>
+                </span>
+              </button>
+            </li>
+            <li v-if="!templates.length" class="empty">还没有模板</li>
+          </ul>
+          <button type="button" class="pick wide" @click="openTemplateModal()">+ 新建模板</button>
+        </section>
       </aside>
 
       <section class="workspace">
         <article class="panel editor">
           <h2>
-            新条目
+            {{ editingEntryId ? '编辑条目' : '新条目' }}
             <span class="hint">{{ activeBranch ? `归入「${activeBranch.name}」` : '先选一个分支' }}</span>
           </h2>
 
@@ -515,6 +732,15 @@ onMounted(async () => {
               <button type="button" :class="{ active: !preview }" @click="preview = false">编辑</button>
               <button type="button" :class="{ active: preview }" @click="preview = true">预览</button>
             </div>
+            <label class="field">
+              <span>模板</span>
+              <select v-model="draftTemplateId" @change="onTemplateChange">
+                <option value="">无</option>
+                <option v-for="template in templates" :key="template.id" :value="template.id">
+                  {{ template.name }}
+                </option>
+              </select>
+            </label>
             <label class="field">
               <span>密级</span>
               <select v-model="draft.security">
@@ -533,6 +759,15 @@ onMounted(async () => {
           />
           <div v-else class="preview" v-html="rendered" />
 
+          <div v-if="activeTemplate" class="fields">
+            <span class="legend">字段 · {{ activeTemplate.name }}</span>
+            <FieldTable
+              :fields="activeTemplate.fields"
+              :model="draftFields"
+              @update="(key, value) => (draftFields[key] = value)"
+            />
+          </div>
+
           <div class="roles-pick">
             <span class="legend">同时属于</span>
             <label v-for="role in roles" :key="role.id" class="check">
@@ -544,10 +779,12 @@ onMounted(async () => {
 
           <div class="actions">
             <button class="primary" type="button" :disabled="!canSave || busy" @click="saveEntry">
-              {{ busy ? '保存中…' : '保存条目' }}
+              {{ busy ? '保存中…' : editingEntryId ? '保存修改' : '保存条目' }}
             </button>
-            <span v-if="savedEntry" class="saved">已存：{{ savedEntry.title }}</span>
-            <span v-else class="dim">正文可以空，标题和分支必填</span>
+            <button v-if="editingEntryId" class="pick" type="button" @click="cancelEdit">取消编辑</button>
+            <button v-if="editingEntryId" class="pick danger" type="button" @click="deleteEntry">删除条目</button>
+            <span v-if="savedEntry && !editingEntryId" class="saved">已存：{{ savedEntry.title }}</span>
+            <span v-else-if="!editingEntryId" class="dim">正文可以空，标题和分支必填</span>
           </div>
         </article>
 
@@ -631,11 +868,14 @@ onMounted(async () => {
           <article v-else class="panel grow">
             <h2>本分支条目</h2>
             <ul class="entries">
-              <li v-for="entry in entries" :key="entry.id" @click="selectEntry(entry)">
-                <span class="entry-title">{{ entry.title }}</span>
-                <span class="entry-meta">
-                  {{ formatTime(entry.createdAt) }} · {{ SECURITY_LABEL[entry.security] }}
-                </span>
+              <li v-for="entry in entries" :key="entry.id">
+                <div class="entry-main" @click="selectEntry(entry)">
+                  <span class="entry-title">{{ entry.title }}</span>
+                  <span class="entry-meta">
+                    {{ formatTime(entry.createdAt) }} · {{ SECURITY_LABEL[entry.security] }}
+                  </span>
+                </div>
+                <button class="link" type="button" @click.stop="editEntry(entry)">编辑</button>
               </li>
               <li v-if="!entries.length" class="empty">这个分支还是空的</li>
             </ul>
@@ -644,9 +884,12 @@ onMounted(async () => {
               {{ showSide ? '收起旁支' : `展开旁支（${sideEntries.length}）` }}
             </button>
             <ul v-if="showSide" class="entries side">
-              <li v-for="item in sideEntries" :key="item.refId" @click="selectEntry(item.entry)">
-                <span class="entry-title">↳ {{ item.entry.title }}</span>
-                <span class="entry-meta">旁支 · 权重 {{ item.weight.toFixed(2) }}</span>
+              <li v-for="item in sideEntries" :key="item.refId">
+                <div class="entry-main" @click="selectEntry(item.entry)">
+                  <span class="entry-title">↳ {{ item.entry.title }}</span>
+                  <span class="entry-meta">旁支 · 权重 {{ item.weight.toFixed(2) }}</span>
+                </div>
+                <button class="link" type="button" @click.stop="editEntry(item.entry)">编辑</button>
               </li>
             </ul>
           </article>
@@ -655,6 +898,69 @@ onMounted(async () => {
     </div>
 
     <p v-if="error" class="error" @click="error = null">{{ error }}</p>
+
+    <div v-if="templateModalOpen" class="overlay" @click.self="templateModalOpen = false">
+      <section class="modal">
+        <h2>
+          模板
+          <span class="hint">{{ templateEditingId ? '编辑字段' : '新建' }}</span>
+        </h2>
+
+        <input v-model="templateName" class="modal-title" placeholder="模板名，比如 抽卡记录" maxlength="60" />
+
+        <div class="field-rows">
+          <div v-for="(row, index) in templateRows" :key="index" class="field-row">
+            <input v-model="row.key" class="k" placeholder="key（英文）" maxlength="40" />
+            <input v-model="row.label" class="lab" placeholder="显示名（可选）" maxlength="40" />
+            <select v-model="row.type" class="ty">
+              <option v-for="(label, type) in TEMPLATE_FIELD_LABEL" :key="type" :value="type">
+                {{ label }}
+              </option>
+            </select>
+            <input
+              v-if="row.type === 'select'"
+              v-model="row.optionsText"
+              class="opt"
+              placeholder="选项，逗号分隔"
+            />
+            <input
+              v-if="row.type === 'rating'"
+              v-model.number="row.max"
+              class="opt"
+              type="number"
+              min="2"
+              max="10"
+            />
+            <button type="button" class="link" @click="removeFieldRow(index)">✕</button>
+          </div>
+          <p v-if="!templateRows.length" class="empty">还没有字段</p>
+        </div>
+
+        <button type="button" class="pick" @click="addFieldRow">+ 加字段</button>
+
+        <div v-if="templateEditingId && templates.length > 1" class="merge-row">
+          <select v-model="mergeTargetId">
+            <option value="">合并到…</option>
+            <option
+              v-for="template in templates.filter((item) => item.id !== templateEditingId)"
+              :key="template.id"
+              :value="template.id"
+            >
+              {{ template.name }}
+            </option>
+          </select>
+          <button type="button" class="pick" :disabled="!mergeTargetId" @click="mergeTemplate">合并</button>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="primary" @click="saveTemplate">保存</button>
+          <button v-if="templateEditingId" type="button" class="pick danger" @click="deleteTemplate">
+            删除模板
+          </button>
+          <button type="button" class="pick" @click="templateModalOpen = false">取消</button>
+        </div>
+      </section>
+    </div>
   </main>
 </template>
 
@@ -1200,10 +1506,18 @@ textarea:focus {
 
 .entries li {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 8px;
   padding-bottom: 8px;
   border-bottom: 1px dashed var(--line);
+}
+
+.entry-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   cursor: pointer;
 }
 
@@ -1299,5 +1613,86 @@ textarea:focus {
   color: #f0b3b3;
   font-size: 12px;
   cursor: pointer;
+}
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pick.wide {
+  width: 100%;
+  padding: 6px 10px;
+}
+
+.pick.danger {
+  color: #e08585;
+  border-color: rgba(214, 96, 96, 0.4);
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(6, 8, 10, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 20;
+}
+
+.modal {
+  width: min(760px, 92vw);
+  max-height: 86vh;
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.modal-title {
+  font-size: 16px;
+  font-weight: 600;
+  padding: 8px 10px;
+}
+
+.field-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: 130px 130px 96px minmax(0, 1fr) 24px;
+  gap: 6px;
+  align-items: center;
+}
+
+.field-row .opt {
+  grid-column: 4;
+}
+
+.merge-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  border-top: 1px dashed var(--line);
+  padding-top: 12px;
+}
+
+.merge-row select {
+  flex: 1;
+}
+
+.modal-actions {
+  display: flex;
+  gap: 8px;
+  border-top: 1px dashed var(--line);
+  padding-top: 12px;
 }
 </style>

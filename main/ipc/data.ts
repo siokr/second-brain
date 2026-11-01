@@ -11,13 +11,19 @@ import {
   type CreateBranchPayload,
   type CreateEntryPayload,
   type CreateRolePayload,
+  type CreateTemplatePayload,
+  type MergeTemplatePayload,
   type MoveBranchPayload,
   type RefDetail,
   type RenameBranchPayload,
   type SetRefWeightPayload,
-  type SideEntry
+  type SideEntry,
+  type TemplateFieldPayload,
+  type UpdateEntryPayload,
+  type UpdateTemplatePayload
 } from '../../shared/ipc'
 import type { WeightTarget } from '../../shared/domain'
+import { TEMPLATE_FIELD_TYPES, type TemplateField } from '../../shared/domain'
 import type { RefWithWeight, Repositories } from '../repos'
 import { saveContent } from '../storage/content-store'
 
@@ -32,8 +38,32 @@ function text(value: unknown, field: string, maxLength = 300): string {
   return trimmed
 }
 
-export interface DataIpcOptions {
-  /** 数据库可能还没就绪（迁移失败时就是 null），所以用 getter 而不是直接传仓储 */
+/** 字段定义校验：key 不能空、不能重复，类型必须是六种之一 */
+function normalizeFields(fields: TemplateFieldPayload[] | undefined): TemplateField[] {
+  if (!fields) return []
+  const seen = new Set<string>()
+  return fields.map((field, index) => {
+    const key = text(field?.key, `第 ${index + 1} 个字段的 key`, 40)
+    if (seen.has(key)) throw new Error(`字段 key 重复：${key}`)
+    seen.add(key)
+    if (!TEMPLATE_FIELD_TYPES.includes(field.type)) throw new Error(`字段「${key}」的类型不支持：${String(field.type)}`)
+    const out: TemplateField = { key, type: field.type }
+    if (field.label) out.label = field.label
+    if (field.type === 'select') {
+      const options = (field.options ?? []).map((option) => option.trim()).filter(Boolean)
+      if (options.length === 0) throw new Error(`单选字段「${key}」至少要有一个选项`)
+      out.options = options
+    }
+    if (field.type === 'rating') {
+      const max = field.max ?? 5
+      if (!Number.isInteger(max) || max < 2 || max > 10) throw new Error(`评分字段「${key}」的分值要在 2–10`)
+      out.max = max
+    }
+    return out
+  })
+}
+
+export interface DataIpcOptions {  /** 数据库可能还没就绪（迁移失败时就是 null），所以用 getter 而不是直接传仓储 */
   getRepos: () => Repositories | null
   /** 附件根目录：<userData>/attachments */
   attachmentsRoot: string
@@ -73,7 +103,9 @@ export function registerDataIpc(options: DataIpcOptions): void {
       title: text(payload?.title, '标题', 200),
       bodyMd: typeof payload?.bodyMd === 'string' ? payload.bodyMd : '',
       security: payload?.security,
-      roleIds: Array.isArray(payload?.roleIds) ? payload.roleIds : []
+      roleIds: Array.isArray(payload?.roleIds) ? payload.roleIds : [],
+      templateId: payload?.templateId ?? null,
+      fields: payload?.fields
     })
     return entry
   })
@@ -192,5 +224,46 @@ export function registerDataIpc(options: DataIpcOptions): void {
       throw new Error('手填权重必须在 0–1 之间')
     }
     return toDetail(repos().refs.setWeight(text(payload?.refId, 'refId', 64), weight ?? null))
+  })
+
+  // ── 条目编辑 / 删除（S4 补上 S3 的遗留）──────────────
+  ipcMain.handle(IPC.ENTRIES_UPDATE, (_event, payload: UpdateEntryPayload) => {
+    return repos().entries.update(text(payload?.entryId, 'entryId', 64), {
+      title: payload?.title === undefined ? undefined : text(payload.title, '标题', 200),
+      bodyMd: typeof payload?.bodyMd === 'string' ? payload.bodyMd : undefined,
+      templateId: payload?.templateId,
+      fields: payload?.fields,
+      security: payload?.security,
+      roleIds: Array.isArray(payload?.roleIds) ? payload.roleIds : undefined
+    })
+  })
+
+  ipcMain.handle(IPC.ENTRIES_REMOVE, (_event, entryId: string) => {
+    repos().entries.softDelete(text(entryId, 'entryId', 64))
+  })
+
+  // ── 模板与字段表 ──────────────────────────────────────
+  ipcMain.handle(IPC.TEMPLATES_LIST, () => repos().templates.list())
+
+  ipcMain.handle(IPC.TEMPLATES_CREATE, (_event, payload: CreateTemplatePayload) => {
+    return repos().templates.create({
+      name: text(payload?.name, '模板名', 60),
+      fields: normalizeFields(payload?.fields)
+    })
+  })
+
+  ipcMain.handle(IPC.TEMPLATES_UPDATE, (_event, payload: UpdateTemplatePayload) => {
+    return repos().templates.update(text(payload?.templateId, 'templateId', 64), {
+      name: payload?.name === undefined ? undefined : text(payload.name, '模板名', 60),
+      fields: payload?.fields === undefined ? undefined : normalizeFields(payload.fields)
+    })
+  })
+
+  ipcMain.handle(IPC.TEMPLATES_MERGE, (_event, payload: MergeTemplatePayload) => {
+    repos().templates.merge(text(payload?.fromId, 'fromId', 64), text(payload?.toId, 'toId', 64))
+  })
+
+  ipcMain.handle(IPC.TEMPLATES_REMOVE, (_event, templateId: string) => {
+    repos().templates.softDelete(text(templateId, 'templateId', 64))
   })
 }

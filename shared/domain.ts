@@ -55,6 +55,24 @@ export interface Branch {
 
 export type TemplateFieldType = 'text' | 'number' | 'boolean' | 'date' | 'rating' | 'select'
 
+export const TEMPLATE_FIELD_TYPES: readonly TemplateFieldType[] = [
+  'text',
+  'number',
+  'boolean',
+  'date',
+  'rating',
+  'select'
+]
+
+export const TEMPLATE_FIELD_LABEL: Record<TemplateFieldType, string> = {
+  text: '文本',
+  number: '数字',
+  boolean: '是/否',
+  date: '日期',
+  rating: '评分',
+  select: '单选'
+}
+
 export interface TemplateField {
   key: string
   type: TemplateFieldType

@@ -19,6 +19,7 @@
 | S1 | 数据模型与仓储层 | ✅ 完成 | `npm run verify:s1` → `✅ S1 验收通过：36 项断言` |
 | S3 | 条目录入（手写） | ✅ 完成 | `npm run verify:s3` → `✅ S3 验收通过：22 项断言`；界面可写正文、选分支、挂附件 |
 | S2 | 分支树 UI（拖拽/改名/删除 + 旁支引用） | ✅ 完成 | `npm run verify:s2` → `✅ S2 验收通过：23 项断言`；界面可拖拽改层级、挂旁支、手填权重 |
+| S4 | 模板与字段表 | ✅ 完成 | `npm run verify:s4` → `✅ S4 验收通过：18 项断言`；界面可建模板、填字段表、编辑/删除条目 |
 
 切片顺序与验收标准见 [`docs/m1-plan.md`](docs/m1-plan.md)；已定结论见
 [`docs/decisions-memory-system.md`](docs/decisions-memory-system.md)（**动手前必读**）。
@@ -36,6 +37,8 @@
 | 2026-11-01 | 界面端到端（CDP 驱动真实点击） | 选角色 → 选分支 → 填标题正文 → 保存 → 挂附件：条目入库、列表刷新、附件写入 `attachments/b2/b28b90e0…`，sha256 与源文件一致 |
 | 2026-11-01 | `npm run verify:s2` | 23 项断言通过（拖拽防环、跨角色拒绝、移动后密级重算、删除三级保护、引用计数、手填权重覆盖） |
 | 2026-11-01 | 界面端到端（CDP 驱动真实点击） | 挂旁支（自动权重 0.08）→ 展开旁支（1）→ 重命名 → 拖「抽卡」到顶层 → 手填权重 0.6：界面显示 `0.60 · 手填`，库里 `weight_manual=0.6` |
+| 2026-11-01 | `npm run verify:s4` | 18 项断言通过（模板 CRUD、合并字段对齐与历史重映射、条目改字段/换模板、删除后计数回落） |
+| 2026-11-01 | 界面端到端（CDP 驱动真实点击） | 建「抽卡记录」三字段模板 → 建条目填 抽数 47 / 是否出货 ✓ / 心情 ★4 → 保存 → 点编辑回读：字段值原样，库里 `fields={"pulls":47,"got":true,"mood":4}` |
 
 > 最后一行有实拍为证：Electron 45.2.1 / Chromium 156.0.8078.75，标题栏与 S0 验收项同屏。
 >
@@ -53,6 +56,10 @@
 > ![S2 分支树：拖拽后的层级、改名、热度细条](docs/assets/s2-branch-tree.png)
 >
 > ![S2 旁支引用：挂到另一个分支 + 手填权重](docs/assets/s2-side-refs.png)
+
+> S4 实拍（模板「抽卡记录」+ 字段表：抽数 47 / 是否出货 ✓ / 心情 ★4，编辑已有条目的状态）：
+>
+> ![S4 模板与字段表](docs/assets/s4-fields.png)
 
 ---
 
@@ -74,7 +81,8 @@ npm run preview    # 用打包产物启动 Electron
 npm run verify:s1  # S1 验收脚本：建库→写数据→关库→重开→读回（随 S1 一起存档）
 npm run verify:s3  # S3 验收脚本：正文落库 → 附件按 sha256 落盘 → 重开读回 → 磁盘文件校验
 npm run verify:s2  # S2 验收脚本：拖拽防环/跨角色、密级重算、删除保护、旁支引用与权重
-npm run verify     # 一次跑完 S1 + S3 + S2 的验收
+npm run verify:s4  # S4 验收脚本：模板 CRUD、合并字段对齐与历史重映射、条目编辑/删除
+npm run verify     # 一次跑完 S1 + S3 + S2 + S4 的验收
 npm run seed:demo -- "C:/temp/second-brain-demo"  # 生成演示数据到指定目录（拒绝写已有库）
 ```
 
@@ -172,8 +180,8 @@ main/storage/     附件内容寻址存储（S3）：attachments/<sha256 前 2 �
 main/crypto/      可插拔加密接口（S1 先 no-op，S8 接真加密）
 shared/           主进程与渲染进程共享的常量与类型（不放业务逻辑）
 preload/          预加载脚本，渲染进程能力的唯一入口（contextBridge）
-renderer/         Vue3 前端（index.html + src/）
-scripts/          验收脚本（`verify:s1`）
+renderer/         Vue3 前端（index.html + src/ + src/components/）
+scripts/          验收脚本（verify:s1/s2/s3/s4 + 演示数据 seed-demo）
 docs/             决策记录、架构草案、M1 切片计划
 ```
 
@@ -183,7 +191,7 @@ docs/             决策记录、架构草案、M1 切片计划
 |---|---|---|
 | `contextIsolation` 开、`nodeIntegration` 关、渲染进程沙箱化 | `main/index.ts` 的 `webPreferences` | `grep -n "contextIsolation\|nodeIntegration\|sandbox" main/index.ts` |
 | 外链一律交给系统浏览器，禁止窗口内跳转 | `setWindowOpenHandler` / `will-navigate` | `grep -n "openExternal\|will-navigate" main/index.ts` |
-| IPC 通道名集中登记，避免两端字符串写错 | `shared/app-info.ts` 的 `IPC` | `grep -n "IPC" shared/app-info.ts` |
+| IPC 通道名集中登记，避免两端字符串写错 | `shared/ipc.ts` 的 `IPC` | `grep -n "IPC = {" shared/ipc.ts` |
 
 ## 仓库卫生
 
@@ -211,6 +219,8 @@ docs/             决策记录、架构草案、M1 切片计划
 | 附件拖拽上传 | 无头环境模拟不了真实拖拽，只验了文件选择器那条路径 | 两条路径共用 `addFiles()`，风险低但没实测 |
 | 分支树的原生拖拽手势 | 用合成 `DragEvent` 验证了处理逻辑（dragstart → drop → 移动），没模拟"按住鼠标拖" | 逻辑已覆盖，手势可手动试一次 |
 | 同级分支排序 | 未实现（库里有 `sort` 字段，界面没做同层拖排序） | 属体验项，暂不影响 M1 闭环 |
+| 字段重排 / 必填校验 | 未实现 | 字段表目前只做值的编辑；M1 不要求必填校验 |
+| 模板合并的预览 | 只有系统 `confirm()` 二次确认，没有逐字段对比预览 | 合并逻辑（同名对齐 + 独有字段追加）已有断言覆盖 |
 | 条目编辑 / 删除 | 未实现 | m1-plan 的 S3 只要求"能写、能选分支、能挂附件、存进库" |
 | 加密（S8）、只读镜像（S5）、AI 回填（S6） | 未实现 | README 里只作为设计陈述出现，一律不带 ✅ |
 

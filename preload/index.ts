@@ -19,7 +19,15 @@ const bridge: BridgeApi = {
   branchWeights: (roleId) => ipcRenderer.invoke(IPC.BRANCH_WEIGHTS, roleId),
 
   createEntry: (input) => ipcRenderer.invoke(IPC.ENTRIES_CREATE, input),
+  updateEntry: (input) => ipcRenderer.invoke(IPC.ENTRIES_UPDATE, input),
+  removeEntry: (entryId) => ipcRenderer.invoke(IPC.ENTRIES_REMOVE, entryId),
   listEntries: (branchId) => ipcRenderer.invoke(IPC.ENTRIES_LIST, branchId),
+
+  listTemplates: () => ipcRenderer.invoke(IPC.TEMPLATES_LIST),
+  createTemplate: (input) => ipcRenderer.invoke(IPC.TEMPLATES_CREATE, input),
+  updateTemplate: (input) => ipcRenderer.invoke(IPC.TEMPLATES_UPDATE, input),
+  mergeTemplates: (input) => ipcRenderer.invoke(IPC.TEMPLATES_MERGE, input),
+  removeTemplate: (templateId) => ipcRenderer.invoke(IPC.TEMPLATES_REMOVE, templateId),
 
   addAttachment: (input) => ipcRenderer.invoke(IPC.ATTACHMENTS_ADD, input),
   listAttachments: (entryId) => ipcRenderer.invoke(IPC.ATTACHMENTS_LIST, entryId),

@@ -68,10 +68,25 @@ export function createTemplateRepo(db: Database, now: () => number): TemplateRep
     },
 
     merge(fromId, toId) {
-      if (fromId === toId) throw new Error('cannot merge template into itself')
-      if (!get(toId)) throw new Error(`target template not found: ${toId}`)
+      if (fromId === toId) throw new Error('不能把模板合并到自己身上')
+      const from = get(fromId)
+      const to = get(toId)
+      if (!from) throw new Error(`template not found: ${fromId}`)
+      if (!to) throw new Error(`target template not found: ${toId}`)
+
+      // 字段对齐：同名 key 直接用目标模板的；源模板独有的字段追加过去，避免丢数据
+      const mergedFields = [...to.fields]
+      for (const field of from.fields) {
+        if (!mergedFields.some((existing) => existing.key === field.key)) mergedFields.push(field)
+      }
+
       const ts = now()
       db.transaction(() => {
+        db.prepare('UPDATE template SET fields = :fields, updated_at = :ts WHERE id = :toId').run({
+          toId,
+          fields: JSON.stringify(mergedFields),
+          ts
+        })
         // 历史数据重映射：条目与分支上引用旧模板的，一起指向新模板
         db.prepare('UPDATE entry SET template_id = :toId WHERE template_id = :fromId').run({ fromId, toId })
         db.prepare('UPDATE branch SET template_id = :toId WHERE template_id = :fromId').run({ fromId, toId })
