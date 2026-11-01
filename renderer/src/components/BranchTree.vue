@@ -1,0 +1,430 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import type { Branch } from '@shared/domain'
+import type { BranchNode } from '../lib/tree'
+
+const props = defineProps<{
+  nodes: BranchNode[]
+  activeBranchId: string
+  weights: Record<string, number>
+  accent: string
+  creating: boolean
+  newName: string
+}>()
+
+const emit = defineEmits<{
+  (event: 'select', branchId: string): void
+  (event: 'toggle', branchId: string): void
+  (event: 'move', payload: { branchId: string; parentId: string | null }): void
+  (event: 'rename', payload: { branchId: string; name: string }): void
+  (event: 'delete', branch: Branch): void
+  (event: 'start-create'): void
+  (event: 'cancel-create'): void
+  (event: 'create', name: string): void
+  (event: 'update:newName', value: string): void
+}>()
+
+const draggedId = ref('')
+const dropTargetId = ref<string | null>(null)
+const editingId = ref('')
+const editingName = ref('')
+
+function percent(branchId: string): string {
+  return `${Math.round((props.weights[branchId] ?? 0) * 100)}%`
+}
+
+function onDragStart(branchId: string, event: DragEvent): void {
+  draggedId.value = branchId
+  event.dataTransfer?.setData('text/plain', branchId)
+  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
+}
+
+function dropOn(parentId: string | null): void {
+  const branchId = draggedId.value
+  draggedId.value = ''
+  dropTargetId.value = null
+  if (branchId) emit('move', { branchId, parentId })
+}
+
+function startRename(branch: Branch): void {
+  editingId.value = branch.id
+  editingName.value = branch.name
+}
+
+function commitRename(): void {
+  const branchId = editingId.value
+  const name = editingName.value.trim()
+  editingId.value = ''
+  if (branchId && name) emit('rename', { branchId, name })
+}
+
+function onNewName(event: Event): void {
+  emit('update:newName', (event.target as HTMLInputElement).value)
+}
+
+function submitCreate(event: Event): void {
+  event.preventDefault()
+  const name = props.newName.trim()
+  if (name) emit('create', name)
+}
+</script>
+
+<template>
+  <aside class="tree">
+    <div class="tree-head">
+      <span>分支</span>
+      <span class="head-right">
+        <span class="hint">拖拽移动</span>
+        <button type="button" class="add" title="新建分支（建在当前选中分支下）" @click="emit('start-create')">+</button>
+      </span>
+    </div>
+
+    <form v-if="creating" class="new-row" @submit="submitCreate">
+      <input
+        :value="newName"
+        placeholder="新分支名"
+        maxlength="60"
+        autofocus
+        @input="onNewName"
+        @keydown.esc="emit('cancel-create')"
+      />
+    </form>
+
+    <div class="tree-body">
+      <div
+        v-for="node in nodes"
+        :key="node.branch.id"
+        class="row"
+        :class="{
+          on: node.branch.id === activeBranchId,
+          dragging: draggedId === node.branch.id,
+          target: dropTargetId === node.branch.id
+        }"
+        :style="{ '--role-accent': accent }"
+        draggable="true"
+        @dragstart="onDragStart(node.branch.id, $event)"
+        @dragend="draggedId = ''"
+        @dragover.prevent="dropTargetId = node.branch.id"
+        @dragleave="dropTargetId = null"
+        @drop.prevent.stop="dropOn(node.branch.id)"
+        @click="emit('select', node.branch.id)"
+      >
+        <span v-for="level in node.depth" :key="level" class="guide" :class="{ last: node.isLast }" />
+
+        <button
+          v-if="node.hasChildren"
+          type="button"
+          class="chev"
+          :class="{ open: !node.collapsed }"
+          :title="node.collapsed ? '展开' : '收起'"
+          @click.stop="emit('toggle', node.branch.id)"
+        >
+          ▶
+        </button>
+        <span v-else class="chev leaf" />
+
+        <input
+          v-if="editingId === node.branch.id"
+          v-model="editingName"
+          class="rename"
+          maxlength="60"
+          @click.stop
+          @keydown.enter.prevent="commitRename"
+          @keydown.esc.prevent="editingId = ''"
+          @blur="commitRename"
+        />
+        <span v-else class="name">{{ node.branch.name }}</span>
+
+        <span v-if="node.branch.security !== 'public'" class="lock" title="加密分支">▣</span>
+
+        <span class="heat">
+          <span class="track"><i :style="{ width: percent(node.branch.id) }" /></span>
+        </span>
+
+        <span class="tools">
+          <button type="button" title="重命名" @click.stop="startRename(node.branch)">✎</button>
+          <button type="button" title="删除" @click.stop="emit('delete', node.branch)">✕</button>
+        </span>
+      </div>
+
+      <div
+        class="row root-drop"
+        :class="{ target: dropTargetId === '' }"
+        @dragover.prevent="dropTargetId = ''"
+        @dragleave="dropTargetId = null"
+        @drop.prevent.stop="dropOn(null)"
+      >
+        <span class="root-label">拖到这里 = 移到顶层</span>
+      </div>
+    </div>
+  </aside>
+</template>
+
+<style scoped>
+.tree {
+  width: 240px;
+  flex: 0 0 240px;
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.tree-head {
+  height: 30px;
+  flex: 0 0 30px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dim);
+  background: var(--panel);
+}
+
+.head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hint {
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--dim);
+  font-size: 10px;
+}
+
+.add {
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1;
+}
+
+.add:hover {
+  color: var(--accent);
+  border-color: rgba(216, 166, 87, 0.5);
+}
+
+.new-row {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.new-row input {
+  width: 100%;
+  background: var(--panel-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  color: var(--text);
+  font-size: 12px;
+  padding: 4px 6px;
+  outline: none;
+}
+
+.tree-body {
+  flex: 1;
+  overflow: auto;
+  padding: 4px 0;
+}
+
+.row {
+  height: 27px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-right: 10px;
+  font-size: 12.5px;
+  color: var(--muted);
+  cursor: pointer;
+  position: relative;
+}
+
+.row:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.row.on {
+  background: color-mix(in srgb, var(--role-accent) 16%, transparent);
+  color: var(--text);
+}
+
+.row.on::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--role-accent);
+}
+
+.row.target {
+  outline: 1px dashed rgba(111, 191, 143, 0.6);
+  outline-offset: -1px;
+}
+
+.row.dragging {
+  opacity: 0.45;
+}
+
+.guide {
+  flex: 0 0 13px;
+  width: 13px;
+  align-self: stretch;
+  border-left: 1px solid var(--line);
+  margin-left: 6px;
+}
+
+.guide.last {
+  border-left-color: transparent;
+  position: relative;
+}
+
+.guide.last::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 0;
+  height: 50%;
+  border-left: 1px solid var(--line);
+}
+
+.guide.last::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.chev {
+  width: 12px;
+  flex: 0 0 12px;
+  text-align: center;
+  color: var(--dim);
+  font-size: 9px;
+  transition: transform 0.12s ease;
+  padding: 0;
+  line-height: 1;
+}
+
+.chev.open {
+  transform: rotate(90deg);
+}
+
+.chev.leaf {
+  color: transparent;
+}
+
+.chev.leaf::after {
+  content: '·';
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+
+.row.on .name {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.rename {
+  flex: 1;
+  min-width: 0;
+  background: var(--panel-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  color: var(--text);
+  font-size: 12px;
+  padding: 1px 4px;
+  outline: none;
+}
+
+.lock {
+  font-size: 9px;
+  color: var(--warn);
+  flex: 0 0 auto;
+}
+
+.heat {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.track {
+  width: 26px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+  display: block;
+}
+
+.track i {
+  display: block;
+  height: 100%;
+  background: var(--role-accent);
+  opacity: 0.7;
+}
+
+.tools {
+  display: none;
+  gap: 1px;
+  flex: 0 0 auto;
+}
+
+.row:hover .tools {
+  display: flex;
+}
+
+.row:hover .heat {
+  display: none;
+}
+
+.tools button {
+  color: var(--dim);
+  font-size: 10px;
+  padding: 0 2px;
+}
+
+.tools button:hover {
+  color: var(--accent);
+}
+
+.root-drop {
+  margin: 6px 10px 0;
+  height: 24px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 3px;
+  justify-content: center;
+  font-size: 10px;
+  color: var(--dim);
+}
+
+.root-drop.target {
+  border-color: rgba(111, 191, 143, 0.6);
+  color: var(--ok);
+}
+
+.root-label {
+  font-size: 10px;
+}
+</style>

@@ -1,0 +1,871 @@
+<!doctype html>
+<html lang="zh-CN" data-variant="dots" data-tree="v2">
+<head>
+<meta charset="utf-8" />
+<title>Second Brain · 前端架构原型 v1</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0e1013;
+    --panel: #14171c;
+    --panel-2: #171b21;
+    --line: #23272f;
+    --line-strong: #2f343d;
+    --text: #e7e9ee;
+    --muted: #8b93a1;
+    --dim: #5d6470;
+    --accent: #d8a657;
+    --ok: #6fbf8f;
+    --warn: #d98c5f;
+    --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+    --font-mono: ui-monospace, 'Cascadia Code', 'JetBrains Mono', Consolas, 'Microsoft YaHei', monospace;
+    /* 角色 hash 色板（Q18：角色名 → 固定色） */
+    --r1: #5b8dd6;
+    --r2: #6fbf8f;
+    --r3: #9b7fd4;
+    --r4: #d8a657;
+    --r5: #4fb3bf;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+
+  body {
+    background: #08090b;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 16px 16px 64px;
+    font-family: var(--font-sans);
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+
+  /* ── 窗口 ─────────────────────────────────────────── */
+  .win {
+    width: 1280px;
+    height: 800px;
+    background: var(--bg);
+    border: 1px solid var(--line-strong);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* ── 顶栏 44px（Q15：保留系统标题栏，这里只画内容区） ── */
+  .topbar {
+    height: 44px;
+    flex: 0 0 44px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .brand { display: flex; align-items: baseline; gap: 8px; }
+  .brand h1 { font-size: 13px; font-weight: 600; letter-spacing: 0.01em; }
+  .stage {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--accent);
+    border: 1px solid rgba(216, 166, 87, 0.35);
+    border-radius: 2px;
+    padding: 1px 5px;
+  }
+  .topbar .spacer { flex: 1; }
+  .topmeta { display: flex; align-items: center; gap: 10px; font-size: 11px; color: var(--dim); }
+  .topmeta .mono { font-family: var(--font-mono); }
+
+  /* Q13：保险库锁状态 */
+  .lock {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--muted);
+    border: 1px solid var(--line-strong);
+    border-radius: 3px;
+    padding: 2px 8px;
+  }
+  .lock .glyph { color: var(--accent); font-size: 10px; }
+  .lock.is-locked .glyph { color: var(--ok); }
+
+  /* ── 主体 4 列 ─────────────────────────────────────── */
+  .body { flex: 1; display: flex; min-height: 0; }
+
+  /* Q12：56px 图标栏 */
+  .rail {
+    width: 56px;
+    flex: 0 0 56px;
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 10px 0;
+    gap: 12px;
+    position: relative;
+    background: var(--panel);
+  }
+
+  .avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    flex: 0 0 34px;
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    font-weight: 600;
+    color: #0e1013;
+    background: linear-gradient(140deg, var(--r1), var(--r3));
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
+    cursor: pointer;
+  }
+
+  .rail .spacer { flex: 1; }
+
+  .gear {
+    width: 28px;
+    height: 28px;
+    border-radius: 4px;
+    display: grid;
+    place-items: center;
+    color: var(--dim);
+    font-size: 13px;
+  }
+  .gear:hover { background: var(--panel-2); color: var(--text); }
+
+  /* 角色切换的三种形态，由 data-variant 切换 */
+  .roles { display: none; }
+  html[data-variant='spine'] .roles--spine { display: flex; }
+  html[data-variant='deck'] .roles--deck { display: flex; }
+  html[data-variant='dots'] .roles--dots { display: flex; }
+  /* 卡片叠会盖住头像，变体 B 时隐藏头像（卡片本身就是切换器） */
+  html[data-variant='deck'] .avatar { display: none; }
+
+  /* ── 变体 A：色脊 ─────────────────────────────────── */
+  .roles--spine {
+    position: absolute;
+    inset: 52px 0 44px 0;
+    flex-direction: column;
+    background:
+      linear-gradient(
+        to bottom,
+        rgba(91, 141, 214, 0.14) 0 25%,
+        rgba(111, 191, 143, 0.14) 25% 50%,
+        rgba(155, 127, 212, 0.14) 50% 75%,
+        rgba(216, 166, 87, 0.14) 75% 100%
+      );
+  }
+  .roles--spine .seg {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    cursor: pointer;
+  }
+  .roles--spine .seg span {
+    writing-mode: vertical-rl;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+  }
+  .roles--spine .seg::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: transparent;
+  }
+  .roles--spine .seg.on::before { background: currentColor; }
+  .roles--spine .seg.on span { color: var(--text); }
+
+  /* ── 变体 B：卡片叠（收起=三条，展开=浮层） ─────────── */
+  .roles--deck {
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    padding-top: 2px;
+    position: relative;
+  }
+  .roles--deck .stack {
+    width: 26px;
+    height: 7px;
+    border-radius: 2px;
+    cursor: pointer;
+  }
+  .deck-pop {
+    position: absolute;
+    left: 52px;
+    top: 0;
+    width: 172px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px;
+    background: var(--panel-2);
+    border: 1px solid var(--line-strong);
+    border-radius: 5px;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5);
+    z-index: 40;
+  }
+  .deck-pop .card {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 30px;
+    padding: 0 8px;
+    border-radius: 3px;
+    border: 1px solid transparent;
+    cursor: pointer;
+  }
+  .deck-pop .card:hover { background: rgba(255, 255, 255, 0.04); }
+  .deck-pop .card.on { background: rgba(216, 166, 87, 0.10); border-color: rgba(216, 166, 87, 0.4); }
+  .deck-pop .card .d { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 7px; }
+  .deck-pop .card b { font-size: 11px; font-weight: 600; flex: 1; }
+  .deck-pop .card i { font-size: 9px; font-style: normal; color: var(--dim); font-family: var(--font-mono); }
+
+  /* ── 变体 D：竖排小圆点（暂定） ───────────────────── */
+  .roles--dots {
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    padding-top: 4px;
+  }
+  .roles--dots .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    cursor: pointer;
+    position: relative;
+  }
+  .roles--dots .dot.on { box-shadow: 0 0 0 1px var(--bg), 0 0 0 2px rgba(216, 166, 87, 0.75); }
+
+  /* ── 分支树 240px ─────────────────────────────────── */
+  .tree {
+    width: 240px;
+    flex: 0 0 240px;
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--bg);
+  }
+  .tree-head {
+    height: 30px;
+    flex: 0 0 30px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 10px;
+    border-bottom: 1px solid var(--line);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--dim);
+  }
+  .tree-body { flex: 1; overflow: auto; padding: 4px 0; }
+
+  .tree-body[data-for] { display: none; }
+  html[data-tree='v1'] .tree-body[data-for='v1'] { display: block; }
+  html[data-tree='v2'] .tree-body[data-for='v2'] { display: block; }
+
+  .row {
+    height: 26px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding-right: 8px;
+    font-size: 12px;
+    color: var(--muted);
+    cursor: pointer;
+    position: relative;
+  }
+  .row:hover { background: rgba(255, 255, 255, 0.03); }
+  .row.on { background: rgba(216, 166, 87, 0.10); color: var(--text); }
+  .row.on::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: var(--accent);
+  }
+  .row .chev { width: 10px; flex: 0 0 10px; color: var(--dim); font-size: 8px; }
+  .row .ico { width: 12px; flex: 0 0 12px; color: var(--dim); font-size: 10px; }
+  .row .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .cnt { font-family: var(--font-mono); font-size: 10px; color: var(--dim); }
+  .row .sec {
+    font-size: 9px;
+    padding: 0 4px;
+    border-radius: 2px;
+    border: 1px solid var(--line-strong);
+    color: var(--muted);
+  }
+  .row .wbar {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 1px;
+    background: var(--accent);
+    opacity: 0.5;
+  }
+  .indent-1 { padding-left: 20px; }
+  .indent-2 { padding-left: 34px; }
+  .indent-3 { padding-left: 48px; }
+
+  /* ── 树 v2：缩进引导线 + 单一符号 + 右侧热度条 ────── */
+  .tree[data-tree='v2'] .row {
+    gap: 5px;
+    height: 27px;
+    padding-left: 0;
+    padding-right: 10px;
+  }
+  .tree[data-tree='v2'] .row .guide {
+    flex: 0 0 13px;
+    width: 13px;
+    align-self: stretch;
+    border-left: 1px solid var(--line);
+    margin-left: 6px;
+  }
+  .tree[data-tree='v2'] .row .guide.last {
+    border-left-color: transparent;
+    position: relative;
+  }
+  .tree[data-tree='v2'] .row .guide.last::before {
+    content: '';
+    position: absolute;
+    left: -1px;
+    top: 0;
+    height: 50%;
+    border-left: 1px solid var(--line);
+  }
+  .tree[data-tree='v2'] .row .guide.last::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 50%;
+    width: 12px;
+    border-top: 1px solid var(--line);
+  }
+  .tree[data-tree='v2'] .row .chev {
+    width: 12px;
+    flex: 0 0 12px;
+    text-align: center;
+    color: var(--dim);
+    font-size: 9px;
+    transition: transform 0.12s ease;
+  }
+  .tree[data-tree='v2'] .row .chev.open { transform: rotate(90deg); }
+  /* 叶子行没有三角，用等宽占位，保证同一层名字左对齐 */
+  .tree[data-tree='v2'] .row .chev.leaf { color: transparent; }
+  .tree[data-tree='v2'] .row .chev.leaf::after { content: '·'; color: var(--dim); font-size: 13px; }
+  .tree[data-tree='v2'] .row .name { font-size: 12.5px; }
+  .tree[data-tree='v2'] .row.on .name { color: var(--text); font-weight: 500; }
+  .tree[data-tree='v2'] .row .heat {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex: 0 0 auto;
+  }
+  .tree[data-tree='v2'] .row .heat .track {
+    width: 26px;
+    height: 3px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.07);
+    overflow: hidden;
+  }
+  .tree[data-tree='v2'] .row .heat .track i {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    opacity: 0.7;
+  }
+  .tree[data-tree='v2'] .row .lock {
+    font-size: 9px;
+    color: var(--warn);
+    flex: 0 0 auto;
+  }
+
+  /* ── 中栏 ─────────────────────────────────────────── */
+  .center {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid var(--line);
+    min-height: 0;
+  }
+
+  /* Q11：面包屑 */
+  .crumbs {
+    height: 32px;
+    flex: 0 0 32px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--dim);
+    background: var(--panel);
+  }
+  .crumbs a { color: var(--muted); }
+  .crumbs a:hover { color: var(--text); }
+  .crumbs .sep { color: var(--line-strong); }
+  .crumbs .cur { color: var(--text); }
+  .crumbs .spacer { flex: 1; }
+  .crumbs .count { font-family: var(--font-mono); font-size: 10px; color: var(--dim); }
+
+  /* Q11：带列头的列表 */
+  .list { flex: 0 0 236px; display: flex; flex-direction: column; min-height: 0; border-bottom: 1px solid var(--line); }
+  .thead, .lrow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 78px 62px 52px;
+    gap: 8px;
+    align-items: center;
+    padding: 0 14px;
+  }
+  .thead {
+    height: 26px;
+    flex: 0 0 26px;
+    border-bottom: 1px solid var(--line);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    color: var(--dim);
+    background: var(--panel);
+  }
+  .thead .sortable { cursor: pointer; }
+  .thead .sortable::after { content: ' ↕'; opacity: 0.5; }
+  .thead .active { color: var(--text); }
+  .thead .active::after { content: ' ↓'; color: var(--accent); }
+  .lbody { flex: 1; overflow: auto; }
+  .lrow { height: 28px; font-size: 12px; color: var(--muted); cursor: pointer; }
+  .lrow:hover { background: rgba(255, 255, 255, 0.03); }
+  .lrow.on { background: rgba(216, 166, 87, 0.08); color: var(--text); }
+  .lrow .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lrow .t em { font-style: normal; color: var(--dim); font-size: 10px; margin-left: 6px; }
+  .lrow .m, .lrow .f { font-family: var(--font-mono); font-size: 10px; color: var(--dim); }
+  .lrow .s { font-size: 9px; }
+  .s-public { color: var(--dim); }
+  .s-shared { color: var(--muted); }
+  .s-enc { color: var(--warn); }
+  .s-strict { color: #d97a7a; }
+
+  /* 编辑器 */
+  .editor { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 12px 14px; gap: 10px; }
+  .ed-head { display: flex; align-items: center; gap: 8px; }
+  .title-input {
+    flex: 1;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text);
+    background: none;
+    border: 0;
+    outline: none;
+    font-family: inherit;
+  }
+  .segbtn {
+    font-size: 10px;
+    padding: 2px 7px;
+    border-radius: 3px;
+    border: 1px solid var(--line-strong);
+    color: var(--dim);
+  }
+  .segbtn.on { color: var(--text); border-color: rgba(216, 166, 87, 0.45); background: rgba(216, 166, 87, 0.1); }
+  .ed-meta { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pill {
+    font-size: 10px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .pill .d { width: 5px; height: 5px; border-radius: 50%; }
+  .body-input {
+    flex: 1;
+    width: 100%;
+    resize: none;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 10px 12px;
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.7;
+    outline: none;
+  }
+  .fields {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .fchip {
+    font-size: 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: 3px;
+    padding: 2px 7px;
+    color: var(--muted);
+    font-family: var(--font-mono);
+  }
+  .fchip b { color: var(--text); font-weight: 500; }
+  .actions { display: flex; align-items: center; gap: 8px; }
+  .btn {
+    font-size: 11px;
+    padding: 4px 12px;
+    border-radius: 3px;
+    border: 1px solid var(--line-strong);
+    color: var(--muted);
+  }
+  .btn.primary {
+    background: rgba(216, 166, 87, 0.14);
+    border-color: rgba(216, 166, 87, 0.5);
+    color: var(--accent);
+  }
+  .hint { font-size: 10px; color: var(--dim); }
+
+  /* ── 右栏 280px ───────────────────────────────────── */
+  .detail {
+    width: 280px;
+    flex: 0 0 280px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--bg);
+  }
+  .sec-h {
+    height: 30px;
+    flex: 0 0 30px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--line);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--dim);
+    background: var(--panel);
+  }
+  .dbox { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .drop {
+    border: 1px dashed var(--line-strong);
+    border-radius: 4px;
+    padding: 14px 10px;
+    text-align: center;
+    font-size: 11px;
+    color: var(--dim);
+  }
+  .attach {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--muted);
+    padding: 5px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .attach .thumb { width: 22px; height: 22px; border-radius: 3px; background: var(--panel-2); border: 1px solid var(--line-strong); }
+  .attach .meta { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .attach .sz { font-family: var(--font-mono); font-size: 9px; color: var(--dim); }
+  .ref {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--muted);
+    padding: 4px 0;
+  }
+  .ref .w { margin-left: auto; font-family: var(--font-mono); font-size: 9px; color: var(--accent); }
+  .ref .bar { width: 34px; height: 2px; background: var(--line-strong); border-radius: 2px; overflow: hidden; }
+  .ref .bar i { display: block; height: 100%; background: var(--accent); }
+
+  /* ── 变体开关（截图时用 ?hud=0 隐藏） ───────────────── */
+  .hud {
+    position: fixed;
+    bottom: 12px;
+    right: 12px;
+    transform: none;
+    display: flex;
+    gap: 6px;
+    background: rgba(20, 23, 28, 0.96);
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    padding: 6px 8px;
+    z-index: 99;
+    font-size: 11px;
+  }
+  .hud button { padding: 4px 12px; border-radius: 999px; color: var(--muted); }
+  .hud button.on { background: rgba(216, 166, 87, 0.16); color: var(--accent); }
+  body.no-hud .hud { display: none; }
+</style>
+</head>
+<body>
+<div class="win">
+  <!-- 顶栏 -->
+  <div class="topbar">
+    <div class="brand">
+      <span class="stage">S4.5 · 界面重做</span>
+      <h1>Second Brain</h1>
+    </div>
+    <div class="spacer"></div>
+    <div class="topmeta">
+      <span class="mono">gamer · 原神 / 抽卡记录 · 5 条</span>
+      <span class="lock is-locked"><span class="glyph">▣</span>保险库已解锁</span>
+    </div>
+  </div>
+
+  <div class="body">
+    <!-- Q12：56px 图标栏 -->
+    <nav class="rail">
+      <div class="avatar">G</div>
+
+      <!-- 变体 A：色脊 -->
+      <div class="roles roles--spine">
+        <div class="seg on" style="color: var(--r1)"><span>gamer</span></div>
+        <div class="seg" style="color: var(--r2)"><span>社畜</span></div>
+        <div class="seg" style="color: var(--r3)"><span>学习</span></div>
+        <div class="seg" style="color: var(--r4)"><span>其他</span></div>
+      </div>
+
+      <!-- 变体 B：卡片叠（三条 + 浮层） -->
+      <div class="roles roles--deck">
+        <div class="stack" style="background: var(--r1); width: 30px"></div>
+        <div class="stack" style="background: var(--r2); width: 24px"></div>
+        <div class="stack" style="background: var(--r3); width: 18px"></div>
+        <div class="deck-pop">
+          <div class="card on"><i class="d" style="background: var(--r1)"></i><b>gamer</b><i>5 分支 · 32 条</i></div>
+          <div class="card"><i class="d" style="background: var(--r2)"></i><b>社畜</b><i>3 分支 · 18 条</i></div>
+          <div class="card"><i class="d" style="background: var(--r3)"></i><b>学习</b><i>2 分支 · 9 条</i></div>
+        </div>
+      </div>
+
+      <!-- 变体 D：竖排小圆点 -->
+      <div class="roles roles--dots">
+        <div class="dot on" style="background: var(--r1)"></div>
+        <div class="dot" style="background: var(--r2)"></div>
+        <div class="dot" style="background: var(--r3)"></div>
+        <div class="dot" style="background: var(--r4)"></div>
+        <div class="dot" style="background: var(--r5)"></div>
+      </div>
+
+      <div class="spacer"></div>
+      <button class="gear" title="设置">⚙</button>
+    </nav>
+
+    <!-- 240px 分支树 -->
+    <aside class="tree" data-tree="v2">
+      <div class="tree-head"><span>分支</span><span>拖拽移动</span></div>
+
+      <!-- v1：现状（热度条横贯全行 + ◆/└ 双符号 + 无引导线） -->
+      <div class="tree-body" data-for="v1">
+        <div class="row indent-1"><span class="chev">▾</span><span class="ico">◆</span><span class="name">游戏</span><span class="cnt">3</span><i class="wbar" style="width: 62%"></i></div>
+        <div class="row indent-2"><span class="chev">▾</span><span class="ico">◆</span><span class="name">原神</span><span class="cnt">2</span><i class="wbar" style="width: 44%"></i></div>
+        <div class="row indent-3 on"><span class="chev"></span><span class="ico">·</span><span class="name">抽卡记录</span><span class="cnt">5</span><i class="wbar" style="width: 88%"></i></div>
+        <div class="row indent-3"><span class="chev"></span><span class="ico">·</span><span class="name">角色养成</span><span class="cnt">3</span><i class="wbar" style="width: 31%"></i></div>
+        <div class="row indent-2"><span class="chev">▸</span><span class="ico">◆</span><span class="name">星铁</span><span class="cnt">1</span><i class="wbar" style="width: 22%"></i></div>
+        <div class="row indent-2"><span class="chev">▸</span><span class="ico">◆</span><span class="name">绝区零</span><span class="cnt">0</span></div>
+        <div class="row indent-1"><span class="chev">▾</span><span class="ico">◆</span><span class="name">社畜</span><span class="cnt">2</span><span class="sec">加密</span><i class="wbar" style="width: 40%"></i></div>
+        <div class="row indent-2"><span class="chev">▸</span><span class="ico">◆</span><span class="name">工作</span><span class="cnt">4</span><span class="sec">加密</span><i class="wbar" style="width: 35%"></i></div>
+        <div class="row indent-2"><span class="chev">▸</span><span class="ico">◆</span><span class="name">生活</span><span class="cnt">2</span><i class="wbar" style="width: 18%"></i></div>
+        <div class="row indent-1"><span class="chev">▸</span><span class="ico">◆</span><span class="name">学习</span><span class="cnt">0</span></div>
+      </div>
+
+      <!-- v2：缩进引导线 + 单一三角 + 右侧热度条 + 锁图标 -->
+      <div class="tree-body" data-for="v2">
+        <div class="row">
+          <span class="chev open">▶</span><span class="name">游戏</span>
+          <span class="heat"><span class="track"><i style="width: 62%"></i></span></span>
+          <span class="cnt">3</span>
+        </div>
+        <div class="row">
+          <span class="guide"></span>
+          <span class="chev open">▶</span><span class="name">原神</span>
+          <span class="heat"><span class="track"><i style="width: 44%"></i></span></span>
+          <span class="cnt">2</span>
+        </div>
+        <div class="row on">
+          <span class="guide"></span><span class="guide last"></span>
+          <span class="chev leaf"></span><span class="name">抽卡记录</span>
+          <span class="heat"><span class="track"><i style="width: 88%"></i></span></span>
+          <span class="cnt">5</span>
+        </div>
+        <div class="row">
+          <span class="guide"></span><span class="guide last"></span>
+          <span class="chev leaf"></span><span class="name">角色养成</span>
+          <span class="heat"><span class="track"><i style="width: 31%"></i></span></span>
+          <span class="cnt">3</span>
+        </div>
+        <div class="row">
+          <span class="guide"></span>
+          <span class="chev">▶</span><span class="name">星铁</span>
+          <span class="heat"><span class="track"><i style="width: 22%"></i></span></span>
+          <span class="cnt">1</span>
+        </div>
+        <div class="row">
+          <span class="guide"></span><span class="guide last"></span>
+          <span class="chev">▶</span><span class="name">绝区零</span>
+          <span class="cnt">0</span>
+        </div>
+        <div class="row">
+          <span class="chev open">▶</span><span class="name">社畜</span>
+          <span class="lock">▣</span>
+          <span class="heat"><span class="track"><i style="width: 40%"></i></span></span>
+          <span class="cnt">2</span>
+        </div>
+        <div class="row">
+          <span class="guide"></span><span class="guide last"></span>
+          <span class="chev">▶</span><span class="name">工作</span>
+          <span class="lock">▣</span>
+          <span class="heat"><span class="track"><i style="width: 35%"></i></span></span>
+          <span class="cnt">4</span>
+        </div>
+        <div class="row">
+          <span class="guide"></span><span class="guide last"></span>
+          <span class="chev">▶</span><span class="name">生活</span>
+          <span class="heat"><span class="track"><i style="width: 18%"></i></span></span>
+          <span class="cnt">2</span>
+        </div>
+        <div class="row">
+          <span class="chev">▶</span><span class="name">学习</span>
+          <span class="cnt">0</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 中栏 -->
+    <main class="center">
+      <!-- Q11：面包屑 -->
+      <div class="crumbs">
+        <a href="#">游戏</a><span class="sep">/</span>
+        <a href="#">原神</a><span class="sep">/</span>
+        <span class="cur">抽卡记录</span>
+        <span class="spacer"></span>
+        <span class="count">5 条 · 按修改时间</span>
+      </div>
+
+      <!-- Q11：带列头的列表 -->
+      <div class="list">
+        <div class="thead">
+          <span class="active">标题</span>
+          <span class="sortable">修改</span>
+          <span class="sortable">字段</span>
+          <span>密级</span>
+        </div>
+        <div class="lbody">
+          <div class="lrow on"><span class="t">3 月抽卡记录 · 原神<em>· 胡桃池</em></span><span class="m">03-14</span><span class="f">5</span><span class="s s-public">公开</span></div>
+          <div class="lrow"><span class="t">80 抽结果与心情</span><span class="m">03-12</span><span class="f">5</span><span class="s s-public">公开</span></div>
+          <div class="lrow"><span class="t">深渊 12 层通关配置</span><span class="m">03-10</span><span class="f">3</span><span class="s s-shared">可展示</span></div>
+          <div class="lrow"><span class="t">和群友聊到换工作</span><span class="m">03-09</span><span class="f">—</span><span class="s s-enc">加密</span></div>
+          <div class="lrow"><span class="t">2 月抽卡记录 · 原神</span><span class="m">02-28</span><span class="f">5</span><span class="s s-public">公开</span></div>
+        </div>
+      </div>
+
+      <!-- 编辑器：点条目同屏打开 -->
+      <div class="editor">
+        <div class="ed-head">
+          <input class="title-input" value="3 月抽卡记录 · 原神" readonly />
+          <button class="segbtn on">编辑</button>
+          <button class="segbtn">预览</button>
+        </div>
+        <div class="ed-meta">
+          <span class="pill"><i class="d" style="background: var(--r1)"></i>gamer</span>
+          <span class="pill"><i class="d" style="background: var(--r2)"></i>社畜</span>
+          <span class="pill">模板 · 抽卡记录</span>
+          <span class="pill">密级 · 公开</span>
+        </div>
+        <textarea class="body-input" readonly>## 3 月上半月
+
+胡桃池 80 抽，歪了一次七七，第二次保底出。
+心情比上次好——上次 160 抽才出，这次算运气回来了。
+
+- 累计投入：约 96 元
+- 结论：以后只在小保底垫到 60 抽，不硬氪</textarea>
+        <div class="fields">
+          <span class="fchip">game <b>原神</b></span>
+          <span class="fchip">banner <b>胡桃</b></span>
+          <span class="fchip">pulls <b>80</b></span>
+          <span class="fchip">got <b>true</b></span>
+          <span class="fchip">cost <b>96</b></span>
+          <span class="fchip">mood <b>4/5</b></span>
+        </div>
+        <div class="actions">
+          <button class="btn primary">保存修改</button>
+          <button class="btn">取消编辑</button>
+          <button class="btn">删除条目</button>
+          <span class="hint">正文可空，标题与分支必填</span>
+        </div>
+      </div>
+    </main>
+
+    <!-- 280px 右栏 -->
+    <aside class="detail">
+      <div class="sec-h"><span>附件</span><span>sha256</span></div>
+      <div class="dbox">
+        <div class="drop">把文件拖进来，或点这里选</div>
+        <div class="attach"><span class="thumb"></span><span class="meta">screenshot-0314.png</span><span class="sz">212 KB</span></div>
+      </div>
+      <div class="sec-h"><span>旁支引用</span><span>2</span></div>
+      <div class="dbox">
+        <div class="ref"><span>↳</span><span>抽卡玄学汇总</span><span class="bar"><i style="width: 72%"></i></span><span class="w">0.72</span></div>
+        <div class="ref"><span>↳</span><span>2026 消费记录</span><span class="bar"><i style="width: 38%"></i></span><span class="w">0.38</span></div>
+      </div>
+      <div class="sec-h"><span>相关条目</span><span>热度</span></div>
+      <div class="dbox">
+        <div class="ref"><span>·</span><span>80 抽结果与心情</span><span class="bar"><i style="width: 55%"></i></span></div>
+        <div class="ref"><span>·</span><span>深渊 12 层通关配置</span><span class="bar"><i style="width: 30%"></i></span></div>
+        <div class="ref"><span>·</span><span>2 月抽卡记录</span><span class="bar"><i style="width: 21%"></i></span></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div class="hud">
+  <button data-v="spine">A · 色脊</button>
+  <button data-v="deck">B · 卡片叠</button>
+  <button data-v="dots" class="on">D · 小圆点</button>
+  <span style="width: 1px; background: var(--line-strong); margin: 0 2px"></span>
+  <button data-t="v1">树 v1 现状</button>
+  <button data-t="v2" class="on">树 v2 改版</button>
+</div>
+
+<script>
+  const params = new URLSearchParams(location.search)
+  const setVariant = (v) => {
+    document.documentElement.dataset.variant = v
+    document.querySelectorAll('.hud button[data-v]').forEach((b) => b.classList.toggle('on', b.dataset.v === v))
+  }
+  const setTree = (t) => {
+    document.documentElement.dataset.tree = t
+    document.querySelectorAll('.hud button[data-t]').forEach((b) => b.classList.toggle('on', b.dataset.t === t))
+  }
+  document.querySelectorAll('.hud button[data-v]').forEach((b) => {
+    b.addEventListener('click', () => setVariant(b.dataset.v))
+  })
+  document.querySelectorAll('.hud button[data-t]').forEach((b) => {
+    b.addEventListener('click', () => setTree(b.dataset.t))
+  })
+  if (params.get('v')) setVariant(params.get('v'))
+  if (params.get('t')) setTree(params.get('t'))
+  if (params.get('hud') === '0') document.body.classList.add('no-hud')
+</script>
+</body>
+</html>

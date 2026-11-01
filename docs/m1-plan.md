@@ -25,7 +25,7 @@
 | S12 | 基础 2D 关系视图 | S2 | 分支树 + 引用连线的可视化视图 |
 | S13 | 首次启动 AI 建议树 | S6 | 新建角色 → AI 给出一棵可改的树 |
 
-> 已完成的 tag：`s0` → `8c2c2d4`、`s1` → `a9e0ae3`、`s3`、`s2`、`s4`（2026-11-01）。规则见文末「切片之外的纪律」第 2 条。
+> 已完成的 tag：`s0` → `8c2c2d4`、`s1` → `a9e0ae3`、`s3`、`s2`、`s4`、`s4.5`（2026-11-01）。规则见文末「切片之外的纪律」第 2 条。
 
 ---
 
@@ -69,6 +69,7 @@
 - **不做**：无边框窗口、跨角色「镜片模式」、双击进入式资源管理器
 - 决策依据：[`docs/decisions-ui-redesign.md`](decisions-ui-redesign.md)；原型：[`docs/ui-mockup.html`](ui-mockup.html)
 - **验收**：`npm run verify` 全绿 + 三张截图（分支树 / 条目列表 / 设置）与原型对比 + S1–S4 手动点通一遍
+- **状态**：已实现（等确认后存档；实拍 `docs/assets/ui-branch-tree.png` / `ui-entry-list.png` / `ui-settings.png`）
 
 ### S5 只读镜像导出
 - 真源 → 镜像单向同步（去抖，避免频繁写盘）

@@ -20,6 +20,7 @@
 | S3 | 条目录入（手写） | ✅ 完成 | `npm run verify:s3` → `✅ S3 验收通过：22 项断言`；界面可写正文、选分支、挂附件 |
 | S2 | 分支树 UI（拖拽/改名/删除 + 旁支引用） | ✅ 完成 | `npm run verify:s2` → `✅ S2 验收通过：23 项断言`；界面可拖拽改层级、挂旁支、手填权重 |
 | S4 | 模板与字段表 | ✅ 完成 | `npm run verify:s4` → `✅ S4 验收通过：18 项断言`；界面可建模板、填字段表、编辑/删除条目 |
+| S4.5 | 前端架构与视觉重做 | ✅ 完成 | 四列布局（图标栏 / 分支树 / 列表+编辑器 / 右栏）；`npm run verify` 全绿 + 下面三张实拍 |
 
 切片顺序与验收标准见 [`docs/m1-plan.md`](docs/m1-plan.md)；已定结论见
 [`docs/decisions-memory-system.md`](docs/decisions-memory-system.md)（**动手前必读**）。
@@ -60,6 +61,20 @@
 > S4 实拍（模板「抽卡记录」+ 字段表：抽数 47 / 是否出货 ✓ / 心情 ★4，编辑已有条目的状态）：
 >
 > ![S4 模板与字段表](docs/assets/s4-fields.png)
+
+> S4.5 实拍三张（对应 `docs/decisions-ui-redesign.md` 的 U1–U13）：
+>
+> 分支树：缩进引导线、单一展开三角、右侧 26px 热度轨道、加密锁图标；角色色透到选中行
+>
+> ![S4.5 分支树](docs/assets/ui-branch-tree.png)
+>
+> 条目列表：面包屑 + 列头（标题 / 修改 / 字段 / 密级）+ 同屏编辑器 + 右栏（附件 / 旁支引用 / 旁支条目）
+>
+> ![S4.5 条目列表](docs/assets/ui-entry-list.png)
+>
+> 设置：库路径 / 版本 / 关于 / API key 占位
+>
+> ![S4.5 设置](docs/assets/ui-settings.png)
 
 ---
 
@@ -180,7 +195,7 @@ main/storage/     附件内容寻址存储（S3）：attachments/<sha256 前 2 �
 main/crypto/      可插拔加密接口（S1 先 no-op，S8 接真加密）
 shared/           主进程与渲染进程共享的常量与类型（不放业务逻辑）
 preload/          预加载脚本，渲染进程能力的唯一入口（contextBridge）
-renderer/         Vue3 前端（index.html + src/ + src/components/）
+renderer/         Vue3 前端（index.html + src/ + src/components/ + src/lib/）
 scripts/          验收脚本（verify:s1/s2/s3/s4 + 演示数据 seed-demo）
 docs/             决策记录、架构草案、M1 切片计划
 ```

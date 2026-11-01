@@ -3,6 +3,7 @@
 
   --bg: #0e1013;
   --panel: #14171c;
+  --panel-2: #171b21;
   --line: #23272f;
   --line-strong: #2f343d;
   --text: #e7e9ee;
@@ -10,6 +11,14 @@
   --dim: #5d6470;
   --accent: #d8a657;
   --ok: #6fbf8f;
+  --warn: #d98c5f;
+
+  /* 角色 hash 色板（U4） */
+  --r1: #5b8dd6;
+  --r2: #6fbf8f;
+  --r3: #9b7fd4;
+  --r4: #d8a657;
+  --r5: #4fb3bf;
 
   --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei',
     'PingFang SC', sans-serif;
@@ -32,11 +41,19 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 1.6;
+  font-size: 13px;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
   user-select: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
 }
 
 ::selection {
