@@ -1,11 +1,20 @@
 import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron'
 import { join } from 'node:path'
-import { APP_ID, APP_NAME, APP_STAGE, IPC, type AppInfo } from '../shared/app-info'
+import { APP_ID, APP_NAME, APP_STAGE, type AppInfo } from '../shared/app-info'
+import { IPC } from '../shared/ipc'
 import { openAppDatabase, type AppDatabase } from './db/index'
+import { registerDataIpc } from './ipc/data'
 
 /** electron-vite 在 dev 模式下注入；打包后为空。 */
 const DEV_SERVER_URL = process.env['ELECTRON_RENDERER_URL']
 const isDev = !app.isPackaged
+
+/**
+ * 演示 / 测试用的独立数据目录。设了就只读写这个目录，
+ * 不碰真实记忆库（默认在 userData 下）。
+ */
+const userDataOverride = process.env['SECOND_BRAIN_USER_DATA']
+if (userDataOverride) app.setPath('userData', userDataOverride)
 
 /**
  * 应急开关：某些机器上 GPU 子进程起不来（安全软件 / 驱动 / 受限目录），
@@ -17,13 +26,19 @@ if (disableGpu) app.disableHardwareAcceleration()
 
 let mainWindow: BrowserWindow | null = null
 let database: AppDatabase | null = null
+let databasePath = ''
+let attachmentsRoot = ''
 
 /** 真源库放在 userData 下；具体路径由 OS 决定，不进 Git（.gitignore 已挡住 *.db）。 */
 function openDatabase(): void {
-  const file = join(app.getPath('userData'), 'second-brain.db')
+  const base = app.getPath('userData')
+  databasePath = join(base, 'second-brain.db')
+  attachmentsRoot = join(base, 'attachments')
+
   try {
-    database = openAppDatabase(file)
-    console.log(`[db] ${file} · schema v${database.migration.to}`)
+    database = openAppDatabase(databasePath)
+    console.log(`[db] ${databasePath} · schema v${database.migration.to}`)
+    console.log(`[attachments] ${attachmentsRoot}`)
   } catch (err) {
     // 打不开库不应让窗口起不来；错误要写清楚，别静默吞掉
     console.error('[db] 打开或迁移失败', err)
@@ -31,8 +46,9 @@ function openDatabase(): void {
 }
 
 function registerIpc(): void {
-  ipcMain.handle(IPC.APP_INFO, (): AppInfo => {
-    return {
+  ipcMain.handle(
+    IPC.APP_INFO,
+    (): AppInfo => ({
       name: APP_NAME,
       version: app.getVersion(),
       stage: APP_STAGE,
@@ -40,15 +56,21 @@ function registerIpc(): void {
       chrome: process.versions.chrome,
       node: process.versions.node,
       platform: process.platform,
-      isDev
-    }
+      isDev,
+      databasePath
+    })
+  )
+
+  registerDataIpc({
+    getRepos: () => database?.repos ?? null,
+    attachmentsRoot
   })
 }
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1280,
-    height: 840,
+    height: 860,
     minWidth: 960,
     minHeight: 640,
     show: false,

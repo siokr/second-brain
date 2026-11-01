@@ -13,7 +13,10 @@
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "typecheck:node": "tsc --noEmit -p tsconfig.json",
     "typecheck:web": "vue-tsc --noEmit -p tsconfig.web.json",
-    "verify:s1": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s1.js"
+    "verify:s1": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s1.js",
+    "verify:s3": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s3.js",
+    "verify": "npm run verify:s1 && npm run verify:s3",
+    "seed:demo": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/seed-demo.js"
   },
   "devDependencies": {
     "@types/node": "^22.19.0",

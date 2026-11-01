@@ -10,5 +10,12 @@
     "declaration": false,
     "sourceMap": false
   },
-  "include": ["main/db/**/*.ts", "main/repos/**/*.ts", "main/crypto/**/*.ts", "shared/**/*.ts", "scripts/**/*.ts"]
+  "include": [
+    "main/db/**/*.ts",
+    "main/repos/**/*.ts",
+    "main/crypto/**/*.ts",
+    "main/storage/**/*.ts",
+    "shared/**/*.ts",
+    "scripts/**/*.ts"
+  ]
 }

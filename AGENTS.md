@@ -65,7 +65,8 @@
 
 - **S0 已存档**（tag `s0`）：`npm run dev` 出窗口、IPC 往返正常；`npm run build` 双端类型检查 + 三端产物全绿
 - **S1 已存档**（tag `s1`）：`main/db` 8 张表 + `schema_version` 迁移、`main/repos` 7 个仓储、`main/crypto` 加密插槽（no-op）、`scripts/verify-s1.ts`。验收命令 `npm run verify:s1` → 最后一行 `✅ S1 验收通过：36 项断言`
-- **下一步**：S3 条目录入（按 `docs/m1-plan.md` 的推进顺序 S1 → **S3** → S2，别照切片表的行序跳）
+- **S3 已存档**（tag `s3`）：IPC 数据通道（`shared/ipc.ts` + `main/ipc`）、附件内容寻址存储（`main/storage`）、条目编辑界面（`renderer/src/App.vue`）。验收 `npm run verify:s3` → `✅ S3 验收通过：22 项断言`
+- **下一步**：S2 分支树 UI（按 `docs/m1-plan.md` 的推进顺序 S1 → S3 → **S2**）：多级树拖拽 / 重命名 / 删除、旁支软引用与权重在界面上的呈现
 - **已冻结**：M1 功能清单（见 `docs/m1-plan.md`）。新需求一律进 M2，不插队。
 - **本机环境注意**：工作区文件的 Low 完整性标签会让 Electron GPU 进程起不来，修法见 `docs/decisions-memory-system.md` D26
 

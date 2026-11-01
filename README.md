@@ -17,6 +17,7 @@
 |---|---|---|---|
 | S0 | 工程骨架 + 安全基线 | ✅ 完成 | `npm run build` → 退出码 0，`out/` 下三端产物齐全 |
 | S1 | 数据模型与仓储层 | ✅ 完成 | `npm run verify:s1` → `✅ S1 验收通过：36 项断言` |
+| S3 | 条目录入（手写） | ✅ 完成 | `npm run verify:s3` → `✅ S3 验收通过：22 项断言`；界面可写正文、选分支、挂附件 |
 
 切片顺序与验收标准见 [`docs/m1-plan.md`](docs/m1-plan.md)；已定结论见
 [`docs/decisions-memory-system.md`](docs/decisions-memory-system.md)（**动手前必读**）。
@@ -30,12 +31,18 @@
 | 2026-11-01 | `npm run verify:s1` | 36 项断言通过（建角色 → 建分支 → 建条目 → 关库 → 重开 → 读回） |
 | 2026-11-01 | `npm run dev` | 主进程日志 `[db] …\second-brain.db · schema v1`；进程列表出现标题 `Second Brain` 的窗口进程 |
 | 2026-11-01 | `npm run preview` | 三端产物构建完成（退出码 0）并起窗口，进程表出现标题 `Second Brain` 的进程，无 GPU 报错 |
+| 2026-11-01 | `npm run verify:s3` | 22 项断言通过（正文含 Markdown 原样落库 → 附件按 sha256 落盘 → 重开读回 → 磁盘文件比对） |
+| 2026-11-01 | 界面端到端（CDP 驱动真实点击） | 选角色 → 选分支 → 填标题正文 → 保存 → 挂附件：条目入库、列表刷新、附件写入 `attachments/b2/b28b90e0…`，sha256 与源文件一致 |
 
 > 最后一行有实拍为证：Electron 45.2.1 / Chromium 156.0.8078.75，标题栏与 S0 验收项同屏。
 >
 > ![S0 窗口实拍：Second Brain · Electron 45.2.1](docs/assets/s0-window-verify.png)
 >
 > 同一次启动、不含标题栏的另一张：`docs/assets/s0-window.png`。
+
+> S3 界面实拍（CDP 驱动点击后：抽卡分支 3 条，附件已按 sha256 落盘，右侧给出完整落盘路径）：
+>
+> ![S3 工作区：角色 / 分支树 / 条目编辑 / 附件](docs/assets/s3-workspace.png)
 
 ---
 
@@ -55,6 +62,9 @@ npm run typecheck  # 主进程 + 渲染进程双端类型检查
 npm run build      # 类型检查 + 打包到 out/
 npm run preview    # 用打包产物启动 Electron
 npm run verify:s1  # S1 验收脚本：建库→写数据→关库→重开→读回（随 S1 一起存档）
+npm run verify:s3  # S3 验收脚本：正文落库 → 附件按 sha256 落盘 → 重开读回 → 磁盘文件校验
+npm run verify     # 一次跑完 S1 + S3 的验收
+npm run seed:demo -- "C:/temp/second-brain-demo"  # 生成演示数据到指定目录（拒绝写已有库）
 ```
 
 ## 怎么验证这份 README
@@ -146,6 +156,8 @@ npx electron --version
 main/             Electron 主进程（窗口、IPC 注册、数据库与文件系统）
 main/db/          建库、迁移与 schema（S1）
 main/repos/       仓储层（S1，统一走 Repository 接口）
+main/ipc/         数据通道（S3）：一个方法一个通道，参数在主进程侧校验
+main/storage/     附件内容寻址存储（S3）：attachments/<sha256 前 2 位>/<sha256>
 main/crypto/      可插拔加密接口（S1 先 no-op，S8 接真加密）
 shared/           主进程与渲染进程共享的常量与类型（不放业务逻辑）
 preload/          预加载脚本，渲染进程能力的唯一入口（contextBridge）
@@ -185,6 +197,8 @@ docs/             决策记录、架构草案、M1 切片计划
 | 项 | 缺什么证据 | 为什么 |
 |---|---|---|
 | GPU 兜底开关 `SECOND_BRAIN_DISABLE_GPU=1` | 本机这次没复现 GPU 故障，开关效果未复测 | 沿用的是 D26 当时的验证结论 |
+| 附件拖拽上传 | 无头环境模拟不了真实拖拽，只验了文件选择器那条路径 | 两条路径共用 `addFiles()`，风险低但没实测 |
+| 条目编辑 / 删除 | 未实现 | m1-plan 的 S3 只要求"能写、能选分支、能挂附件、存进库" |
 | 加密（S8）、只读镜像（S5）、AI 回填（S6） | 未实现 | README 里只作为设计陈述出现，一律不带 ✅ |
 
 > 原「`npm run dev` 窗口可见性」一项已有实拍截图，已移出本表（见上）。
