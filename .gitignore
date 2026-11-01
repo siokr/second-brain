@@ -61,8 +61,8 @@ config.local.*
 *.tar
 *.gz
 
-# 需要进仓库的示例素材请显式放行（示例：仅极小的占位图）
-!docs/assets/placeholder.svg
+# 文档证据截图显式放行（README 的实拍证据；单张 ≤ 100 KB，见 AGENTS.md §4）
+!docs/assets/*.png
 
 # ── 编辑器与系统 ──────────────────────────────────────
 .vscode/*

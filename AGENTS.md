@@ -26,6 +26,8 @@
 **规则**：如果要做的事和决策记录冲突，**停下来问**，不要自作主张改设计。
 如果决策记录里没有覆盖，先问，再把结论追加进去。
 
+**同步规则**：每次追加决策后，回头检查 `docs/architecture-draft.md` 的待定区与 `docs/m1-plan.md` 的状态，已定项从待定区移除。
+
 ---
 
 ## 2. 每完成一个小功能，先让我确认，再用 Git 存一次档
@@ -54,14 +56,16 @@
 - 一律通过 `.gitignore` 排除：`*.png` `*.jpg` `*.jpeg` `*.webp` `*.gif` `*.svg`（导出物除外）`*.mp3` `*.wav` `*.m4a` `*.mp4` `*.mov` `*.webm`
 - 附件走**内容寻址存储**（`attachments/<sha256前2位>/<sha256>`），存放在 Git 之外
 - 需要进仓库的示例素材：**只放极小的占位文件**，或改用文字描述 / 外部链接
+- **例外：文档证据截图**——`docs/assets/` 下用于证明 README 结论的截图（单张 ≤ 100 KB）可入库，`.gitignore` 已用 `!docs/assets/*.png` 显式放行；真实记忆、附件、大图仍一律不入库
 - 演示数据与真实数据必须分离，真实记忆库目录永不入库
 
 ---
 
 ## 5. 当前状态（会随进度更新）
 
-- **阶段**：S0 工程骨架已跑通并存档（`npm run dev` 出窗口、IPC 往返正常；`npm run build` 双端类型检查 + 三端产物全绿）
-- **下一步**：`S1 数据模型与仓储层`（`role / branch / entry / ref / template / attachment / weight_stat` + `schema_version` 迁移 + 可插拔加密接口）
+- **阶段**：S0 工程骨架已跑通并存档（`npm run dev` 出窗口、IPC 往返正常；`npm run build` 双端类型检查 + 三端产物全绿；tag `s0`）
+- **S1 代码完成，等确认后存档**：`main/db`、`main/repos`、`main/crypto`、`scripts/`、`shared/domain.ts`、`shared/weight.ts` 共 1570 行，全部**未提交**；验收命令 `npm run verify:s1`（期望最后一行 `✅ S1 验收通过：36 项断言`）跑通后，我说"可以"才 `git add` + `git commit`
+- **下一步**：确认 S1 → 存档并打 tag `s1` → 按 `docs/m1-plan.md` 进 S2 / S3
 - **已冻结**：M1 功能清单（见 `docs/m1-plan.md`）。新需求一律进 M2，不插队。
 - **本机环境注意**：工作区文件的 Low 完整性标签会让 Electron GPU 进程起不来，修法见 `docs/decisions-memory-system.md` D26
 
