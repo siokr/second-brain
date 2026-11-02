@@ -1,0 +1,685 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>树形态对比 · A/B/C/D + 命令面板</title>
+<style>
+  :root {
+    --bg:#0e1013; --panel:#14171c; --panel2:#171b21;
+    --line:#23272f; --line-strong:#2f343d;
+    --text:#e7e9ee; --muted:#8b93a1; --faint:#7c8494; --deco:#5d6470;
+    --accent:#d8a657; --ok:#6fbf8f; --warn:#d98c5f; --danger:#d97a7a;
+    --r1:#5b8dd6; --r2:#6fbf8f; --r3:#9b7fd4;
+    --role:#5b8dd6;
+    --font:ui-sans-serif,system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;
+    --mono:ui-monospace,'Cascadia Code',Consolas,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  html{overflow:hidden}
+  body{background:#08090b;font-family:var(--font);font-size:12.5px;line-height:1.5;
+    color:var(--text);-webkit-font-smoothing:antialiased;user-select:none;overflow:hidden}
+  button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+
+  .win{width:1280px;height:860px;margin:0 auto;background:var(--bg);
+    border:1px solid var(--line-strong);display:flex;flex-direction:column;overflow:hidden;position:relative}
+
+  /* 顶栏 */
+  .top{height:44px;flex:0 0 44px;display:flex;align-items:center;gap:12px;padding:0 14px;
+    border-bottom:1px solid var(--line);background:var(--panel)}
+  .brand{font-size:13px;font-weight:600}
+  .top .sp{flex:1}
+  .top-meta{display:flex;align-items:center;gap:10px;font-size:11px;color:var(--faint)}
+  .top-meta .mono{font-family:var(--mono);color:var(--muted)}
+  .vault{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);
+    border:1px solid var(--line-strong);border-radius:4px;padding:3px 9px}
+  .vault svg{width:12px;height:12px;color:var(--warn)}
+
+  .body{flex:1;display:flex;min-height:0}
+
+  /* ── 左侧功能导航栏（新） ───────────────────────── */
+  .nav{width:56px;flex:0 0 56px;border-right:1px solid var(--line);background:var(--panel);
+    display:flex;flex-direction:column;align-items:center;padding:8px 0;gap:4px}
+  .nav-btn{width:44px;height:40px;border-radius:4px;display:grid;place-items:center;
+    color:var(--faint);position:relative}
+  .nav-btn svg{width:17px;height:17px}
+  .nav-btn:hover{background:var(--panel2);color:var(--text)}
+  .nav-btn.on{color:var(--text)}
+  .nav-btn.on::before{content:'';position:absolute;left:-6px;top:8px;bottom:8px;width:2px;
+    background:var(--accent);border-radius:2px}
+  .nav-btn.plan{color:var(--deco)}
+  .nav-btn.plan::after{content:'';position:absolute;right:6px;top:6px;width:3px;height:3px;
+    border-radius:50%;background:var(--deco)}
+  .nav .sp{flex:1}
+  .nav-sep{width:24px;height:1px;background:var(--line);margin:4px 0}
+
+  /* ── 侧栏（内容随导航切换） ─────────────────────── */
+  .side{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);
+    background:var(--bg);position:relative}
+  .side-head{height:32px;flex:0 0 32px;display:flex;align-items:center;gap:4px;
+    padding:0 8px 0 10px;border-bottom:1px solid var(--line)}
+  .side-head .label{flex:1;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--faint)}
+  .icon-btn{width:24px;height:24px;border-radius:3px;display:grid;place-items:center;color:var(--muted);flex:0 0 24px}
+  .icon-btn:hover{background:rgba(255,255,255,.07);color:var(--text)}
+  .icon-btn svg{width:14px;height:14px}
+
+  /* ── 编辑器 ───────────────────────────────────── */
+  .editor{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;position:relative}
+  .ed-head{height:44px;flex:0 0 44px;display:flex;align-items:center;gap:8px;
+    padding:0 12px 0 14px;border-bottom:1px solid var(--line)}
+  .title{flex:1;min-width:0;font-size:15px;font-weight:600;overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap}
+  .ed-body{flex:1;overflow:auto;padding:14px;min-height:0}
+  .body-txt{background:var(--panel);border:1px solid var(--line);border-radius:4px;
+    padding:10px 12px;font-family:var(--mono);font-size:12.5px;line-height:1.75;color:var(--text);
+    min-height:200px;white-space:pre-wrap}
+  .actions{height:46px;flex:0 0 46px;display:flex;align-items:center;gap:8px;padding:0 14px;
+    border-top:1px solid var(--line);background:var(--panel)}
+  .btn-primary{background:var(--accent);color:#0e1013;font-size:11px;font-weight:600;
+    padding:5px 14px;border-radius:3px;border:1px solid var(--accent)}
+  .btn-secondary{background:transparent;color:var(--muted);font-size:11px;padding:5px 12px;
+    border-radius:3px;border:1px solid var(--line-strong)}
+  .actions .sp{flex:1}
+  .hint{font-size:11px;color:var(--faint)}
+
+  /* ═══ 树形态 A：横向树形图 ═══════════════════════ */
+  .treeA{flex:1;overflow:auto;padding:10px;position:relative}
+  .treeA svg{display:block}
+  .nodeA{font-size:12px;fill:var(--muted)}
+  .nodeA.on{fill:var(--text);font-weight:600}
+  .nodeBox{cursor:pointer}
+  .nodeBox:hover .nodeA{fill:var(--text)}
+  .badgeA{font-family:var(--mono);font-size:10px;fill:var(--deco)}
+
+  /* ═══ 树形态 B：竖排折叠树（现状增强） ═════════ */
+  .treeB{flex:1;overflow:auto;padding:3px 0}
+  .trow{height:28px;display:flex;align-items:center;padding-right:8px;padding-left:8px;
+    font-size:13px;color:var(--muted);cursor:pointer;position:relative;width:100%;text-align:left}
+  .trow:hover{background:rgba(255,255,255,.035)}
+  .trow.on{background:color-mix(in srgb,var(--role) 14%,transparent);color:var(--text)}
+  .trow.on::before{content:'';position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--role)}
+  .gline{width:16px;flex:0 0 16px;align-self:stretch;position:relative;display:block}
+  .gline.on{border-left:1px solid var(--line)}
+  .tmark{width:16px;flex:0 0 16px;align-self:stretch;position:relative;display:block;
+    border-left:1px solid var(--line)}
+  .tmark.root{border-left-color:transparent}
+  .tmark.root::before,.tmark.root::after{display:none}
+  .tmark.last{border-left-color:transparent}
+  .tmark.last::before{content:'';position:absolute;left:-1px;top:0;height:50%;border-left:1px solid var(--line)}
+  .tmark::after{content:'';position:absolute;left:0;top:50%;width:8px;border-top:1px solid var(--line)}
+  .chev{position:absolute;left:8px;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;
+    display:grid;place-items:center;color:var(--faint);border-radius:2px;z-index:1;background:var(--bg)}
+  .chev svg{width:9px;height:9px;transition:transform .12s}
+  .chev[aria-expanded='true'] svg{transform:rotate(90deg)}
+  .leaf-dot{position:absolute;left:8px;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;
+    border-radius:50%;background:var(--deco);display:block;z-index:1}
+  .trow.on .leaf-dot{background:var(--role)}
+  .trow .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-left:6px}
+  .heat{width:26px;height:3px;border-radius:2px;background:rgba(255,255,255,.08);
+    overflow:hidden;margin-right:6px;flex:0 0 26px}
+  .heat i{display:block;height:100%;background:var(--accent);opacity:.75}
+  .cnt{font-family:var(--mono);font-size:11px;color:var(--faint);flex:0 0 18px;text-align:right}
+
+  /* ═══ 树形态 C：浮层窗口（可拖动） ═════════════ */
+  .floatTree{position:absolute;width:280px;background:var(--panel);
+    border:1px solid var(--line-strong);border-radius:6px;
+    box-shadow:0 16px 40px rgba(0,0,0,.6);z-index:50;display:flex;flex-direction:column;
+    max-height:460px}
+  .floatTree .fh{height:32px;flex:0 0 32px;display:flex;align-items:center;gap:6px;
+    padding:0 6px 0 10px;border-bottom:1px solid var(--line);cursor:move;
+    background:var(--panel2);border-radius:6px 6px 0 0}
+  .floatTree .fh .t{flex:1;font-size:11px;color:var(--muted)}
+  .floatTree .fh .grip{color:var(--deco);font-size:11px}
+  .floatTree .fb{flex:1;overflow:auto;padding:3px 0;min-height:0}
+
+  /* ═══ 树形态 D：拉宽的竖排树 ═══════════════════ */
+  /* 复用 .treeB 样式，只是侧栏宽度变 340 */
+
+  /* ═══ 命令面板 ════════════════════════════════ */
+  .palette-mask{position:absolute;inset:0;background:rgba(8,9,11,.55);z-index:100;
+    display:none;align-items:flex-start;justify-content:center;padding-top:120px}
+  .palette-mask.open{display:flex}
+  .palette{width:420px;background:var(--panel2);border:1px solid var(--line-strong);
+    border-radius:6px;box-shadow:0 24px 60px rgba(0,0,0,.7);overflow:hidden;
+    display:flex;flex-direction:column;max-height:420px}
+  .palette input{width:100%;background:none;border:0;border-bottom:1px solid var(--line);
+    padding:11px 14px;font-size:13px;color:var(--text);outline:none;font-family:inherit}
+  .palette input::placeholder{color:var(--deco)}
+  .palette-list{flex:1;overflow:auto;padding:4px}
+  .pitem{display:flex;align-items:center;gap:10px;width:100%;padding:7px 10px;
+    border-radius:4px;text-align:left;font-size:12.5px;color:var(--muted)}
+  .pitem:hover,.pitem.sel{background:rgba(255,255,255,.07);color:var(--text)}
+  .pitem .dot{width:8px;height:8px;border-radius:50%;flex:0 0 8px}
+  .pitem .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pitem .stat{font-family:var(--mono);font-size:10.5px;color:var(--faint);flex:0 0 auto}
+  .pitem .kbd{font-family:var(--mono);font-size:10px;color:var(--deco);
+    border:1px solid var(--line-strong);border-radius:2px;padding:0 4px;flex:0 0 auto}
+  .pitem.sel .stat{color:var(--muted)}
+  .palette-foot{padding:5px 12px;border-top:1px solid var(--line);font-size:10.5px;
+    color:var(--deco);display:flex;gap:12px}
+
+  /* 计划中面板 */
+  .planned{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:10px;padding:30px;text-align:center}
+  .planned .badge{font-family:var(--mono);font-size:10px;color:var(--warn);
+    border:1px solid rgba(217,140,95,.4);border-radius:3px;padding:2px 7px}
+  .planned h3{font-size:13px;font-weight:600}
+  .planned p{font-size:11px;color:var(--faint);max-width:240px;line-height:1.7}
+
+  /* 列表卡片（记忆面板用） */
+  .card{display:block;width:100%;text-align:left;padding:7px 10px 7px 12px;
+    border-bottom:1px solid var(--line);border-left:2px solid transparent;cursor:pointer}
+  .card:hover{background:rgba(255,255,255,.03)}
+  .card.on{background:color-mix(in srgb,var(--role) 12%,transparent);border-left-color:var(--role)}
+  .card .ct{display:block;font-size:13px;color:var(--muted);overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap}
+  .card.on .ct{color:var(--text)}
+  .card .cm{display:flex;align-items:center;gap:6px;margin-top:2px;font-size:11px;color:var(--faint)}
+  .card .cm .mono{font-family:var(--mono)}
+  .card .cm .sec{margin-left:auto}
+  .sepdot{display:inline-block;width:2px;height:2px;border-radius:50%;background:var(--deco)}
+
+  /* 底部切换条 */
+  .switchbar{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);
+    display:flex;align-items:center;gap:6px;background:rgba(23,27,33,.97);
+    border:1px solid var(--line-strong);border-radius:999px;padding:5px 10px;
+    font-size:11px;color:var(--faint);z-index:500;font-family:var(--mono);white-space:nowrap}
+  .switchbar b{color:var(--accent)}
+  .switchbar button{border:1px solid var(--line-strong);border-radius:999px;
+    padding:3px 10px;font-size:11px;color:var(--faint)}
+  .switchbar button.on{background:rgba(216,166,87,.16);color:var(--accent);
+    border-color:rgba(216,166,87,.45)}
+  body.no-bar .switchbar{display:none}
+
+  .note{position:absolute;left:14px;bottom:14px;font-size:11px;color:var(--faint);
+    background:rgba(20,23,28,.9);border:1px solid var(--line);border-radius:4px;
+    padding:6px 10px;max-width:420px;z-index:40}
+  .note b{color:var(--warn)}
+</style>
+</head>
+<body>
+<div class="win">
+  <header class="top">
+    <span class="brand">Second Brain</span>
+    <span class="sp"></span>
+    <div class="top-meta">
+      <span class="mono" id="topMeta">gamer · 2026 年 3 月 · 60 条</span>
+      <button class="vault" id="vaultBtn">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 1.5 2.5 4v4.2c0 3.1 2.3 5.6 5.5 6.3 3.2-.7 5.5-3.2 5.5-6.3V4L8 1.5Z"/></svg>
+        保险库未加密
+      </button>
+    </div>
+  </header>
+
+  <div class="body">
+    <!-- 功能导航栏 -->
+    <nav class="nav" aria-label="功能导航">
+      <button class="nav-btn on" data-nav="memory" title="记忆（列表）">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 3.5h11M2.5 8h11M2.5 12.5h7"/></svg>
+      </button>
+      <button class="nav-btn" data-nav="tree" title="分支树">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 2.5v8a2 2 0 0 0 2 2h2M3 6.5h4M9 8.5h4M9 13h4"/><circle cx="9" cy="8.5" r="1.2"/><circle cx="9" cy="13" r="1.2"/><circle cx="3" cy="2.5" r="1.2"/></svg>
+      </button>
+      <button class="nav-btn plan" data-nav="search" title="搜索（S11 计划中）">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+      </button>
+      <button class="nav-btn plan" data-nav="graph" title="关系视图（S12 计划中）">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="4" cy="4" r="1.8"/><circle cx="12" cy="5" r="1.8"/><circle cx="7" cy="12" r="1.8"/><path d="M5.6 4.6 10.2 5M4.8 5.6 6.4 10.4M10.8 6.4 8 10.6"/></svg>
+      </button>
+      <div class="nav-sep"></div>
+      <button class="nav-btn plan" data-nav="vault" title="保险库（S8 计划中）">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="6.5" width="11" height="8" rx="1.5"/><path d="M5.5 6.5V4.8a2.5 2.5 0 0 1 5 0v1.7"/></svg>
+      </button>
+      <button class="nav-btn plan" data-nav="export" title="导出（S9 计划中）">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 10V2M8 2 5 5M8 2l3 3M2.5 12.5h11"/></svg>
+      </button>
+      <div class="nav .sp" style="flex:1"></div>
+      <button class="nav-btn" data-nav="settings" title="设置">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v1.6M8 12.9v1.6M14.5 8h-1.6M3.1 8H1.5M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1M12.6 12.6l-1.1-1.1M4.5 4.5 3.4 3.4"/></svg>
+      </button>
+      <button class="nav-btn" id="roleBtn" title="切换角色（Ctrl+K）" style="margin-top:2px">
+        <span style="width:24px;height:24px;border-radius:50%;background:var(--r1);
+          display:grid;place-items:center;font-size:11px;font-weight:600;color:#0e1013">G</span>
+      </button>
+    </nav>
+
+    <!-- 侧栏：内容随导航切换 -->
+    <aside class="side" id="side" style="width:280px;flex:0 0 280px">
+      <div class="side-head" id="sideHead">
+        <span class="label" id="sideLabel">条目</span>
+        <button class="icon-btn" title="新建条目">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M8 3.5v9M3.5 8h9"/></svg>
+        </button>
+      </div>
+      <div id="sideBody" style="flex:1;display:flex;flex-direction:column;min-height:0"></div>
+    </aside>
+
+    <!-- 编辑器 -->
+    <main class="editor">
+      <div class="ed-head">
+        <span class="title">2026 年 3 月上半月原神胡桃池抽卡记录与当时的真实心情对照</span>
+      </div>
+      <div class="ed-body">
+        <div class="body-txt">## 3 月 14 日
+
+胡桃池，80 抽，歪了一次七七，第二次保底出。
+
+心情比上次好——上次 160 抽才出，这次算运气回来了。
+
+- 累计投入：约 96 元
+- 结论：以后只在小保底垫到 60 抽，不硬氪</div>
+      </div>
+      <div class="actions">
+        <button class="btn-primary">保存</button>
+        <button class="btn-secondary">取消</button>
+        <span class="sp"></span>
+        <span class="hint">无改动</span>
+      </div>
+    </main>
+  </div>
+
+  <!-- 命令面板 -->
+  <div class="palette-mask" id="mask">
+    <div class="palette" role="dialog" aria-label="切换角色">
+      <input id="paletteInput" placeholder="输入角色名筛选，或按 1/2/3 直切" autocomplete="off" />
+      <div class="palette-list" id="paletteList" role="listbox"></div>
+      <div class="palette-foot">
+        <span>Enter 切换</span><span>Esc 关闭</span><span>↑↓ 移动</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="note" id="note"></div>
+</div>
+
+<div class="switchbar" id="bar">
+  <span>树形态：</span>
+  <button data-f="A">A 横向树形图</button>
+  <button data-f="B">B 竖排折叠树</button>
+  <button data-f="C">C 浮层窗口</button>
+  <button data-f="D">D 拉宽竖排</button>
+  <span style="color:var(--line-strong)">|</span>
+  <button id="openPalette">打开命令面板</button>
+</div>
+
+<script>
+const I = {
+  chev: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3.5 10.5 8 6 12.5"/></svg>',
+  plus: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M8 3.5v9M3.5 8h9"/></svg>',
+  close: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8"/></svg>'
+}
+
+const BRANCHES = [
+  { id:'b1', p:null, n:'游戏' },
+  { id:'b1-1', p:'b1', n:'原神' },
+  { id:'b1-1-1', p:'b1-1', n:'抽卡' },
+  { id:'b1-1-1-1', p:'b1-1-1', n:'2026 年 3 月' },
+  { id:'b1-1-1-2', p:'b1-1-1', n:'2026 年 2 月' },
+  { id:'b1-1-2', p:'b1-1', n:'角色养成' },
+  { id:'b1-2', p:'b1', n:'星穹铁道' },
+  { id:'b1-2-1', p:'b1-2', n:'抽卡' },
+  { id:'b1-3', p:'b1', n:'绝区零' },
+  { id:'b2', p:null, n:'社畜' },
+  { id:'b2-1', p:'b2', n:'工作' },
+  { id:'b2-1-1', p:'b2-1', n:'周报与复盘' },
+  { id:'b2-2', p:'b2', n:'生活' },
+  { id:'b3', p:null, n:'学习' }
+]
+
+const COUNTS = { 'b1-1-1-1':60, 'b1-1-1-2':12, 'b1-1-2':3, 'b1-2-1':8, 'b2-1-1':5, 'b2-2':2 }
+
+const ENTRIES = [
+  ['2026 年 3 月上半月原神胡桃池抽卡记录与当时的真实心情对照','03-14',7,'公开'],
+  ['给半年后的自己：如果你还想继续抽，先看完这条再决定','03-13',7,'公开'],
+  ['把三个游戏的抽卡记录放在一起看，才发现自己的运气有周期性','03-13',7,'公开'],
+  ['星铁·保底吃满 90 抽的完整过程与中间每一次想放弃的瞬间','03-13',6,'公开'],
+  ['关于要不要继续氪金这件事，我和自己吵了三个晚上的结论','03-13',7,'可展示'],
+  ['星穹铁道 3.2 版本下半卡池投入产出复盘（含武器池垫抽策略）','03-11',7,'可展示'],
+  ['2025 年 12 月到 2026 年 2 月的消费统计与预算调整记录','03-11',6,'可展示'],
+  ['原神 5.2 下半十连双黄，以及为什么我决定以后不再硬氪','03-11',7,'公开']
+]
+
+const ROLES = [
+  { id:'r1', n:'gamer', c:'#5b8dd6', b:5, e:83, last:'刚刚' },
+  { id:'r2', n:'社畜', c:'#6fbf8f', b:3, e:12, last:'3 天前' },
+  { id:'r3', n:'学习', c:'#9b7fd4', b:1, e:0, last:'从未' }
+]
+
+const state = { form:'B', nav:'memory', role:'r1' }
+
+/* ── 树数据：可见行 ─────────────────────────── */
+function children(id){ return BRANCHES.filter(b => b.p === id) }
+function visibleRows(){
+  const out = []
+  const walk = (pid, depth) => {
+    const kids = children(pid)
+    kids.forEach((b, i) => {
+      out.push({ b, depth, last: i === kids.length - 1, has: children(b.id).length > 0 })
+      walk(b.id, depth + 1)
+    })
+  }
+  walk(null, 0)
+  return out
+}
+function ancLines(id){
+  const out = []
+  let cur = BRANCHES.find(x => x.id === id)
+  while (cur && cur.p) {
+    const sib = children(cur.p)
+    out.unshift(sib.findIndex(s => s.id === cur.id) < sib.length - 1)
+    cur = BRANCHES.find(x => x.id === cur.p)
+  }
+  return out
+}
+
+/* ── 形态 B/D：竖排折叠树 ────────────────────── */
+function renderVerticalTree(selected){
+  const rows = visibleRows()
+  return `<div class="treeB">${rows.map(({ b, depth, last, has }) => {
+    const lines = ancLines(b.id)
+    let cells = ''
+    for (let d = 0; d < depth; d++) cells += `<i class="gline${lines[d] ? ' on' : ''}"></i>`
+    const marker = has
+      ? `<button class="chev" aria-expanded="true">${I.chev}</button>`
+      : '<b class="leaf-dot"></b>'
+    cells += `<i class="tmark${depth === 0 ? ' root' : (last ? ' last' : '')}">${marker}</i>`
+    const on = b.id === selected
+    const heat = 20 + ((b.n.length * 13 + depth * 7) % 70)
+    return `<div class="trow${on ? ' on' : ''}" data-branch="${b.id}">
+      ${cells}<span class="nm">${b.n}</span>
+      <span class="heat"><i style="width:${heat}%"></i></span>
+      <span class="cnt">${COUNTS[b.id] || 0}</span>
+    </div>`
+  }).join('')}</div>`
+}
+
+/* ── 形态 A：横向树形图（SVG） ───────────────── */
+function renderHorizontalTree(selected){
+  const NODE_W = 132, NODE_H = 26, GAP_Y = 6, GAP_X = 34
+  const nodes = []
+  let leafIndex = 0
+
+  // 后序：叶子占一行，父节点居中于子节点
+  function layout(id, depth){
+    const b = BRANCHES.find(x => x.id === id)
+    const kids = children(id)
+    const node = { b, depth, x: depth * (NODE_W + GAP_X), y: 0 }
+    if (!kids.length) {
+      node.y = leafIndex * (NODE_H + GAP_Y)
+      leafIndex++
+    } else {
+      const childNodes = kids.map(k => layout(k.id, depth + 1))
+      node.y = (childNodes[0].y + childNodes[childNodes.length - 1].y) / 2
+    }
+    nodes.push(node)
+    return node
+  }
+  children(null).forEach(b => layout(b.id, 0))
+
+  const maxDepth = Math.max(...nodes.map(n => n.depth))
+  const width = (maxDepth + 1) * (NODE_W + GAP_X)
+  const height = leafIndex * (NODE_H + GAP_Y) + 10
+
+  const paths = []
+  nodes.forEach(n => {
+    const kids = children(n.b.id)
+    kids.forEach(k => {
+      const kn = nodes.find(x => x.b.id === k.id)
+      const x1 = n.x + NODE_W, y1 = n.y + NODE_H / 2
+      const x2 = kn.x, y2 = kn.y + NODE_H / 2
+      const mx = x1 + GAP_X / 2
+      paths.push(`<path d="M${x1} ${y1} H${mx} V${y2} H${x2}" fill="none" stroke="var(--line-strong)" stroke-width="1"/>`)
+    })
+  })
+
+  const boxes = nodes.map(n => {
+    const on = n.b.id === selected
+    const cnt = COUNTS[n.b.id] || 0
+    return `<g class="nodeBox" data-branch="${n.b.id}">
+      <rect x="${n.x}" y="${n.y}" width="${NODE_W}" height="${NODE_H}" rx="3"
+        fill="${on ? 'rgba(91,141,214,.16)' : 'transparent'}"
+        stroke="${on ? 'var(--r1)' : 'transparent'}" stroke-width="1"/>
+      <text class="nodeA${on ? ' on' : ''}" x="${n.x + 8}" y="${n.y + NODE_H / 2 + 4}">${n.b.n}</text>
+      ${cnt ? `<text class="badgeA" x="${n.x + NODE_W - 8}" y="${n.y + NODE_H / 2 + 4}" text-anchor="end">${cnt}</text>` : ''}
+    </g>`
+  }).join('')
+
+  return `<div class="treeA">
+    <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+      ${paths.join('')}${boxes}
+    </svg>
+  </div>`
+}
+
+/* ── 侧栏内容 ───────────────────────────────── */
+function renderSide(){
+  const body = document.getElementById('sideBody')
+  const head = document.getElementById('sideHead')
+  const label = document.getElementById('sideLabel')
+  const side = document.getElementById('side')
+
+  if (state.nav === 'memory') {
+    side.style.width = '280px'; side.style.flexBasis = '280px'
+    label.textContent = '条目'
+    head.querySelector('.icon-btn').style.display = 'grid'
+    body.innerHTML = `<div style="flex:1;overflow:auto">${ENTRIES.map(([t,d,f,s], i) => `
+      <button class="card${i === 0 ? ' on' : ''}">
+        <span class="ct" title="${t}">${t}</span>
+        <span class="cm"><span class="mono">${d}</span><span class="sepdot"></span>
+          <span>${f} 字段</span><span class="sec">${s}</span></span>
+      </button>`).join('')}</div>`
+    return
+  }
+
+  if (state.nav === 'tree') {
+    label.textContent = state.form === 'A' ? '分支图' : '分支'
+    head.querySelector('.icon-btn').style.display = 'grid'
+
+    // 形态 C：侧栏不显示树，树做成可拖动浮层
+    if (state.form === 'C') {
+      side.style.width = '240px'
+      side.style.flexBasis = '240px'
+      label.textContent = '分支'
+      body.innerHTML = `<div style="padding:14px;font-size:11px;color:var(--faint);line-height:1.8">
+        树已浮在编辑器上，可拖动标题栏移动、点 × 关闭。<br>
+        <button id="respawnTree" style="margin-top:8px;border:1px solid var(--line-strong);
+          border-radius:3px;padding:3px 9px;font-size:11px;color:var(--muted)">重新打开树窗口</button>
+      </div>`
+      const btn = body.querySelector('#respawnTree')
+      if (btn) btn.addEventListener('click', () => { if (!floatEl) showFloatTree() })
+      return
+    }
+
+    body.innerHTML = state.form === 'A'
+      ? renderHorizontalTree('b1-1-1-1')
+      : renderVerticalTree('b1-1-1-1')
+
+    if (state.form === 'A') {
+      const svg = body.querySelector('.treeA svg')
+      const need = svg ? Number(svg.getAttribute('width')) + 20 : 440
+      const w = Math.min(need, 640)
+      side.style.width = w + 'px'
+      side.style.flexBasis = w + 'px'
+    } else {
+      const w = state.form === 'D' ? 340 : 240
+      side.style.width = w + 'px'
+      side.style.flexBasis = w + 'px'
+    }
+    return
+  }
+
+  // 计划中面板
+  const PLAN = {
+    search: ['搜索', 'S11 关键词检索', '全库搜索标题/正文/字段值，加字段筛选。语义检索留到 M2。'],
+    graph: ['关系视图', 'S12 基础 2D 关系视图', '分支树 + 旁支引用连线，够看即可。粒子连线大脑在 M2。'],
+    vault: ['保险库', 'S8 分支级加密', '分支加密后不可读，输密码可解；一次性恢复码。'],
+    export: ['导出', 'S9 导出', 'Markdown 包（给 AI 用）、JSON、.vault 加密包。'],
+    settings: ['设置', '已可用', '库路径、版本、AI key、镜像状态。']
+  }
+  const p = PLAN[state.nav]
+  side.style.width = '280px'; side.style.flexBasis = '280px'
+  label.textContent = p[0]
+  head.querySelector('.icon-btn').style.display = 'none'
+  body.innerHTML = `<div class="planned">
+    <span class="badge">${p[1]}</span>
+    <h3>${p[0]}</h3>
+    <p>${p[2]}</p>
+  </div>`
+}
+
+/* ── 浮层树（形态 C） ───────────────────────── */
+let floatEl = null
+function showFloatTree(){
+  if (floatEl) { floatEl.remove(); floatEl = null; return }
+  const ed = document.querySelector('.editor')
+  floatEl = document.createElement('div')
+  floatEl.className = 'floatTree'
+  floatEl.style.left = '20px'
+  floatEl.style.top = '20px'
+  floatEl.innerHTML = `
+    <div class="fh" id="fh"><span class="grip">⋮⋮</span><span class="t">选择分支</span>
+      <button class="icon-btn" id="fc">${I.close}</button></div>
+    <div class="fb">${renderVerticalTree('b1-1-1-1')}</div>`
+  ed.appendChild(floatEl)
+
+  // 拖动
+  const fh = floatEl.querySelector('#fh')
+  let dragging = false, ox = 0, oy = 0
+  fh.addEventListener('mousedown', (e) => {
+    dragging = true
+    const r = floatEl.getBoundingClientRect()
+    ox = e.clientX - r.left; oy = e.clientY - r.top
+    e.preventDefault()
+  })
+  document.addEventListener('mousemove', (e) => {
+    if (!dragging || !floatEl) return
+    const er = ed.getBoundingClientRect()
+    floatEl.style.left = Math.max(0, Math.min(er.width - 280, e.clientX - er.left - ox)) + 'px'
+    floatEl.style.top = Math.max(0, Math.min(er.height - 100, e.clientY - er.top - oy)) + 'px'
+  })
+  document.addEventListener('mouseup', () => { dragging = false })
+  floatEl.querySelector('#fc').addEventListener('click', () => { floatEl.remove(); floatEl = null })
+}
+
+/* ── 命令面板 ───────────────────────────────── */
+let palSel = 0
+function renderPalette(filter = ''){
+  const list = ROLES.filter(r => r.n.includes(filter))
+  palSel = Math.min(palSel, Math.max(0, list.length - 1))
+  document.getElementById('paletteList').innerHTML = list.map((r, i) => `
+    <button class="pitem${i === palSel ? ' sel' : ''}" data-role="${r.id}" role="option">
+      <span class="dot" style="background:${r.c}"></span>
+      <span class="nm">${r.n}</span>
+      <span class="stat">${r.b} 分支 · ${r.e} 条</span>
+      <span class="kbd">${i + 1}</span>
+    </button>`).join('') || '<div style="padding:14px;text-align:center;font-size:11px;color:var(--faint)">没有匹配的角色</div>'
+  document.querySelectorAll('.pitem').forEach(el => {
+    el.addEventListener('click', () => pickRole(el.dataset.role))
+  })
+}
+function openPalette(){
+  document.getElementById('mask').classList.add('open')
+  const inp = document.getElementById('paletteInput')
+  inp.value = ''
+  palSel = 0
+  renderPalette('')
+  inp.focus()
+}
+function closePalette(){
+  document.getElementById('mask').classList.remove('open')
+}
+function pickRole(id){
+  const r = ROLES.find(x => x.id === id)
+  if (!r) return
+  state.role = id
+  document.documentElement.style.setProperty('--role', r.c)
+  document.getElementById('topMeta').textContent = `${r.n} · 2026 年 3 月 · 60 条`
+  document.getElementById('roleBtn').innerHTML =
+    `<span style="width:24px;height:24px;border-radius:50%;background:${r.c};display:grid;place-items:center;font-size:11px;font-weight:600;color:#0e1013">${r.n.slice(0,1).toUpperCase()}</span>`
+  closePalette()
+  renderSide()
+}
+
+/* ── 说明文字 ───────────────────────────────── */
+const NOTES = {
+  A: '<b>形态 A</b>：横向树形图。深度 4 的树需要 <b>640px 宽</b>才放得下（5 层要 806px），比 240px 多占 400px，编辑器只剩 582px。好处是层级一眼看清；代价是挤编辑器，且和 S12「2D 关系视图」功能重叠。',
+  B: '<b>形态 B</b>：竖排折叠树（现状增强）。240px 够用，编辑器 982px。最省地方，但深树靠缩进，宽树名会被省略号切。',
+  C: '<b>形态 C</b>：浮层窗口。树浮在编辑器上、可拖动、可关闭，编辑器保持 982px；代价是遮住正文，要手动挪开。绑定到列表模式的「选择分支」按钮。',
+  D: '<b>形态 D</b>：竖排树拉宽到 340px。比 B 多 100px，长分支名能完整显示，编辑器 882px。'
+}
+
+function apply(){
+  document.querySelectorAll('.nav-btn[data-nav]').forEach(b => {
+    b.classList.toggle('on', b.dataset.nav === state.nav)
+  })
+  renderSide()
+  document.getElementById('note').innerHTML = NOTES[state.form] || ''
+  document.querySelectorAll('#bar [data-f]').forEach(b => {
+    b.classList.toggle('on', b.dataset.f === state.form)
+  })
+  // 切走时清掉浮层
+  if (state.nav !== 'tree' && floatEl) { floatEl.remove(); floatEl = null }
+  // 形态 C 需要浮层
+  if (state.nav === 'tree' && state.form === 'C' && !floatEl) showFloatTree()
+}
+
+/* ── 事件 ───────────────────────────────────── */
+document.querySelectorAll('.nav-btn[data-nav]').forEach(b => {
+  b.addEventListener('click', () => {
+    state.nav = b.dataset.nav
+    if (state.nav === 'tree' && state.form === 'C') state.form = 'B'
+    apply()
+  })
+})
+
+document.querySelectorAll('#bar [data-f]').forEach(b => {
+  b.addEventListener('click', () => {
+    state.form = b.dataset.f
+    state.nav = 'tree'
+    if (floatEl) { floatEl.remove(); floatEl = null }
+    apply()
+    if (state.form === 'C') showFloatTree()
+  })
+})
+
+document.getElementById('roleBtn').addEventListener('click', openPalette)
+document.getElementById('openPalette').addEventListener('click', openPalette)
+document.getElementById('mask').addEventListener('click', (e) => {
+  if (e.target.id === 'mask') closePalette()
+})
+
+document.getElementById('paletteInput').addEventListener('input', (e) => {
+  palSel = 0
+  renderPalette(e.target.value)
+})
+
+document.addEventListener('keydown', (e) => {
+  const open = document.getElementById('mask').classList.contains('open')
+  if (!open) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette() }
+    return
+  }
+  const items = [...document.querySelectorAll('.pitem')]
+  if (e.key === 'Escape') { e.preventDefault(); closePalette() }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); palSel = Math.min(palSel + 1, items.length - 1); renderPalette(document.getElementById('paletteInput').value) }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); palSel = Math.max(palSel - 1, 0); renderPalette(document.getElementById('paletteInput').value) }
+  else if (e.key === 'Enter') { e.preventDefault(); if (items[palSel]) pickRole(items[palSel].dataset.role) }
+  else if (['1','2','3'].includes(e.key) && !document.getElementById('paletteInput').value) {
+    e.preventDefault()
+    const r = ROLES[Number(e.key) - 1]
+    if (r) pickRole(r.id)
+  }
+})
+
+// URL 参数
+const p = new URLSearchParams(location.search)
+if (p.get('f')) { state.form = p.get('f'); state.nav = 'tree' }
+if (p.get('nav')) state.nav = p.get('nav')
+if (p.get('hud') === '0') document.body.classList.add('no-bar')
+if (p.get('palette') === '1') setTimeout(openPalette, 100)
+
+apply()
+</script>
+</body>
+</html>

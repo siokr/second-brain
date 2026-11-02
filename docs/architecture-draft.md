@@ -1,6 +1,6 @@
 # 个人记忆管理系统 · 架构 v0.2（已定稿）
 
-> 状态：v0.2 · 已定稿，结论以 `docs/decisions-memory-system.md` 为准。最后同步：2026-11-02（界面结构见 `docs/decisions-ui-redesign.md` U14–U18）。
+> 状态：v0.2 · 已定稿，结论以 `docs/decisions-memory-system.md` 为准。最后同步：2026-11-02（界面结构见 `docs/decisions-ui-redesign.md` U14–U20）。
 > 本文件只描述"怎么落地"，不再单独维护结论；与决策记录冲突时，以决策记录为准。
 > 目标：先做"自己能用 + 能答辩"的最小闭环，架构上为长期维护留出空间。
 
