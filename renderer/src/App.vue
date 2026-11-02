@@ -976,12 +976,13 @@ onBeforeUnmount(() => {
 }
 
 /*
- * inspector 打开时让出 300px（U19：让出不是盖上）。
+ * inspector 打开时让出宽度（U19：让出不是盖上）。
  * 用 padding-right 而不是给 DetailPane 留一个 flex 列，
  * 这样编辑器内容也跟着收窄，正文不会被盖住。
+ * 宽度取 --inspector-w，与 DetailPane 的 width 同源（base.css 定义）。
  */
 .center.insp-open {
-  padding-right: 300px;
+  padding-right: var(--inspector-w);
 }
 
 .inspector {
@@ -989,7 +990,6 @@ onBeforeUnmount(() => {
   right: 0;
   top: 0;
   bottom: 0;
-  width: 300px;
 }
 
 .error {

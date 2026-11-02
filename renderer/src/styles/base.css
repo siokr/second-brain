@@ -25,6 +25,13 @@
     'PingFang SC', sans-serif;
   --font-mono: ui-monospace, 'Cascadia Code', 'JetBrains Mono', Consolas, 'Microsoft YaHei',
     monospace;
+
+  /*
+   * inspector 让出的宽度（U19）：
+   * 编辑器 padding-right 与 inspector 自身宽度必须同步，
+   * 否则正文会被盖住或留出空白。只在这里定义一次，两处都引这个变量。
+   */
+  --inspector-w: 300px;
 }
 
 * {

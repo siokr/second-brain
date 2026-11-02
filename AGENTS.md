@@ -41,8 +41,26 @@
   - **跑通测试**：`npm run verify`（或对应切片的 `npm run verify:sN`）全绿；输出原样贴进回复，不要只写"通过了"。做不到就跑通的最小范围，并说明为什么。
   - **附上截图**：改动用户看得见（界面、窗口、交互）时，必须给实拍截图，不能只描述"改好了"。截图存 `docs/assets/`，命名 `<切片>-<内容>.png`；临时对比图可放 `tmp/`（已 gitignore）。
 - **交差格式固定为四段**：`做了什么 / 验证（命令 + 输出）/ 截图 / 没验证到的（哪些、为什么；没有就写"无"）`。
+- **加了检查就要证明它有效**：新写的断言，必须把对应的 bug **放回去**跑一遍，确认它真的红；改回来确认它绿。从来没红过的断言等于没写（S4.6 的 `roles:stats` 断言第一版就是这样——它拿被测实现自己当基准，两种错法互相印证）。
 - **不许**：做完直接 commit、一次 commit 塞多个不相关功能、攒一堆改动最后一起提交。
 - 提交信息建议格式：`feat(S6): AI 提取结果回填为可编辑表`
+
+### 规则与拦截方式对照
+
+> 加规则时同步这张表。**表里有规则但没东西拦住 = 迟早重犯**，那就往强的一端提一档。
+
+| 规则 | 由什么拦住 |
+|---|---|
+| 交差前跑通测试 | `npm run verify`（含 `check:layout` 静态守卫 + 7 个切片验收） |
+| 界面改动要实拍截图 | `docs/assets/` 入库 + 四段式交差（人看） |
+| 断言必须真的会红 | AGENTS §2「加了检查就要证明它有效」+ 变异测试（人执行） |
+| inspector 宽度单一来源 | `scripts/check-layout-guards.mjs` 规则 1（静态，进 verify） |
+| 按钮只用四层分级 | `scripts/check-layout-guards.mjs` 规则 2（静态，进 verify） |
+| 字符图标一律用 NavIcon | `scripts/check-layout-guards.mjs` 规则 3（静态，进 verify） |
+| 角色统计走 `roles:stats` | `scripts/check-layout-guards.mjs` 规则 4（静态，进 verify） |
+| `countByRole` 不受 200 条上限影响 | `scripts/verify-s1.ts`「越过 200 上限，数满 205 条」 |
+| 布局宽度达标（944 / 984 / 644 / 624） | `npm run verify:s46:ui`（真实窗口量 DOM） |
+| 右键/外部点击能关菜单 | `npm run verify:s46:ui`（`mousedown` 外部 + Esc） |
 
 ---
 

@@ -133,10 +133,11 @@ function pct(weight: number): string {
 /*
  * 覆盖式 inspector（U19）：不再常驻第四列。
  * S4.5 这里是 width:280px + flex:0 0 280px，会把编辑器永远压在 664px。
- * 现在由 EntryEditor 的 .editor 定位（打开时让出右侧 300px，不是盖在正文上）。
+ * 宽度取 --inspector-w（与编辑器让出的 padding-right 同源），
+ * 改宽度只改 base.css 一处，不会出现「正文被盖住 20px」这种静默错位。
  */
 .detail {
-  width: 300px;
+  width: var(--inspector-w);
   flex: 1;
   display: flex;
   flex-direction: column;

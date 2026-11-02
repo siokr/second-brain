@@ -157,8 +157,43 @@ await new Promise((r) => (ws.onopen = r))
 
 let msgId = 0
 const pending = new Map()
+
+/**
+ * 控制台 / 未捕获异常采集。
+ *
+ * 只量 DOM 是不够的：Vue 的响应式警告、IPC 抛错、`v-html` 里的脚本错误，
+ * 都不会改变几何布局，界面看起来「一切正常」但实际已经坏了。
+ * 这里把 Runtime.consoleAPICalled（error/warning）与 Runtime.exceptionThrown
+ * 全收下来，最后一条断言兜底。
+ */
+const consoleErrors = []
+const consoleWarnings = []
 ws.onmessage = (e) => {
   const m = JSON.parse(e.data)
+
+  if (m.method === 'Runtime.exceptionThrown') {
+    const d = m.params?.exceptionDetails
+    const text = d?.exception?.description ?? d?.text ?? '(无描述)'
+    consoleErrors.push(`未捕获异常：${text.split('\n')[0]}`)
+  }
+
+  if (m.method === 'Runtime.consoleAPICalled') {
+    const type = m.params?.type
+    const text = (m.params?.args ?? [])
+      .map((a) => a.value ?? a.description ?? a.unserializableValue ?? '')
+      .join(' ')
+    if (type === 'error') consoleErrors.push(`console.error：${text}`)
+    else if (type === 'warning' || type === 'warn') consoleWarnings.push(`console.warn：${text}`)
+  }
+
+  // 资源加载失败（404 的图标、缺失的字体）也算坏掉，但不该让整轮失败
+  if (m.method === 'Log.entryAdded') {
+    const entry = m.params?.entry
+    if (entry && entry.level === 'error' && entry.source !== 'network') {
+      consoleErrors.push(`日志错误：${entry.text}`)
+    }
+  }
+
   if (m.id && pending.has(m.id)) {
     pending.get(m.id)(m)
     pending.delete(m.id)
@@ -200,6 +235,17 @@ const check = (name, pass, detail) => {
 
 await send('Page.enable')
 await send('Runtime.enable')
+await send('Log.enable')
+
+/*
+ * 让页面相信自己在前台。
+ *
+ * 隐藏/失焦的窗口里 document.activeElement 会回落到 body，
+ * 「Esc 后焦点回开关」这类断言就会偶发失败（实测 5 次里出现过 1 次，
+ * 三个焦点断言同时挂）。这里先给一次焦点 + 报告可见，把这种环境抖动挡掉；
+ * 如果这样处理后仍然失败，那就是真的焦点没还回去。
+ */
+await send('Emulation.setFocusEmulationEnabled', { enabled: true })
 await sleep(1200)
 
 /** 视口精确设置（不用 --window-size） */
@@ -303,21 +349,38 @@ const insp = await ev(`(() => {
   const R = (s) => { const el = document.querySelector(s); if (!el) return null; const b = el.getBoundingClientRect(); return { w: Math.round(b.width), left: Math.round(b.left), right: Math.round(b.right) } }
   const inspEl = document.querySelector('.inspector')
   const style = inspEl ? getComputedStyle(inspEl) : null
+  const center = document.querySelector('.center')
+  const editorEl = document.querySelector('.editor')
+  const inspRect = inspEl ? inspEl.getBoundingClientRect() : null
+  const editorRect = editorEl ? editorEl.getBoundingClientRect() : null
+  /*
+   * 「让出多少」用几何差算，而不是读 padding 字符串：
+   *   gap = inspector 左边界 − 编辑器内容区右边界
+   * gap 必须 ≥0（正文没被盖住）且 ≈ inspector 宽度（没留白）。
+   * 这样不管宽度写在 base.css 变量、App.vue 还是 DetailPane，
+   * 只要两边不同步就会失败。
+   */
+  const padRight = parseFloat(getComputedStyle(center).paddingRight) || 0
+  const gap = inspRect && editorRect ? Math.round(inspRect.left - editorRect.right) : null
   return {
     open: !!inspEl,
     inspector: R('.inspector'),
     editor: R('.editor'),
     position: style?.position ?? null,
-    baseWidth: inspEl ? Math.round(inspEl.getBoundingClientRect().width) : 0,
-    centerPadRight: getComputedStyle(document.querySelector('.center')).paddingRight
+    inspWidth: inspRect ? Math.round(inspRect.width) : 0,
+    editorWidth: editorRect ? Math.round(editorRect.width) : 0,
+    centerPadRight: padRight,
+    gap
   }
 })()`)
 
 check('inspector 开关可点（有选中条目）', canOpen === 'clicked', String(canOpen) + ' | ' + JSON.stringify(insp))
 check('inspector 打开后出现', insp.open === true)
 check('inspector 是覆盖式（position: absolute）', insp.position === 'absolute', String(insp.position))
-check('inspector 宽 300px', insp.baseWidth === 300, `${insp.baseWidth}px`)
-check('编辑器让出 300px（padding-right）', insp.centerPadRight === '300px', String(insp.centerPadRight))
+check('inspector 与编辑器让出量同宽', Math.abs(insp.inspWidth - insp.centerPadRight) <= 1, `inspector ${insp.inspWidth}px / padding ${insp.centerPadRight}px`)
+check('正文没有被 inspector 盖住（gap ≥ 0）', insp.gap !== null && insp.gap >= 0, `gap=${insp.gap}px`)
+check('让出后没有留白（gap ≤ 1px）', insp.gap !== null && insp.gap <= 1, `gap=${insp.gap}px`)
+check('让出宽度在合理区间（200–360px）', insp.inspWidth >= 200 && insp.inspWidth <= 360, `${insp.inspWidth}px`)
 check(
   'inspector 打开：1280 下编辑器 ≥640px',
   (insp.editor?.w ?? 0) >= 640,
@@ -360,39 +423,37 @@ const statsCall = await ev(`(async () => {
   const orig = b.roleStats
   // 包一层数调用次数（只在这个闭包里，不改全局）
   const wrapped = async () => { calls += 1; return orig() }
-  const listAll = async () => {
-    const roles = await b.listRoles()
-    const out = []
-    for (const r of roles) {
-      const branches = await b.listBranches(r.id)
-      let n = 0
-      for (const br of branches) n += (await b.listEntries(br.id)).length
-      out.push({ roleId: r.id, branchCount: branches.length, entryCount: n })
-    }
-    return out
-  }
-  const t0 = performance.now()
   const stats = await wrapped()
-  const t1 = performance.now()
-  const loop = await listAll()
-  const t2 = performance.now()
+  const roles = await b.listRoles()
   return {
     calls,
     shape: Array.isArray(stats) && stats.length > 0 && 'roleId' in stats[0] && 'branchCount' in stats[0] && 'entryCount' in stats[0],
     stats,
-    loop,
-    statMs: Math.round(t1 - t0),
-    loopMs: Math.round(t2 - t1),
-    roles: (await b.listRoles()).length
+    roles: roles.length
   }
 })()`)
 
 check('roles:stats 一次调用拿全', statsCall.calls === 1 && statsCall.stats?.length === statsCall.roles, `${statsCall.calls} 次 / ${statsCall.stats?.length} 个角色`)
 check('roles:stats 形状正确', statsCall.shape === true, JSON.stringify(statsCall.stats?.[0] ?? null))
+/*
+ * 基准不能来自 listBranches + listEntries：
+ * 那正是被测实现对内的同一套调用，写错了会互相印证（自己考自己）。
+ * 这里用种子里写死的预期值——它们是本脚本 seed() 时的常量，
+ * 与 handler 怎么算无关。改了种子就必须同步改这两个数字。
+ */
+const EXPECTED_STATS = [
+  { branchCount: 4, entryCount: 3 }, // gamer：游戏 / 原神 / 抽卡 / 学习，3 条条目
+  { branchCount: 1, entryCount: 1 } // 社畜：项目，1 条条目
+]
+const actualStats = (statsCall.stats ?? [])
+  .slice()
+  .sort((a, b) => b.branchCount - a.branchCount)
+  .map((x) => ({ branchCount: x.branchCount, entryCount: x.entryCount }))
+
 check(
-  'roles:stats 与逐个拉取结果一致',
-  JSON.stringify(statsCall.stats) === JSON.stringify(statsCall.loop),
-  `单次 ${statsCall.statMs}ms vs 循环 ${statsCall.loopMs}ms`
+  'roles:stats 的分支数 / 条目数等于种子里的真实值',
+  JSON.stringify(actualStats) === JSON.stringify(EXPECTED_STATS),
+  `实际 ${JSON.stringify(actualStats)}`
 )
 
 /* ── 7. 命令面板 ────────────────────────────────────────── */
@@ -643,6 +704,13 @@ check(
 )
 check('左栏没有 ⚙ ⋯ ▣ ▶ ✕ ✎ 字符图标', unicodeIcons.bad.length === 0, unicodeIcons.bad.join(' ') || '无')
 
+/* ── 12.	控制台零报错（放最后：整轮的报错都收齐了）────── */
+check(
+  '整轮操作控制台无 error / 未捕获异常',
+  consoleErrors.length === 0,
+  consoleErrors.length ? consoleErrors.slice(0, 3).join(' ｜ ') : `0 条（warn ${consoleWarnings.length} 条）`
+)
+
 /* ── 汇总 ──────────────────────────────────────────────── */
 const pass = results.filter((r) => r.pass).length
 const fail = results.length - pass
@@ -650,6 +718,11 @@ console.log(`\n${fail === 0 ? '✅' : '❌'} S4.6 验收：${pass}/${results.len
 if (fail > 0) {
   console.log('失败项：')
   for (const r of results.filter((x) => !x.pass)) console.log(`  - ${r.name}`)
+}
+if (consoleWarnings.length) {
+  console.log('')
+  console.log('控制台 warn（不判失败，但值得看）：')
+  for (const w of consoleWarnings.slice(0, 10)) console.log(`  · ${w}`)
 }
 
 try {
