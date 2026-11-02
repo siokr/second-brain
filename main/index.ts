@@ -5,6 +5,8 @@ import { IPC } from '../shared/ipc'
 import { openAppDatabase, type AppDatabase } from './db/index'
 import { registerDataIpc } from './ipc/data'
 import { registerAiIpc } from './ipc/ai'
+import { registerImportIpc } from './ipc/import'
+import { createImportStore } from './import/store'
 import { AiConfigStore } from './ai/config'
 
 /** electron-vite 在 dev 模式下注入；打包后为空。 */
@@ -71,6 +73,13 @@ function registerIpc(): void {
   registerAiIpc({
     getRepos: () => database?.repos ?? null,
     store: new AiConfigStore(app.getPath('userData'), safeStorage)
+  })
+
+  registerImportIpc({
+    getRepos: () => database?.repos ?? null,
+    store: new AiConfigStore(app.getPath('userData'), safeStorage),
+    jobStore: createImportStore(join(app.getPath('userData'), 'import-job.json')),
+    attachmentsRoot
   })
 }
 

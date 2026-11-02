@@ -16,6 +16,7 @@ const emit = defineEmits<{
   (event: 'sort', key: 'title' | 'updated' | 'fields'): void
   (event: 'new'): void
   (event: 'ai'): void
+  (event: 'import'): void
   (event: 'select-branch', branchId: string): void
 }>()
 
@@ -42,6 +43,7 @@ function isActive(key: 'title' | 'updated' | 'fields'): boolean {
       <span class="cur">{{ path[path.length - 1]?.name ?? '未选分支' }}</span>
       <span class="spacer" />
       <span class="count">{{ entries.length }} 条 · 按{{ SORT_LABEL[sortKey] }}{{ sortDir === 'desc' ? '↓' : '↑' }}</span>
+      <button type="button" class="new-btn" @click="emit('import')">批量导入</button>
       <button type="button" class="new-btn" @click="emit('ai')">AI 提取</button>
       <button type="button" class="new-btn" @click="emit('new')">+ 新条目</button>
     </nav>

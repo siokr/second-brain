@@ -43,7 +43,14 @@ const bridge: BridgeApi = {
   aiStatus: () => ipcRenderer.invoke(IPC.AI_STATUS),
   saveAiConfig: (payload) => ipcRenderer.invoke(IPC.AI_SAVE_CONFIG, payload),
   aiExtract: (payload) => ipcRenderer.invoke(IPC.AI_EXTRACT, payload),
-  aiApply: (payload) => ipcRenderer.invoke(IPC.AI_APPLY, payload)
+  aiApply: (payload) => ipcRenderer.invoke(IPC.AI_APPLY, payload),
+
+  pickImportFiles: () => ipcRenderer.invoke(IPC.IMPORT_PICK),
+  prepareImport: (payload) => ipcRenderer.invoke(IPC.IMPORT_PREPARE, payload),
+  processImportItem: (payload) => ipcRenderer.invoke(IPC.IMPORT_PROCESS, payload),
+  confirmImport: (payload) => ipcRenderer.invoke(IPC.IMPORT_CONFIRM, payload),
+  currentImportJob: () => ipcRenderer.invoke(IPC.IMPORT_CURRENT),
+  clearImportJob: () => ipcRenderer.invoke(IPC.IMPORT_CLEAR)
 }
 
 if (process.contextIsolated) {

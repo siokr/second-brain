@@ -20,6 +20,13 @@ import type {
 } from './domain'
 import type { AppInfo } from './app-info'
 import type { AiStatus, ApplyPayload, ExtractPayload, ExtractResult, SaveAiConfigPayload } from './ai'
+import type {
+  ConfirmImportPayload,
+  ConfirmImportResult,
+  ImportJob,
+  PrepareImportPayload,
+  ProcessImportPayload
+} from './import'
 
 export const IPC = {
   APP_INFO: 'app:get-info',
@@ -52,7 +59,14 @@ export const IPC = {
   AI_STATUS: 'ai:status',
   AI_SAVE_CONFIG: 'ai:save-config',
   AI_EXTRACT: 'ai:extract',
-  AI_APPLY: 'ai:apply'
+  AI_APPLY: 'ai:apply',
+
+  IMPORT_PICK: 'import:pick',
+  IMPORT_PREPARE: 'import:prepare',
+  IMPORT_PROCESS: 'import:process',
+  IMPORT_CONFIRM: 'import:confirm',
+  IMPORT_CURRENT: 'import:current',
+  IMPORT_CLEAR: 'import:clear'
 } as const
 
 export interface CreateRolePayload {
@@ -208,4 +222,11 @@ export interface BridgeApi {
   saveAiConfig(payload: SaveAiConfigPayload): Promise<AiStatus>
   aiExtract(payload: ExtractPayload): Promise<ExtractResult>
   aiApply(payload: ApplyPayload): Promise<Entry>
+
+  pickImportFiles(): Promise<string[]>
+  prepareImport(payload: PrepareImportPayload): Promise<ImportJob>
+  processImportItem(payload: ProcessImportPayload): Promise<ImportJob>
+  confirmImport(payload: ConfirmImportPayload): Promise<ConfirmImportResult>
+  currentImportJob(): Promise<ImportJob | null>
+  clearImportJob(): Promise<void>
 }

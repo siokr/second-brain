@@ -69,8 +69,9 @@
 - **S2 已存档**（tag `s2`）：分支树（拖拽移动 + 防环 + 移动后密级重算、改名、删除三级保护、热度细条）、旁支软引用（挂/列/移除/备注/手填权重）、展开旁支。验收 `npm run verify:s2` → `✅ S2 验收通过：23 项断言`
 - **S4 已存档**（tag `s4`）：模板 CRUD（六种字段类型）+ 字段表渲染 + 条目编辑/删除 + 模板合并（同名对齐、独有字段追加、历史重映射）。验收 `npm run verify:s4` → `✅ S4 验收通过：18 项断言`
 - **S4.5 已存档**（tag `s4.5`）：四列布局（56px 图标栏 / 240px 分支树 / 中间列表+同屏编辑器 / 280px 右栏）、组件拆分（`renderer/src/components/`）、角色 hash 色透传、设置面板。决策见 `docs/decisions-ui-redesign.md` U1–U13
-- **S6 已实现，等确认后存档**：`main/ai`（DeepSeek 默认、safeStorage 存 key、敏感分支禁云、AI 只出草稿）、设置里的 AI 段、AI 提取弹窗（可编辑表 → 确认入库）。决策见 D30。验收 `npm run verify:s6` → `✅ S6 验收通过：29 项断言`
-- **下一步**：S7 批量导入（按 `docs/m1-plan.md` 顺序 S6 → **S7**）。**动手前先确认**：支持的格式、图片默认不解析（D19）、断点续传的粒度
+- **S6 已存档**（tag `s6`）：`main/ai`（DeepSeek 默认、safeStorage 存 key、敏感分支禁云、AI 只出草稿）、设置里的 AI 段、AI 提取弹窗（可编辑表 → 确认入库）。决策见 D30。验收 `npm run verify:s6` → `✅ S6 验收通过：29 项断言`；真实 DeepSeek 调用 1.6s 通过
+- **S7 已实现，等确认后存档**：`main/import`（文件分类、逐条处理、断点续传任务文件）、`main/ipc/import.ts`、`ImportModal.vue`（批量导入面板）。格式：txt/md/markdown/json + png/jpg/jpeg；图片不解析、作附件（D19）。验收 `npm run verify:s7` → `✅ S7 验收通过：32 项断言`
+- **下一步**：S5 只读镜像导出（按 `docs/m1-plan.md` 顺序 S7 → **S5**）。**动手前先确认**：镜像目录位置、去抖策略、加密分支占位文案
 - **已冻结**：M1 功能清单（见 `docs/m1-plan.md`）。新需求一律进 M2，不插队。
 - **本机环境注意**：工作区文件的 Low 完整性标签会让 Electron GPU 进程起不来，修法见 `docs/decisions-memory-system.md` D26
 

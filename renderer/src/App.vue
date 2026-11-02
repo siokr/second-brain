@@ -12,6 +12,7 @@ import DetailPane from './components/DetailPane.vue'
 import EntryEditor from './components/EntryEditor.vue'
 import EntryList from './components/EntryList.vue'
 import IconRail from './components/IconRail.vue'
+import ImportModal from './components/ImportModal.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import TemplateModal from './components/TemplateModal.vue'
 
@@ -53,6 +54,7 @@ const templateEditing = ref<Template | null>(null)
 
 const aiStatus = ref<AiStatus | null>(null)
 const aiOpen = ref(false)
+const importOpen = ref(false)
 const aiBusy = ref(false)
 const aiBranchSensitive = computed(
   () => activeBranch.value !== null && (activeBranch.value.security === 'encrypted' || activeBranch.value.security === 'strict')
@@ -446,6 +448,15 @@ async function saveAiConfig(payload: SaveAiConfigPayload): Promise<void> {
   }
 }
 
+/** 批量导入确认后：分支可能新增，整体刷新一遍 */
+async function onImported(): Promise<void> {
+  await run(async () => {
+    await loadRoles()
+    await loadBranches()
+    await loadTemplates()
+  })
+}
+
 /** AI 确认入库后：跳到条目所在分支并直接打开它 */
 async function onAiApplied(entry: Entry): Promise<void> {
   await run(async () => {
@@ -530,6 +541,7 @@ onMounted(async () => {
           @sort="toggleSort"
           @new="newEntry"
           @ai="aiOpen = true"
+          @import="importOpen = true"
           @select-branch="selectBranch"
         />
 
@@ -588,6 +600,16 @@ onMounted(async () => {
       :ai-busy="aiBusy"
       @close="settingsOpen = false"
       @save-ai="saveAiConfig"
+    />
+
+    <ImportModal
+      :open="importOpen"
+      :role-id="activeRoleId"
+      :branch-id="activeBranchId || null"
+      :branch-name="activeBranch?.name ?? ''"
+      :key-configured="aiStatus?.keyConfigured ?? false"
+      @close="importOpen = false"
+      @imported="onImported"
     />
 
     <AiExtractModal
