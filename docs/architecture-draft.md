@@ -77,9 +77,11 @@ WeightStat（权重）  target_type, target_id, visit_count, last_visit_at, ref_
 
 ### 3.1 真源
 
-- **SQLite（SQLCipher 加密）** 为唯一真源
+- **SQLite** 为唯一真源（`node:sqlite`，D28）
 - 附件按内容寻址存放：`attachments/<sha256前2位>/<sha256>`
-- 数据库文件本身整体加密，密钥来自用户主密码
+- **库文件本身不整体加密**（D31）：加密粒度是分支级，encrypted/strict 分支下条目的
+  `body_md` / `fields` 以密文写回原列（前缀 `sbenc:v1:`），明文分支不受影响。
+  因此 `.db` 被拷走时，明文分支可读、加密分支内容不可读——这是「分支级」的边界
 
 ### 3.2 可翻性（用户明确要求）
 
@@ -101,7 +103,7 @@ WeightStat（权重）  target_type, target_id, visit_count, last_visit_at, ref_
 ### 3.3 加密设计
 
 - **粒度**：分支级
-- **密钥链**：`主密码 → Argon2id → 主密钥 → 包裹各分支密钥`
+- **密钥链**：`主密码 → scrypt(N=2^15,r=8,p=3) → 主密钥 → 包裹各分支密钥`（D31）
 - **恢复码**：生成一次性恢复码，用第二把密钥包裹主密钥；用户自行抄写，系统不托管
 - **手动导出加密数据**（用户要求）：支持导出 `.vault` 加密包，凭密码可在别处解密还原
 - 明文导出**必须二次确认**，并标注"该导出文件不再受保护"
@@ -220,8 +222,10 @@ AI 提议：分支路径 + 模板 + 字段值 + 摘要
 - **外壳**：Electron
 - **前端**：Vue3 + TypeScript + Vite
 - **本地服务**：Node（Electron 主进程）
-- **数据库**：SQLite，走 Node/Electron 内置 `node:sqlite`（D28，零原生构建）；S8 接加密时换带 SQLCipher 的驱动或退字段级加密，只改仓储层下的 `Database` 接口
-- **加密**：`libsodium` / `node:crypto`（Argon2id + XChaCha20-Poly1305）
+- **数据库**：SQLite，走 Node/Electron 内置 `node:sqlite`（D28，零原生构建）。**S8 不换驱动**——改为字段级加密，密文写回现有列，`Database` 接口与表结构都不动（D31）
+- **加密**：`node:crypto` 的 `scrypt`（N=2^15, r=8, p=3，异步版）+ `AES-256-GCM`，零新依赖（D31）。
+  ~~`libsodium` / Argon2id / XChaCha20-Poly1305~~ —— 实测本机 Electron 45.2.1 下
+  `argon2id` 不在 `node:crypto`、`chacha20-poly1305` 创建失败，两条落不了地，见 D31
 - **AI**：可插拔 provider（DeepSeek / OpenAI 兼容），key 存本地加密配置
 - **代码托管**：**GitHub 私有仓库**（开发期正常使用 git / issue / Actions，答辩后转公开）
 
