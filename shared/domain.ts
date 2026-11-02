@@ -20,6 +20,13 @@ export function isSecurityLevel(value: unknown): value is SecurityLevel {
   return typeof value === 'string' && (SECURITY_LEVELS as readonly string[]).includes(value)
 }
 
+/** 加密 / 严密：不调用云端 AI、不接收 AI 结果（D3 / D13 / D30） */
+export const SENSITIVE_LEVELS: readonly SecurityLevel[] = ['encrypted', 'strict']
+
+export function isSensitiveLevel(level: SecurityLevel): boolean {
+  return SENSITIVE_LEVELS.includes(level)
+}
+
 export type WeightTarget = 'entry' | 'branch'
 
 export const WEIGHT_TARGETS: readonly WeightTarget[] = ['entry', 'branch']

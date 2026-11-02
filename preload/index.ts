@@ -38,7 +38,12 @@ const bridge: BridgeApi = {
   setRefWeight: (input) => ipcRenderer.invoke(IPC.REFS_SET_WEIGHT, input),
   removeRef: (refId) => ipcRenderer.invoke(IPC.REFS_REMOVE, refId),
 
-  touchVisit: (target, id) => ipcRenderer.invoke(IPC.WEIGHTS_TOUCH, target, id)
+  touchVisit: (target, id) => ipcRenderer.invoke(IPC.WEIGHTS_TOUCH, target, id),
+
+  aiStatus: () => ipcRenderer.invoke(IPC.AI_STATUS),
+  saveAiConfig: (payload) => ipcRenderer.invoke(IPC.AI_SAVE_CONFIG, payload),
+  aiExtract: (payload) => ipcRenderer.invoke(IPC.AI_EXTRACT, payload),
+  aiApply: (payload) => ipcRenderer.invoke(IPC.AI_APPLY, payload)
 }
 
 if (process.contextIsolated) {

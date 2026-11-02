@@ -21,6 +21,7 @@
 | S2 | 分支树 UI（拖拽/改名/删除 + 旁支引用） | ✅ 完成 | `npm run verify:s2` → `✅ S2 验收通过：23 项断言`；界面可拖拽改层级、挂旁支、手填权重 |
 | S4 | 模板与字段表 | ✅ 完成 | `npm run verify:s4` → `✅ S4 验收通过：18 项断言`；界面可建模板、填字段表、编辑/删除条目 |
 | S4.5 | 前端架构与视觉重做 | ✅ 完成 | 四列布局（图标栏 / 分支树 / 列表+编辑器 / 右栏）；`npm run verify` 全绿 + 下面三张实拍 |
+| S6 | AI 提取回填 | ✅ 完成 | `npm run verify:s6` → `✅ S6 验收通过：29 项断言`；界面贴一段文字 → 可编辑草稿 → 确认入库 |
 
 切片顺序与验收标准见 [`docs/m1-plan.md`](docs/m1-plan.md)；已定结论见
 [`docs/decisions-memory-system.md`](docs/decisions-memory-system.md)（**动手前必读**）。
@@ -40,6 +41,8 @@
 | 2026-11-01 | 界面端到端（CDP 驱动真实点击） | 挂旁支（自动权重 0.08）→ 展开旁支（1）→ 重命名 → 拖「抽卡」到顶层 → 手填权重 0.6：界面显示 `0.60 · 手填`，库里 `weight_manual=0.6` |
 | 2026-11-01 | `npm run verify:s4` | 18 项断言通过（模板 CRUD、合并字段对齐与历史重映射、条目改字段/换模板、删除后计数回落） |
 | 2026-11-01 | 界面端到端（CDP 驱动真实点击） | 建「抽卡记录」三字段模板 → 建条目填 抽数 47 / 是否出货 ✓ / 心情 ★4 → 保存 → 点编辑回读：字段值原样，库里 `fields={"pulls":47,"got":true,"mood":4}` |
+| 2026-11-02 | `npm run verify:s6` | 29 项断言通过（JSON 解析与重试、分支/模板/角色对齐、字段按类型转换、敏感分支拦截、确认入库、key 加密存储） |
+| 2026-11-02 | S6 界面端到端（本地假 AI 服务） | 设置里存 key（提示"已加密保存在本地"）→ 贴文本 → 提取出草稿（抽数 47 / ✓ / ★4）→ 确认入库 → 条目出现在「游戏 / 抽卡」；切到加密分支再开 AI 面板 → 显示"不调用云端 AI"且没有输入框 |
 
 > 最后一行有实拍为证：Electron 45.2.1 / Chromium 156.0.8078.75，标题栏与 S0 验收项同屏。
 >
@@ -76,6 +79,20 @@
 >
 > ![S4.5 设置](docs/assets/ui-settings.png)
 
+> S6 实拍三张：
+>
+> AI 提取草稿（贴文本 → 可编辑表：标题 / 分支 / 模板 / 密级 / 字段；确认前不入库）
+>
+> ![S6 AI 提取草稿](docs/assets/s6-draft.png)
+>
+> 加密分支被拦下（不起请求、不给输入框，直说不调用云端 AI）
+>
+> ![S6 加密分支拦截](docs/assets/s6-blocked.png)
+>
+> 设置里的 AI 段（供应商 / 模型 / 接口地址 / key；key 只存本机加密配置）
+>
+> ![S6 AI 设置](docs/assets/s6-settings.png)
+
 ---
 
 ## 环境要求
@@ -97,7 +114,8 @@ npm run verify:s1  # S1 验收脚本：建库→写数据→关库→重开→�
 npm run verify:s3  # S3 验收脚本：正文落库 → 附件按 sha256 落盘 → 重开读回 → 磁盘文件校验
 npm run verify:s2  # S2 验收脚本：拖拽防环/跨角色、密级重算、删除保护、旁支引用与权重
 npm run verify:s4  # S4 验收脚本：模板 CRUD、合并字段对齐与历史重映射、条目编辑/删除
-npm run verify     # 一次跑完 S1 + S3 + S2 + S4 的验收
+npm run verify:s6  # S6 验收脚本：AI 返回解析与对齐、敏感分支拦截、确认入库、key 加密存储
+npm run verify     # 一次跑完 S1 + S3 + S2 + S4 + S6 的验收
 npm run seed:demo -- "C:/temp/second-brain-demo"  # 生成演示数据到指定目录（拒绝写已有库）
 ```
 
@@ -193,6 +211,7 @@ main/repos/       仓储层（S1，统一走 Repository 接口）
 main/ipc/         数据通道（S3）：一个方法一个通道，参数在主进程侧校验
 main/storage/     附件内容寻址存储（S3）：attachments/<sha256 前 2 位>/<sha256>
 main/crypto/      可插拔加密接口（S1 先 no-op，S8 接真加密）
+main/ai/          AI 提取（S6）：配置与 key 加密存储、OpenAI 兼容客户端、prompt/解析、确认入库
 shared/           主进程与渲染进程共享的常量与类型（不放业务逻辑）
 preload/          预加载脚本，渲染进程能力的唯一入口（contextBridge）
 renderer/         Vue3 前端（index.html + src/ + src/components/ + src/lib/）
@@ -231,6 +250,7 @@ docs/             决策记录、架构草案、M1 切片计划
 | 项 | 缺什么证据 | 为什么 |
 |---|---|---|
 | GPU 兜底开关 `SECOND_BRAIN_DISABLE_GPU=1` | 本机这次没复现 GPU 故障，开关效果未复测 | 沿用的是 D26 当时的验证结论 |
+| 真实 DeepSeek 调用 | 没有用户的 key，S6 只对**本地假 AI 服务**跑通了全链路 | 协议是 OpenAI 兼容的 standard 形态；拿到 key 后点一次就知 |
 | 附件拖拽上传 | 无头环境模拟不了真实拖拽，只验了文件选择器那条路径 | 两条路径共用 `addFiles()`，风险低但没实测 |
 | 分支树的原生拖拽手势 | 用合成 `DragEvent` 验证了处理逻辑（dragstart → drop → 移动），没模拟"按住鼠标拖" | 逻辑已覆盖，手势可手动试一次 |
 | 同级分支排序 | 未实现（库里有 `sort` 字段，界面没做同层拖排序） | 属体验项，暂不影响 M1 闭环 |

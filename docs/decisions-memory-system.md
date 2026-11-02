@@ -200,6 +200,24 @@
 - **验证方式**：S3 的界面端到端（CDP 驱动：选角色 → 选分支 → 填正文 → 保存 → 挂附件）
   覆盖了这条路径，且已写进 README 的实测记录。
 
+### D30｜S6 AI 提取：DeepSeek 默认、safeStorage 存 key、加密分支禁云、AI 可提议新建但须确认
+- **Provider**：默认 DeepSeek（`deepseek-chat`，OpenAI 兼容接口 `https://api.deepseek.com`），
+  endpoint / model / key 全部走本地配置，代码里不留死值。理由：D13 要的是便宜云端模型，
+  换供应商时只改配置不改代码。
+- **Key 存放**：用 Electron 内置 `safeStorage`（Windows = DPAPI）加密后写
+  `<userData>/ai-config.json`；**不进数据库、不进日志、不进 Git**。理由：AGENTS §6 要求
+  "API key 存本地加密配置"，而 S8 的分支级加密还没做；`safeStorage` 是当下唯一
+  "真加密 + 零新依赖 + 跨平台"的路径，S8 接上自己的加密层后再迁移。
+  `safeStorage.isEncryptionAvailable()` 为 false 时**拒绝保存明文**，直接报错。
+- **敏感分支口径**：分支 `security ∈ {encrypted, strict}` 时**不发起云端调用**，
+  界面置灰并显示原因；入库前再校验一次目标分支密级（纵深防御）。理由：D3/D13 的
+  "敏感内容永不上传"；密级与继承规则 S2 已经落地，现在就能判。
+- **AI 可提议新建分支 / 模板，但必须经可编辑表确认**（与 D8 同一套规矩）：
+  提议里的新分支/新模板只作为表里的一个选项，用户点确认才落库；
+  不确认则不入库，原始文本也不落库。
+- **输入形态**：S6 只做"粘贴一段文本"（文件批量留给 S7）。单次文本上限约 4000 字，
+  `temperature 0.2`、要求 JSON 输出，解析失败重试一次；失败就报错，不猜。
+
 ---
 
 ## 待定问题

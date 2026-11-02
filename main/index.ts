@@ -1,9 +1,11 @@
-import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, safeStorage, shell } from 'electron'
 import { join } from 'node:path'
 import { APP_ID, APP_NAME, APP_STAGE, type AppInfo } from '../shared/app-info'
 import { IPC } from '../shared/ipc'
 import { openAppDatabase, type AppDatabase } from './db/index'
 import { registerDataIpc } from './ipc/data'
+import { registerAiIpc } from './ipc/ai'
+import { AiConfigStore } from './ai/config'
 
 /** electron-vite 在 dev 模式下注入；打包后为空。 */
 const DEV_SERVER_URL = process.env['ELECTRON_RENDERER_URL']
@@ -64,6 +66,11 @@ function registerIpc(): void {
   registerDataIpc({
     getRepos: () => database?.repos ?? null,
     attachmentsRoot
+  })
+
+  registerAiIpc({
+    getRepos: () => database?.repos ?? null,
+    store: new AiConfigStore(app.getPath('userData'), safeStorage)
   })
 }
 

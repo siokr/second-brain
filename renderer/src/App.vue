@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { APP_NAME, type AppInfo } from '@shared/app-info'
+import type { AiStatus, SaveAiConfigPayload } from '@shared/ai'
 import type { Attachment, Branch, Entry, FieldValue, Role, SecurityLevel, Template } from '@shared/domain'
 import type { RefDetail, SideEntry, TemplateFieldPayload } from '@shared/ipc'
 import { roleColor } from './lib/colors'
 import { buildTreeNodes } from './lib/tree'
+import AiExtractModal from './components/AiExtractModal.vue'
 import BranchTree from './components/BranchTree.vue'
 import DetailPane from './components/DetailPane.vue'
 import EntryEditor from './components/EntryEditor.vue'
@@ -48,6 +50,13 @@ const error = ref<string | null>(null)
 const settingsOpen = ref(false)
 const templateModalOpen = ref(false)
 const templateEditing = ref<Template | null>(null)
+
+const aiStatus = ref<AiStatus | null>(null)
+const aiOpen = ref(false)
+const aiBusy = ref(false)
+const aiBranchSensitive = computed(
+  () => activeBranch.value !== null && (activeBranch.value.security === 'encrypted' || activeBranch.value.security === 'strict')
+)
 
 const creatingRole = ref(false)
 const newRoleName = ref('')
@@ -421,10 +430,38 @@ function selectSideEntry(entry: Entry): void {
   void editEntry(entry)
 }
 
+async function loadAiStatus(): Promise<void> {
+  aiStatus.value = await window.bridge.aiStatus()
+}
+
+async function saveAiConfig(payload: SaveAiConfigPayload): Promise<void> {
+  aiBusy.value = true
+  error.value = null
+  try {
+    aiStatus.value = await window.bridge.saveAiConfig(payload)
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    aiBusy.value = false
+  }
+}
+
+/** AI 确认入库后：跳到条目所在分支并直接打开它 */
+async function onAiApplied(entry: Entry): Promise<void> {
+  await run(async () => {
+    if (entry.primaryBranchId !== activeBranchId.value) {
+      activeBranchId.value = entry.primaryBranchId
+    }
+    await loadBranches()
+    await loadTemplates()
+    await editEntry(entry)
+  })
+}
+
 onMounted(async () => {
   await run(async () => {
     info.value = await window.bridge.getAppInfo()
-    await Promise.all([loadRoles(), loadTemplates()])
+    await Promise.all([loadRoles(), loadTemplates(), loadAiStatus()])
     if (activeBranchId.value) {
       await Promise.all([loadEntries(), loadSide()])
     }
@@ -492,6 +529,7 @@ onMounted(async () => {
           @select="editEntry"
           @sort="toggleSort"
           @new="newEntry"
+          @ai="aiOpen = true"
           @select-branch="selectBranch"
         />
 
@@ -546,7 +584,24 @@ onMounted(async () => {
       :role-count="roles.length"
       :branch-count="branches.length"
       :entry-count="entries.length"
+      :ai-status="aiStatus"
+      :ai-busy="aiBusy"
       @close="settingsOpen = false"
+      @save-ai="saveAiConfig"
+    />
+
+    <AiExtractModal
+      :open="aiOpen"
+      :role-id="activeRoleId"
+      :branch-id="activeBranchId || null"
+      :branch-name="activeBranch?.name ?? ''"
+      :branch-sensitive="aiBranchSensitive"
+      :branches="branches"
+      :templates="templates"
+      :roles="roles"
+      :key-configured="aiStatus?.keyConfigured ?? false"
+      @close="aiOpen = false"
+      @applied="onAiApplied"
     />
 
     <TemplateModal

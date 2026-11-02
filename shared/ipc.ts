@@ -19,6 +19,7 @@ import type {
   WeightTarget
 } from './domain'
 import type { AppInfo } from './app-info'
+import type { AiStatus, ApplyPayload, ExtractPayload, ExtractResult, SaveAiConfigPayload } from './ai'
 
 export const IPC = {
   APP_INFO: 'app:get-info',
@@ -46,7 +47,12 @@ export const IPC = {
   REFS_LIST: 'data:refs:list-by-entry',
   REFS_BY_BRANCH: 'data:refs:list-by-branch',
   REFS_SET_WEIGHT: 'data:refs:set-weight',
-  REFS_REMOVE: 'data:refs:remove'
+  REFS_REMOVE: 'data:refs:remove',
+
+  AI_STATUS: 'ai:status',
+  AI_SAVE_CONFIG: 'ai:save-config',
+  AI_EXTRACT: 'ai:extract',
+  AI_APPLY: 'ai:apply'
 } as const
 
 export interface CreateRolePayload {
@@ -197,4 +203,9 @@ export interface BridgeApi {
   removeRef(refId: string): Promise<void>
 
   touchVisit(target: WeightTarget, id: string): Promise<void>
+
+  aiStatus(): Promise<AiStatus>
+  saveAiConfig(payload: SaveAiConfigPayload): Promise<AiStatus>
+  aiExtract(payload: ExtractPayload): Promise<ExtractResult>
+  aiApply(payload: ApplyPayload): Promise<Entry>
 }

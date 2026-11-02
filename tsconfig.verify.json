@@ -16,6 +16,7 @@
     "main/crypto/**/*.ts",
     "main/storage/**/*.ts",
     "shared/**/*.ts",
-    "scripts/**/*.ts"
+    "scripts/**/*.ts",
+    "main/ai/**/*.ts"
   ]
 }

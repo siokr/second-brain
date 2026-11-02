@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { reactive, ref, watch } from 'vue'
 import { APP_NAME } from '@shared/app-info'
 import type { AppInfo } from '@shared/app-info'
+import type { AiProvider, AiStatus, SaveAiConfigPayload } from '@shared/ai'
 
 const props = defineProps<{
   open: boolean
@@ -8,13 +10,46 @@ const props = defineProps<{
   roleCount: number
   branchCount: number
   entryCount: number
+  aiStatus: AiStatus | null
+  aiBusy: boolean
 }>()
 
 const emit = defineEmits<{
   (event: 'close'): void
+  (event: 'save-ai', payload: SaveAiConfigPayload): void
 }>()
 
-void props
+const ai = reactive({
+  provider: 'deepseek' as AiProvider,
+  baseUrl: 'https://api.deepseek.com',
+  model: 'deepseek-chat',
+  apiKey: ''
+})
+const keySavedHint = ref(false)
+
+watch(
+  [() => props.open, () => props.aiStatus],
+  ([open, status]) => {
+    if (!open || !status) return
+    ai.provider = status.provider
+    ai.baseUrl = status.baseUrl
+    ai.model = status.model
+    ai.apiKey = ''
+    keySavedHint.value = false
+  },
+  { immediate: true }
+)
+
+function submit(): void {
+  emit('save-ai', {
+    provider: ai.provider,
+    baseUrl: ai.baseUrl.trim(),
+    model: ai.model.trim(),
+    apiKey: ai.apiKey.trim() || undefined
+  })
+  ai.apiKey = ''
+  keySavedHint.value = true
+}
 </script>
 
 <template>
@@ -47,14 +82,51 @@ void props
         <div class="label">关于</div>
         <p class="about">
           {{ APP_NAME }} · 个人记忆管理系统。记忆随时间演化，结构化上下文可导出给 AI，
-          敏感分支不上传云端。当前库：{{ roleCount }} 个角色 / {{ branchCount }} 个分支 / {{ entryCount }} 条目。
+          敏感分支不上传云端。当前库：{{ roleCount }} 个角色 / {{ branchCount }} 个分支；当前分支 {{ entryCount }} 条。
         </p>
       </div>
 
       <div class="group">
-        <div class="label">API key</div>
-        <input class="key-input" disabled placeholder="S6 接上 AI 回填后在这里填，密钥只存本地加密配置" />
-        <div class="note">占位：正式实现见决策 D13（云端为主、敏感分支降级）与 D20（先明文跑通再加密）。</div>
+        <div class="label">AI（S6）</div>
+        <div class="ai-row">
+          <label class="ai-field">
+            <span>供应商</span>
+            <select v-model="ai.provider">
+              <option value="deepseek">DeepSeek</option>
+              <option value="openai">OpenAI 兼容</option>
+            </select>
+          </label>
+          <label class="ai-field grow">
+            <span>模型</span>
+            <input v-model="ai.model" placeholder="deepseek-chat" />
+          </label>
+        </div>
+        <label class="ai-field">
+          <span>接口地址</span>
+          <input v-model="ai.baseUrl" placeholder="https://api.deepseek.com" />
+        </label>
+        <label class="ai-field">
+          <span>API key</span>
+          <input
+            v-model="ai.apiKey"
+            type="password"
+            autocomplete="off"
+            :placeholder="aiStatus?.keyConfigured ? '已保存（留空表示不修改）' : '粘贴你的 key'"
+          />
+        </label>
+        <div class="ai-actions">
+          <button type="button" class="mini primary" :disabled="aiBusy" @click="submit">保存</button>
+          <span class="note">
+            {{
+              aiStatus?.encryptionAvailable === false
+                ? '本机安全存储不可用，无法保存 key'
+                : aiStatus?.keyConfigured
+                  ? 'key 已加密保存在本地'
+                  : 'key 只存在本机加密配置里，不进数据库、不进日志'
+            }}
+          </span>
+        </div>
+        <div v-if="keySavedHint" class="note ok">已保存</div>
       </div>
     </section>
   </div>
@@ -165,5 +237,67 @@ void props
   font-size: 11px;
   padding: 6px 8px;
   outline: none;
+}
+
+.ai-row {
+  display: flex;
+  gap: 8px;
+}
+
+.ai-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10px;
+  color: var(--dim);
+}
+
+.ai-field.grow {
+  flex: 1;
+}
+
+.ai-field input,
+.ai-field select {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--text);
+  font-size: 12px;
+  padding: 5px 7px;
+  outline: none;
+}
+
+.ai-field input:focus,
+.ai-field select:focus {
+  border-color: rgba(216, 166, 87, 0.45);
+}
+
+.ai-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mini {
+  font-size: 11px;
+  padding: 3px 12px;
+  border-radius: 3px;
+  border: 1px solid var(--line-strong);
+  color: var(--muted);
+}
+
+.mini.primary {
+  background: rgba(216, 166, 87, 0.14);
+  border-color: rgba(216, 166, 87, 0.5);
+  color: var(--accent);
+}
+
+.mini:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.note.ok {
+  color: var(--ok);
 }
 </style>
