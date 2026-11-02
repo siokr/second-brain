@@ -18,6 +18,7 @@
     "shared/**/*.ts",
     "scripts/**/*.ts",
     "main/ai/**/*.ts",
-    "main/import/**/*.ts"
+    "main/import/**/*.ts",
+    "main/mirror/**/*.ts"
   ]
 }

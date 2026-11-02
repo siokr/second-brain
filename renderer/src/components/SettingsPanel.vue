@@ -3,6 +3,7 @@ import { reactive, ref, watch } from 'vue'
 import { APP_NAME } from '@shared/app-info'
 import type { AppInfo } from '@shared/app-info'
 import type { AiProvider, AiStatus, SaveAiConfigPayload } from '@shared/ai'
+import type { MirrorStatus } from '@shared/ipc'
 
 const props = defineProps<{
   open: boolean
@@ -12,11 +13,15 @@ const props = defineProps<{
   entryCount: number
   aiStatus: AiStatus | null
   aiBusy: boolean
+  mirrorStatus: MirrorStatus | null
+  mirrorBusy: boolean
 }>()
 
 const emit = defineEmits<{
   (event: 'close'): void
   (event: 'save-ai', payload: SaveAiConfigPayload): void
+  (event: 'mirror-sync'): void
+  (event: 'mirror-choose-root'): void
 }>()
 
 const ai = reactive({
@@ -84,6 +89,30 @@ function submit(): void {
           {{ APP_NAME }} · 个人记忆管理系统。记忆随时间演化，结构化上下文可导出给 AI，
           敏感分支不上传云端。当前库：{{ roleCount }} 个角色 / {{ branchCount }} 个分支；当前分支 {{ entryCount }} 条。
         </p>
+      </div>
+
+      <div class="group">
+        <div class="label">只读镜像（S5）</div>
+        <div class="value mono">{{ mirrorStatus?.root ?? '尚未初始化' }}</div>
+        <div class="note">
+          明文分支导出为 Markdown + 附件；加密 / 严密分支只留占位说明，不写明文。
+          删除镜像不影响真源，下次同步会重建。
+        </div>
+        <div class="ai-actions">
+          <button type="button" class="mini" :disabled="mirrorBusy" @click="emit('mirror-sync')">
+            {{ mirrorBusy ? '同步中…' : '立即同步' }}
+          </button>
+          <button type="button" class="mini" :disabled="mirrorBusy" @click="emit('mirror-choose-root')">
+            更换目录
+          </button>
+          <span class="note">
+            {{
+              mirrorStatus?.lastSyncAt
+                ? `上次同步 ${new Date(mirrorStatus.lastSyncAt).toLocaleString('zh-CN', { hour12: false })} · ${mirrorStatus.result?.entries ?? 0} 条 / ${mirrorStatus.result?.filesWritten ?? 0} 个文件`
+                : '还没同步过'
+            }}
+          </span>
+        </div>
       </div>
 
       <div class="group">

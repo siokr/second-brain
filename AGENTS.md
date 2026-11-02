@@ -71,7 +71,8 @@
 - **S4.5 已存档**（tag `s4.5`）：四列布局（56px 图标栏 / 240px 分支树 / 中间列表+同屏编辑器 / 280px 右栏）、组件拆分（`renderer/src/components/`）、角色 hash 色透传、设置面板。决策见 `docs/decisions-ui-redesign.md` U1–U13
 - **S6 已存档**（tag `s6`）：`main/ai`（DeepSeek 默认、safeStorage 存 key、敏感分支禁云、AI 只出草稿）、设置里的 AI 段、AI 提取弹窗（可编辑表 → 确认入库）。决策见 D30。验收 `npm run verify:s6` → `✅ S6 验收通过：29 项断言`；真实 DeepSeek 调用 1.6s 通过
 - **S7 已实现，等确认后存档**：`main/import`（文件分类、逐条处理、断点续传任务文件）、`main/ipc/import.ts`、`ImportModal.vue`（批量导入面板）。格式：txt/md/markdown/json + png/jpg/jpeg；图片不解析、作附件（D19）。验收 `npm run verify:s7` → `✅ S7 验收通过：32 项断言`
-- **下一步**：S5 只读镜像导出（按 `docs/m1-plan.md` 顺序 S7 → **S5**）。**动手前先确认**：镜像目录位置、去抖策略、加密分支占位文案
+- **S5 已实现，等确认后存档**：`main/mirror`（单向同步、frontmatter、加密分支只写占位、去抖 2 秒、manifest 清理）、`main/ipc/mirror.ts`、设置里的镜像段。镜像根目录默认 `<项目>/记忆库/`（开发态，已 gitignore）；演示/测试用独立数据目录时跟着走
+- **下一步**：S8 分支级加密（按 `docs/m1-plan.md` 顺序 S5 → **S8**）。**动手前先确认**：主密码派生参数（Argon2id 内存/迭代）、恢复码格式、是否换 SQLCipher 驱动
 - **已冻结**：M1 功能清单（见 `docs/m1-plan.md`）。新需求一律进 M2，不插队。
 - **本机环境注意**：工作区文件的 Low 完整性标签会让 Electron GPU 进程起不来，修法见 `docs/decisions-memory-system.md` D26
 

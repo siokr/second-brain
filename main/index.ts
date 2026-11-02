@@ -8,6 +8,9 @@ import { registerAiIpc } from './ipc/ai'
 import { registerImportIpc } from './ipc/import'
 import { createImportStore } from './import/store'
 import { AiConfigStore } from './ai/config'
+import { MirrorConfigStore } from './mirror/config'
+import { configureMirror, scheduleMirrorSync, syncNow } from './mirror/scheduler'
+import { registerMirrorIpc } from './ipc/mirror'
 
 /** electron-vite 在 dev 模式下注入；打包后为空。 */
 const DEV_SERVER_URL = process.env['ELECTRON_RENDERER_URL']
@@ -32,6 +35,56 @@ let mainWindow: BrowserWindow | null = null
 let database: AppDatabase | null = null
 let databasePath = ''
 let attachmentsRoot = ''
+let mirrorStore: MirrorConfigStore | null = null
+
+/**
+ * 镜像根目录默认值：
+ * - 开发态放在项目目录下的 `记忆库/`（用户 2026-11-02 指定），已被 .gitignore 挡住
+ * - 打包后放到「文档/Second Brain/记忆库」，不再往安装目录里写
+ */
+function defaultMirrorRoot(): string {
+  // 用了独立数据目录（演示/测试）就跟着它走，避免和真实镜像互相删文件
+  if (userDataOverride) return join(app.getPath('userData'), '记忆库')
+  return app.isPackaged
+    ? join(app.getPath('documents'), 'Second Brain', '记忆库')
+    : join(app.getAppPath(), '记忆库')
+}
+
+/**
+ * 数据变更（写操作）→ 去抖 2 秒后同步镜像。
+ * 在注册 IPC 之前包一层，省得每个 handler 里手写一遍。
+ */
+const WRITE_CHANNELS = new Set<string>([
+  'data:roles:create',
+  'data:branches:create',
+  'data:branches:rename',
+  'data:branches:move',
+  'data:branches:remove',
+  'data:entries:create',
+  'data:entries:update',
+  'data:entries:remove',
+  'data:templates:create',
+  'data:templates:update',
+  'data:templates:merge',
+  'data:templates:remove',
+  'data:attachments:add',
+  'data:refs:add',
+  'data:refs:set-weight',
+  'data:refs:remove',
+  'ai:apply',
+  'import:confirm'
+])
+
+function wrapIpcForMirror(): void {
+  const raw = ipcMain.handle.bind(ipcMain)
+  ipcMain.handle = ((channel: string, listener: (...args: never[]) => unknown) => {
+    return raw(channel, async (event, ...args) => {
+      const result = await (listener as (...params: unknown[]) => unknown)(event, ...args)
+      if (WRITE_CHANNELS.has(channel)) scheduleMirrorSync()
+      return result
+    })
+  }) as typeof ipcMain.handle
+}
 
 /** 真源库放在 userData 下；具体路径由 OS 决定，不进 Git（.gitignore 已挡住 *.db）。 */
 function openDatabase(): void {
@@ -80,6 +133,22 @@ function registerIpc(): void {
     store: new AiConfigStore(app.getPath('userData'), safeStorage),
     jobStore: createImportStore(join(app.getPath('userData'), 'import-job.json')),
     attachmentsRoot
+  })
+
+  mirrorStore = new MirrorConfigStore(app.getPath('userData'), defaultMirrorRoot())
+  configureMirror({
+    getRepos: () => database?.repos ?? null,
+    attachmentsRoot,
+    getRoot: async () => (await mirrorStore!.load()).root,
+    onSynced: (result) => {
+      void mirrorStore?.save({ lastSyncAt: result.at })
+      console.log(`[mirror] ${result.entries} 条 · 写 ${result.filesWritten} · 删 ${result.filesRemoved} → ${result.root}`)
+    }
+  })
+
+  registerMirrorIpc({
+    store: mirrorStore,
+    onRootChanged: () => scheduleMirrorSync(0)
   })
 }
 
@@ -144,8 +213,12 @@ if (!app.requestSingleInstanceLock()) {
     app.setAppUserModelId(APP_ID)
     Menu.setApplicationMenu(null)
     openDatabase()
+    wrapIpcForMirror()
     registerIpc()
     createWindow()
+
+    // 启动时先跑一次全量同步，把上次没写完的补齐
+    void syncNow()
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()

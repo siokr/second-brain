@@ -23,6 +23,7 @@
 | S4.5 | 前端架构与视觉重做 | ✅ 完成 | 四列布局（图标栏 / 分支树 / 列表+编辑器 / 右栏）；`npm run verify` 全绿 + 下面三张实拍 |
 | S6 | AI 提取回填 | ✅ 完成 | `npm run verify:s6` → `✅ S6 验收通过：29 项断言`；界面贴一段文字 → 可编辑草稿 → 确认入库 |
 | S7 | 批量导入 | ✅ 完成 | `npm run verify:s7` → `✅ S7 验收通过：32 项断言`；界面选文件 → 逐条预归类 → 勾选确认入库 |
+| S5 | 只读镜像导出 | ✅ 完成 | `npm run verify:s5` → `✅ S5 验收通过：27 项断言`；设置里可立即同步 / 换目录 |
 
 切片顺序与验收标准见 [`docs/m1-plan.md`](docs/m1-plan.md)；已定结论见
 [`docs/decisions-memory-system.md`](docs/decisions-memory-system.md)（**动手前必读**）。
@@ -46,6 +47,8 @@
 | 2026-11-02 | S6 界面端到端（本地假 AI 服务） | 设置里存 key（提示"已加密保存在本地"）→ 贴文本 → 提取出草稿（抽数 47 / ✓ / ★4）→ 确认入库 → 条目出现在「游戏 / 抽卡」；切到加密分支再开 AI 面板 → 显示"不调用云端 AI"且没有输入框 |
 | 2026-11-02 | `npm run verify:s7` | 32 项断言通过（扩展名分类、不支持类型标失败、文本走 AI、图片不调 AI、加密分支拒绝文本提取、任务落盘/读回、确认入库、图片落成附件） |
 | 2026-11-02 | S7 界面端到端（本地假 AI 服务） | 3 个文件（txt / png / pdf）→ 断点续传提示"发现未完成的导入"→ 继续处理：txt 出草稿、png 直接待确认、pdf 明确失败 → 确认入库 2 条 → 图片条目带附件、txt 条目带 3 个字段 |
+| 2026-11-02 | `npm run verify:s5` | 27 项断言通过（目录结构、frontmatter 字段、附件复制、加密分支只写占位、重复同步幂等、删条目清文件、改密级撤明文） |
+| 2026-11-02 | S5 界面端到端 | 设置里「立即同步」→ 3 条 / 4 个文件；新建条目 3.5 秒后自动出现在镜像（去抖生效）；新建 encrypted 分支 → 镜像里只有 `.encrypted-notice.md` |
 
 > 最后一行有实拍为证：Electron 45.2.1 / Chromium 156.0.8078.75，标题栏与 S0 验收项同屏。
 >
@@ -106,6 +109,10 @@
 >
 > ![S7 导入结果](docs/assets/s7-result.png)
 
+> S5 实拍：设置里的只读镜像段（根目录 / 立即同步 / 更换目录 / 上次同步统计）
+>
+> ![S5 只读镜像设置](docs/assets/s5-mirror-settings.png)
+
 ---
 
 ## 环境要求
@@ -129,7 +136,8 @@ npm run verify:s2  # S2 验收脚本：拖拽防环/跨角色、密级重算、�
 npm run verify:s4  # S4 验收脚本：模板 CRUD、合并字段对齐与历史重映射、条目编辑/删除
 npm run verify:s6  # S6 验收脚本：AI 返回解析与对齐、敏感分支拦截、确认入库、key 加密存储
 npm run verify:s7  # S7 验收脚本：文件分类、逐条处理（文本走 AI / 图片不解析）、断点续传、确认入库
-npm run verify     # 一次跑完 S1 + S3 + S2 + S4 + S6 + S7 的验收
+npm run verify:s5  # S5 验收脚本：镜像目录结构、frontmatter、附件、加密分支占位、清理与幂等
+npm run verify     # 一次跑完 S1/S3/S2/S4/S6/S7/S5 的验收
 npm run seed:demo -- "C:/temp/second-brain-demo"  # 生成演示数据到指定目录（拒绝写已有库）
 ```
 
@@ -226,6 +234,8 @@ main/ipc/         数据通道（S3）：一个方法一个通道，参数在主
 main/storage/     附件内容寻址存储（S3）：attachments/<sha256 前 2 位>/<sha256>
 main/crypto/      可插拔加密接口（S1 先 no-op，S8 接真加密）
 main/ai/          AI 提取（S6）：配置与 key 加密存储、OpenAI 兼容客户端、prompt/解析、确认入库
+main/import/      批量导入（S7）：文件分类、逐条处理、断点续传任务文件
+main/mirror/      只读镜像（S5）：单向同步、frontmatter、加密分支占位、去抖调度
 shared/           主进程与渲染进程共享的常量与类型（不放业务逻辑）
 preload/          预加载脚本，渲染进程能力的唯一入口（contextBridge）
 renderer/         Vue3 前端（index.html + src/ + src/components/ + src/lib/）

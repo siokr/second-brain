@@ -86,3 +86,10 @@ tmp/
 temp/
 .cache/
 coverage/
+
+# ── 本地设计稿（留本机参考，不进仓库）──────────────────
+# 设计结论在 docs/decisions-ui-redesign.md，原型在 docs/ui-mockup.html；
+# 这些是中间迭代截图与一次性脚本，单张 >100KB，故不入库
+docs/assets/mockup-*.png
+scripts/shot-mockup.mjs
+scripts/test-mockup-clicks.mjs

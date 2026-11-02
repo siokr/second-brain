@@ -66,7 +66,11 @@ export const IPC = {
   IMPORT_PROCESS: 'import:process',
   IMPORT_CONFIRM: 'import:confirm',
   IMPORT_CURRENT: 'import:current',
-  IMPORT_CLEAR: 'import:clear'
+  IMPORT_CLEAR: 'import:clear',
+
+  MIRROR_STATUS: 'mirror:status',
+  MIRROR_SYNC: 'mirror:sync-now',
+  MIRROR_CHOOSE_ROOT: 'mirror:choose-root'
 } as const
 
 export interface CreateRolePayload {
@@ -173,6 +177,21 @@ export interface RefDetail {
   autoWeight: number
 }
 
+export interface MirrorSyncResult {
+  root: string
+  entries: number
+  filesWritten: number
+  filesRemoved: number
+  encryptedBranches: number
+  at: number
+}
+
+export interface MirrorStatus {
+  root: string
+  lastSyncAt: number | null
+  result: MirrorSyncResult | null
+}
+
 /** 某个分支下"挂在旁边"的条目（不是它的主路径） */
 export interface SideEntry {
   refId: string
@@ -229,4 +248,8 @@ export interface BridgeApi {
   confirmImport(payload: ConfirmImportPayload): Promise<ConfirmImportResult>
   currentImportJob(): Promise<ImportJob | null>
   clearImportJob(): Promise<void>
+
+  mirrorStatus(): Promise<MirrorStatus>
+  mirrorSync(): Promise<MirrorSyncResult | null>
+  chooseMirrorRoot(): Promise<string | null>
 }

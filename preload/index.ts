@@ -50,7 +50,11 @@ const bridge: BridgeApi = {
   processImportItem: (payload) => ipcRenderer.invoke(IPC.IMPORT_PROCESS, payload),
   confirmImport: (payload) => ipcRenderer.invoke(IPC.IMPORT_CONFIRM, payload),
   currentImportJob: () => ipcRenderer.invoke(IPC.IMPORT_CURRENT),
-  clearImportJob: () => ipcRenderer.invoke(IPC.IMPORT_CLEAR)
+  clearImportJob: () => ipcRenderer.invoke(IPC.IMPORT_CLEAR),
+
+  mirrorStatus: () => ipcRenderer.invoke(IPC.MIRROR_STATUS),
+  mirrorSync: () => ipcRenderer.invoke(IPC.MIRROR_SYNC),
+  chooseMirrorRoot: () => ipcRenderer.invoke(IPC.MIRROR_CHOOSE_ROOT)
 }
 
 if (process.contextIsolated) {

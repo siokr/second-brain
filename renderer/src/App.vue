@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { APP_NAME, type AppInfo } from '@shared/app-info'
 import type { AiStatus, SaveAiConfigPayload } from '@shared/ai'
 import type { Attachment, Branch, Entry, FieldValue, Role, SecurityLevel, Template } from '@shared/domain'
-import type { RefDetail, SideEntry, TemplateFieldPayload } from '@shared/ipc'
+import type { MirrorStatus, RefDetail, SideEntry, TemplateFieldPayload } from '@shared/ipc'
 import { roleColor } from './lib/colors'
 import { buildTreeNodes } from './lib/tree'
 import AiExtractModal from './components/AiExtractModal.vue'
@@ -55,6 +55,8 @@ const templateEditing = ref<Template | null>(null)
 const aiStatus = ref<AiStatus | null>(null)
 const aiOpen = ref(false)
 const importOpen = ref(false)
+const mirrorStatus = ref<MirrorStatus | null>(null)
+const mirrorBusy = ref(false)
 const aiBusy = ref(false)
 const aiBranchSensitive = computed(
   () => activeBranch.value !== null && (activeBranch.value.security === 'encrypted' || activeBranch.value.security === 'strict')
@@ -436,6 +438,36 @@ async function loadAiStatus(): Promise<void> {
   aiStatus.value = await window.bridge.aiStatus()
 }
 
+async function loadMirrorStatus(): Promise<void> {
+  mirrorStatus.value = await window.bridge.mirrorStatus()
+}
+
+async function onMirrorSync(): Promise<void> {
+  mirrorBusy.value = true
+  error.value = null
+  try {
+    await window.bridge.mirrorSync()
+    await loadMirrorStatus()
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    mirrorBusy.value = false
+  }
+}
+
+async function onMirrorChooseRoot(): Promise<void> {
+  mirrorBusy.value = true
+  error.value = null
+  try {
+    const root = await window.bridge.chooseMirrorRoot()
+    if (root) await loadMirrorStatus()
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    mirrorBusy.value = false
+  }
+}
+
 async function saveAiConfig(payload: SaveAiConfigPayload): Promise<void> {
   aiBusy.value = true
   error.value = null
@@ -472,7 +504,7 @@ async function onAiApplied(entry: Entry): Promise<void> {
 onMounted(async () => {
   await run(async () => {
     info.value = await window.bridge.getAppInfo()
-    await Promise.all([loadRoles(), loadTemplates(), loadAiStatus()])
+    await Promise.all([loadRoles(), loadTemplates(), loadAiStatus(), loadMirrorStatus()])
     if (activeBranchId.value) {
       await Promise.all([loadEntries(), loadSide()])
     }
@@ -598,8 +630,12 @@ onMounted(async () => {
       :entry-count="entries.length"
       :ai-status="aiStatus"
       :ai-busy="aiBusy"
+      :mirror-status="mirrorStatus"
+      :mirror-busy="mirrorBusy"
       @close="settingsOpen = false"
       @save-ai="saveAiConfig"
+      @mirror-sync="onMirrorSync"
+      @mirror-choose-root="onMirrorChooseRoot"
     />
 
     <ImportModal
