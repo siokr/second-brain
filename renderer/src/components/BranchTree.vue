@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import type { Branch } from '@shared/domain'
 import type { BranchNode } from '../lib/tree'
+import NavIcon from './NavIcon.vue'
 
 const props = defineProps<{
   nodes: BranchNode[]
@@ -10,6 +11,12 @@ const props = defineProps<{
   accent: string
   creating: boolean
   newName: string
+  /**
+   * panel = 侧栏里的 240px 竖排树（默认）
+   * float = 浮层树内部，宽度交给容器，不画右边框、不显示自己的头
+   * 只改外观，树的行为与渲染逻辑不变（U16：浮层复用这一份）
+   */
+  variant?: 'panel' | 'float'
 }>()
 
 const emit = defineEmits<{
@@ -28,6 +35,8 @@ const draggedId = ref('')
 const dropTargetId = ref<string | null>(null)
 const editingId = ref('')
 const editingName = ref('')
+
+const isFloat = computed(() => props.variant === 'float')
 
 function percent(branchId: string): string {
   return `${Math.round((props.weights[branchId] ?? 0) * 100)}%`
@@ -70,12 +79,14 @@ function submitCreate(event: Event): void {
 </script>
 
 <template>
-  <aside class="tree">
-    <div class="tree-head">
+  <aside class="tree" :class="{ float: isFloat }">
+    <div v-if="!isFloat" class="tree-head">
       <span>分支</span>
       <span class="head-right">
         <span class="hint">拖拽移动</span>
-        <button type="button" class="add" title="新建分支（建在当前选中分支下）" @click="emit('start-create')">+</button>
+        <button type="button" class="add" title="新建分支（建在当前选中分支下）" @click="emit('start-create')">
+          <NavIcon name="plus" :size="12" />
+        </button>
       </span>
     </div>
 
@@ -119,7 +130,7 @@ function submitCreate(event: Event): void {
           :title="node.collapsed ? '展开' : '收起'"
           @click.stop="emit('toggle', node.branch.id)"
         >
-          ▶
+          <NavIcon name="chevron" :size="9" />
         </button>
         <span v-else class="chev leaf" />
 
@@ -135,15 +146,19 @@ function submitCreate(event: Event): void {
         />
         <span v-else class="name">{{ node.branch.name }}</span>
 
-        <span v-if="node.branch.security !== 'public'" class="lock" title="加密分支">▣</span>
+        <span v-if="node.branch.security !== 'public'" class="lock" title="加密分支"><NavIcon name="lock" :size="10" /></span>
 
         <span class="heat">
           <span class="track"><i :style="{ width: percent(node.branch.id) }" /></span>
         </span>
 
         <span class="tools">
-          <button type="button" title="重命名" @click.stop="startRename(node.branch)">✎</button>
-          <button type="button" title="删除" @click.stop="emit('delete', node.branch)">✕</button>
+          <button type="button" title="重命名" @click.stop="startRename(node.branch)">
+            <NavIcon name="pencil" :size="11" />
+          </button>
+          <button type="button" title="删除" @click.stop="emit('delete', node.branch)">
+            <NavIcon name="close" :size="11" />
+          </button>
         </span>
       </div>
 
@@ -169,6 +184,14 @@ function submitCreate(event: Event): void {
   flex-direction: column;
   min-height: 0;
   background: var(--bg);
+}
+
+/* 浮层内部：宽度交给容器，不重复画边框与表头 */
+.tree.float {
+  width: 100%;
+  flex: 1;
+  border-right: 0;
+  background: var(--panel);
 }
 
 .tree-head {
@@ -202,11 +225,11 @@ function submitCreate(event: Event): void {
 .add {
   width: 18px;
   height: 18px;
+  display: grid;
+  place-items: center;
   border: 1px solid var(--line-strong);
   border-radius: 3px;
   color: var(--muted);
-  font-size: 12px;
-  line-height: 1;
 }
 
 .add:hover {
@@ -310,9 +333,9 @@ function submitCreate(event: Event): void {
 .chev {
   width: 12px;
   flex: 0 0 12px;
-  text-align: center;
+  display: grid;
+  place-items: center;
   color: var(--dim);
-  font-size: 9px;
   transition: transform 0.12s ease;
   padding: 0;
   line-height: 1;
@@ -400,8 +423,9 @@ function submitCreate(event: Event): void {
 }
 
 .tools button {
+  display: grid;
+  place-items: center;
   color: var(--dim);
-  font-size: 10px;
   padding: 0 2px;
 }
 

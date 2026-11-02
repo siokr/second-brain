@@ -12,6 +12,7 @@
   --accent: #d8a657;
   --ok: #6fbf8f;
   --warn: #d98c5f;
+  --danger: #d97a7a;
 
   /* 角色 hash 色板（U4） */
   --r1: #5b8dd6;
@@ -54,6 +55,149 @@ button {
   background: none;
   border: 0;
   cursor: pointer;
+}
+
+/* ── 按钮四层分级（S4.6 · U14 配套）─────────────────────────
+   原则：同一屏里「主要」最多 2 个，其余降到次要 / 三级；
+   危险动作只在菜单里出现，不做常驻红按钮。
+   ──────────────────────────────────────────────────────── */
+
+/* 主要：实心，全屏最多 2 个（保存、+ 新条目） */
+.btn-primary {
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  color: #0e1013;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 5px 14px;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: #e3b768;
+  border-color: #e3b768;
+}
+
+/* 次要：透明底 + 描边（取消、模板管理） */
+.btn-secondary {
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 5px 12px;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  border-color: rgba(216, 166, 87, 0.45);
+  color: var(--accent);
+}
+
+/* 三级：纯文字 / 图标（批量导入、AI 提取 —— 收进 ⋯ 菜单） */
+.btn-ghost {
+  background: none;
+  border: 0;
+  border-radius: 3px;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 5px 8px;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+}
+
+/* 危险：只在菜单里，红字 */
+.btn-danger {
+  background: none;
+  border: 0;
+  border-radius: 3px;
+  color: var(--danger);
+  font-size: 11px;
+  padding: 5px 8px;
+  text-align: left;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: rgba(217, 122, 122, 0.12);
+}
+
+.btn-primary:disabled,
+.btn-secondary:disabled,
+.btn-ghost:disabled,
+.btn-danger:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ⋯ 菜单（U14：删除条目等危险动作收在这里） */
+.menu-wrap {
+  position: relative;
+}
+
+.menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  min-width: 148px;
+  background: var(--panel-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  z-index: 60;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 3px;
+  font-size: 11.5px;
+  color: var(--muted);
+  text-align: left;
+}
+
+.menu-item:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+}
+
+.menu-item.danger {
+  color: var(--danger);
+}
+
+.menu-item.danger:hover:not(:disabled) {
+  background: rgba(217, 122, 122, 0.12);
+  color: var(--danger);
+}
+
+.menu-sep {
+  height: 1px;
+  background: var(--line);
+  margin: 3px 2px;
+}
+
+.menu-item:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* 选中态竖条（功能导航 / 列表卡片共用，U14） */
+.rail-mark::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
 }
 
 ::selection {

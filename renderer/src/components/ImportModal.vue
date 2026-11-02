@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import type { ImportJob } from '@shared/import'
 import { formatDateTime } from '../lib/format'
+import NavIcon from './NavIcon.vue'
 
 const props = defineProps<{
   open: boolean
@@ -153,7 +154,7 @@ async function discard(): Promise<void> {
     <section class="modal">
       <header class="modal-head">
         <h2>批量导入 <span class="hint">文本走 AI 预归类；图片不解析，直接作附件</span></h2>
-        <button type="button" class="x" @click="emit('close')">✕</button>
+        <button type="button" class="x" title="关闭" aria-label="关闭" @click="emit('close')"><NavIcon name="close" :size="13" /></button>
       </header>
 
       <p v-if="!keyConfigured" class="hint warn">还没配 API key：设置 → AI。图片导入不需要 key。</p>
@@ -161,7 +162,7 @@ async function discard(): Promise<void> {
       <!-- 1. 选文件 -->
       <div v-if="!job && !resumeCandidate" class="step">
         <p class="hint">支持 txt / md / markdown / json / png / jpg / jpeg，也可以全选一个文件夹里的文件。</p>
-        <button type="button" class="btn primary" @click="pickFiles">选择文件…</button>
+        <button type="button" class="btn-primary" @click="pickFiles">选择文件…</button>
       </div>
 
       <!-- 2. 有未完成任务 -->
@@ -171,8 +172,8 @@ async function discard(): Promise<void> {
           其中 {{ resumeCandidate.items.filter((i) => i.status === 'imported').length }} 个已入库。
         </p>
         <div class="row">
-          <button type="button" class="btn primary" @click="resume">继续处理</button>
-          <button type="button" class="btn" @click="discardResume">放弃这个任务</button>
+          <button type="button" class="btn-primary" @click="resume">继续处理</button>
+          <button type="button" class="btn-secondary" @click="discardResume">放弃这个任务</button>
         </div>
       </div>
 
@@ -187,7 +188,7 @@ async function discard(): Promise<void> {
           <button
             v-if="pendingItems.length"
             type="button"
-            class="btn primary"
+            class="btn-primary"
             :disabled="state.running"
             @click="runPending"
           >
@@ -196,13 +197,13 @@ async function discard(): Promise<void> {
           <button
             v-if="readyItems.length"
             type="button"
-            class="btn primary"
+            class="btn-primary"
             :disabled="state.running"
             @click="confirm"
           >
             确认入库（{{ selectedReady.length }}）
           </button>
-          <button type="button" class="btn" :disabled="state.running" @click="discard">放弃任务</button>
+          <button type="button" class="btn-secondary" :disabled="state.running" @click="discard">放弃任务</button>
         </div>
 
         <ul class="items">
@@ -382,25 +383,6 @@ async function discard(): Promise<void> {
 
 .status.failed {
   color: #e08585;
-}
-
-.btn {
-  font-size: 11px;
-  padding: 4px 12px;
-  border-radius: 3px;
-  border: 1px solid var(--line-strong);
-  color: var(--muted);
-}
-
-.btn.primary {
-  background: rgba(216, 166, 87, 0.14);
-  border-color: rgba(216, 166, 87, 0.5);
-  color: var(--accent);
-}
-
-.btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
 }
 
 .x {

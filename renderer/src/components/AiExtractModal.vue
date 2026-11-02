@@ -4,6 +4,7 @@ import { SECURITY_LEVELS, type Branch, type FieldValue, type Role, type Template
 import type { AiProposalDraft } from '@shared/ai'
 import { SECURITY_LABEL } from '../lib/format'
 import FieldTable from './FieldTable.vue'
+import NavIcon from './NavIcon.vue'
 
 const props = defineProps<{
   open: boolean
@@ -174,7 +175,7 @@ const templateSelectValue = computed(() => {
     <section class="modal">
       <header class="modal-head">
         <h2>AI 提取 <span class="hint">草稿必须你确认后才入库</span></h2>
-        <button type="button" class="x" @click="emit('close')">✕</button>
+        <button type="button" class="x" title="关闭" aria-label="关闭" @click="emit('close')"><NavIcon name="close" :size="13" /></button>
       </header>
 
       <p v-if="state.blocked" class="blocked">⚠ {{ state.blocked }}</p>
@@ -189,7 +190,7 @@ const templateSelectValue = computed(() => {
         <div class="row">
           <span class="hint">{{ state.text.length }} / 4000</span>
           <span class="spacer" />
-          <button type="button" class="btn primary" :disabled="state.loading || !state.text.trim()" @click="extract">
+          <button type="button" class="btn-primary" :disabled="state.loading || !state.text.trim()" @click="extract">
             {{ state.loading ? '提取中…' : 'AI 提取' }}
           </button>
         </div>
@@ -247,10 +248,10 @@ const templateSelectValue = computed(() => {
           />
 
           <div class="actions">
-            <button type="button" class="btn primary" :disabled="state.saving" @click="apply">
+            <button type="button" class="btn-primary" :disabled="state.saving" @click="apply">
               {{ state.saving ? '入库中…' : '确认入库' }}
             </button>
-            <button type="button" class="btn" @click="draft = null">丢弃草稿</button>
+            <button type="button" class="btn-secondary" @click="draft = null">丢弃草稿</button>
             <span class="hint">目标：{{ draftBranchLabel || '未选' }}</span>
           </div>
         </div>
@@ -372,25 +373,6 @@ const templateSelectValue = computed(() => {
   gap: 8px;
   border-top: 1px dashed var(--line);
   padding-top: 10px;
-}
-
-.btn {
-  font-size: 11px;
-  padding: 4px 12px;
-  border-radius: 3px;
-  border: 1px solid var(--line-strong);
-  color: var(--muted);
-}
-
-.btn.primary {
-  background: rgba(216, 166, 87, 0.14);
-  border-color: rgba(216, 166, 87, 0.5);
-  color: var(--accent);
-}
-
-.btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
 }
 
 .x {

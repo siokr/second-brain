@@ -10,6 +10,7 @@ const bridge: BridgeApi = {
 
   listRoles: () => ipcRenderer.invoke(IPC.ROLES_LIST),
   createRole: (input) => ipcRenderer.invoke(IPC.ROLES_CREATE, input),
+  roleStats: () => ipcRenderer.invoke(IPC.ROLES_STATS),
 
   listBranches: (roleId) => ipcRenderer.invoke(IPC.BRANCHES_LIST, roleId),
   createBranch: (input) => ipcRenderer.invoke(IPC.BRANCHES_CREATE, input),

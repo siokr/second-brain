@@ -4,6 +4,7 @@ import { APP_NAME } from '@shared/app-info'
 import type { AppInfo } from '@shared/app-info'
 import type { AiProvider, AiStatus, SaveAiConfigPayload } from '@shared/ai'
 import type { MirrorStatus } from '@shared/ipc'
+import NavIcon from './NavIcon.vue'
 
 const props = defineProps<{
   open: boolean
@@ -62,7 +63,7 @@ function submit(): void {
     <section class="sheet">
       <header class="sheet-head">
         <h2>设置</h2>
-        <button type="button" class="x" @click="emit('close')">✕</button>
+        <button type="button" class="x" title="关闭" aria-label="关闭" @click="emit('close')"><NavIcon name="close" :size="13" /></button>
       </header>
 
       <div class="group">

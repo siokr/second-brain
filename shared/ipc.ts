@@ -32,6 +32,7 @@ export const IPC = {
   APP_INFO: 'app:get-info',
   ROLES_LIST: 'data:roles:list',
   ROLES_CREATE: 'data:roles:create',
+  ROLES_STATS: 'data:roles:stats',
   BRANCHES_LIST: 'data:branches:list',
   BRANCHES_CREATE: 'data:branches:create',
   BRANCHES_RENAME: 'data:branches:rename',
@@ -75,6 +76,16 @@ export const IPC = {
 
 export interface CreateRolePayload {
   name: string
+}
+
+/**
+ * 命令面板每行要显示「N 分支 · M 条」（U20）。
+ * 只读统计，一次往返拿全部角色，避免 1 + Σ(1 + B_i) 次调用。
+ */
+export interface RoleStats {
+  roleId: string
+  branchCount: number
+  entryCount: number
 }
 
 export interface CreateBranchPayload {
@@ -206,6 +217,8 @@ export interface BridgeApi {
 
   listRoles(): Promise<Role[]>
   createRole(input: CreateRolePayload): Promise<Role>
+  /** 每个角色的分支数 / 条目数，命令面板用（U20）；只读 */
+  roleStats(): Promise<RoleStats[]>
 
   listBranches(roleId: string): Promise<Branch[]>
   createBranch(input: CreateBranchPayload): Promise<Branch>

@@ -21,7 +21,9 @@
     "seed:demo": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/seed-demo.js",
     "verify:s6": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s6.js",
     "verify:s7": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s7.js",
-    "verify:s5": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s5.js"
+    "verify:s5": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s5.js",
+    "verify:s46:ui": "node scripts/verify-s46-ui.mjs",
+    "verify:ui": "node scripts/verify-s46-ui.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.19.0",

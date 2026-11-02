@@ -97,7 +97,7 @@ const others = (): Template[] => props.templates.filter((item) => item.id !== pr
     <section class="modal">
       <header class="modal-head">
         <h2>模板 <span class="hint">{{ template ? '编辑字段' : '新建' }}</span></h2>
-        <button type="button" class="x" @click="emit('close')">✕</button>
+        <button type="button" class="x" title="关闭" aria-label="关闭" @click="emit('close')"><NavIcon name="close" :size="13" /></button>
       </header>
 
       <input v-model="name" class="modal-title" placeholder="模板名，比如 抽卡记录" maxlength="60" />
@@ -118,25 +118,25 @@ const others = (): Template[] => props.templates.filter((item) => item.id !== pr
             min="2"
             max="10"
           />
-          <button type="button" class="x" @click="removeRow(index)">✕</button>
+          <button type="button" class="x" title="删掉这个字段" aria-label="删掉这个字段" @click="removeRow(index)"><NavIcon name="close" :size="12" /></button>
         </div>
         <p v-if="!rows.length" class="hint">还没有字段</p>
       </div>
 
-      <button type="button" class="btn" @click="addRow">+ 加字段</button>
+      <button type="button" class="btn-secondary" @click="addRow">+ 加字段</button>
 
       <div v-if="template && templates.length > 1" class="merge-row">
         <select v-model="mergeTargetId">
           <option value="">合并到…</option>
           <option v-for="item in others()" :key="item.id" :value="item.id">{{ item.name }}</option>
         </select>
-        <button type="button" class="btn" :disabled="!mergeTargetId" @click="merge">合并</button>
+        <button type="button" class="btn-secondary" :disabled="!mergeTargetId" @click="merge">合并</button>
       </div>
 
       <footer class="modal-actions">
-        <button type="button" class="btn primary" :disabled="busy" @click="submit">保存</button>
-        <button v-if="template" type="button" class="btn danger" @click="emit('delete', template.id)">删除模板</button>
-        <button type="button" class="btn" @click="emit('close')">取消</button>
+        <button type="button" class="btn-primary" :disabled="busy" @click="submit">保存</button>
+        <button v-if="template" type="button" class="btn-danger" @click="emit('delete', template.id)">删除模板</button>
+        <button type="button" class="btn-secondary" @click="emit('close')">取消</button>
       </footer>
     </section>
   </div>
@@ -243,31 +243,6 @@ const others = (): Template[] => props.templates.filter((item) => item.id !== pr
   gap: 8px;
   border-top: 1px dashed var(--line);
   padding-top: 10px;
-}
-
-.btn {
-  font-size: 11px;
-  padding: 4px 12px;
-  border-radius: 3px;
-  border: 1px solid var(--line-strong);
-  color: var(--muted);
-  align-self: flex-start;
-}
-
-.btn.primary {
-  background: rgba(216, 166, 87, 0.14);
-  border-color: rgba(216, 166, 87, 0.5);
-  color: var(--accent);
-}
-
-.btn.danger {
-  color: #e08585;
-  border-color: rgba(214, 96, 96, 0.4);
-}
-
-.btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
 }
 
 .x {

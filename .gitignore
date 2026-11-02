@@ -63,6 +63,7 @@ config.local.*
 
 # 文档证据截图显式放行（README 的实拍证据；单张 ≤ 100 KB，见 AGENTS.md §4）
 !docs/assets/*.png
+!docs/assets/*.jpg
 
 # ── 编辑器与系统 ──────────────────────────────────────
 .vscode/*

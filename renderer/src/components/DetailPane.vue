@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import type { Attachment, Branch, Entry } from '@shared/domain'
 import type { RefDetail, SideEntry } from '@shared/ipc'
 import { formatSize } from '../lib/format'
+import NavIcon from './NavIcon.vue'
 
 const props = defineProps<{
   entryId: string | null
@@ -20,6 +21,7 @@ const emit = defineEmits<{
   (event: 'remove-ref', refId: string): void
   (event: 'set-weight', payload: { refId: string; weight: number | null }): void
   (event: 'select-entry', entry: Entry): void
+  (event: 'close'): void
 }>()
 
 const refBranchId = ref('')
@@ -56,7 +58,14 @@ function pct(weight: number): string {
 </script>
 
 <template>
-  <aside class="detail">
+  <aside class="detail" role="complementary" aria-label="附件与引用">
+    <div class="insp-head">
+      <span>附件 · 引用</span>
+      <button type="button" class="close" title="关闭（Esc）" aria-label="关闭" @click="emit('close')">
+        <NavIcon name="close" :size="12" />
+      </button>
+    </div>
+
     <div class="sec-h"><span>附件</span><span class="mono">sha256</span></div>
     <div class="dbox">
       <div class="drop" @dragover.prevent @drop.prevent="onDrop" @click="fileInput?.click()">
@@ -88,7 +97,7 @@ function pct(weight: number): string {
           :title="`自动 ${ref.autoWeight.toFixed(2)}；填 0–1 覆盖，清空回到自动`"
           @change="changeWeight(ref, $event)"
         />
-        <button type="button" class="x" title="移除" @click="emit('remove-ref', ref.id)">✕</button>
+        <button type="button" class="x" title="移除" aria-label="移除" @click="emit('remove-ref', ref.id)"><NavIcon name="close" :size="10" /></button>
       </div>
       <p v-if="!refs.length" class="empty">{{ entryId ? '还没有挂到别的分支' : '选中条目后显示' }}</p>
 
@@ -98,7 +107,7 @@ function pct(weight: number): string {
           <option v-for="branch in addableBranches" :key="branch.id" :value="branch.id">{{ branch.name }}</option>
         </select>
         <input v-model="refNote" placeholder="为什么挂这里（可选）" maxlength="200" />
-        <button type="button" class="btn" :disabled="!refBranchId || busy" @click="submitRef">挂上</button>
+        <button type="button" class="btn-secondary" :disabled="!refBranchId || busy" @click="submitRef">挂上</button>
       </div>
     </div>
 
@@ -121,14 +130,52 @@ function pct(weight: number): string {
 </template>
 
 <style scoped>
+/*
+ * 覆盖式 inspector（U19）：不再常驻第四列。
+ * S4.5 这里是 width:280px + flex:0 0 280px，会把编辑器永远压在 664px。
+ * 现在由 EntryEditor 的 .editor 定位（打开时让出右侧 300px，不是盖在正文上）。
+ */
 .detail {
-  width: 280px;
-  flex: 0 0 280px;
+  width: 300px;
+  flex: 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
   overflow: auto;
   background: var(--bg);
+  border-left: 1px solid var(--line);
+}
+
+.insp-head {
+  height: 32px;
+  flex: 0 0 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-2);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dim);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.insp-head .close {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 3px;
+  color: var(--dim);
+}
+
+.insp-head .close:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
 }
 
 .sec-h {
@@ -306,21 +353,13 @@ function pct(weight: number): string {
   outline: none;
 }
 
-.btn {
+.btn-secondary {
   font-size: 10px;
   padding: 3px 10px;
-  border-radius: 3px;
-  border: 1px solid var(--line-strong);
-  color: var(--muted);
   align-self: flex-start;
 }
 
-.btn:hover:not(:disabled) {
-  color: var(--accent);
-  border-color: rgba(216, 166, 87, 0.45);
-}
-
-.btn:disabled {
+.btn-secondary:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }

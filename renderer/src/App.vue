@@ -1,18 +1,23 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { APP_NAME, type AppInfo } from '@shared/app-info'
 import type { AiStatus, SaveAiConfigPayload } from '@shared/ai'
 import type { Attachment, Branch, Entry, FieldValue, Role, SecurityLevel, Template } from '@shared/domain'
-import type { MirrorStatus, RefDetail, SideEntry, TemplateFieldPayload } from '@shared/ipc'
+import type { MirrorStatus, RefDetail, RoleStats, SideEntry, TemplateFieldPayload } from '@shared/ipc'
 import { roleColor } from './lib/colors'
 import { buildTreeNodes } from './lib/tree'
+import { NAV_WIDTH, isPlanned, type NavKey } from './lib/nav'
 import AiExtractModal from './components/AiExtractModal.vue'
 import BranchTree from './components/BranchTree.vue'
 import DetailPane from './components/DetailPane.vue'
 import EntryEditor from './components/EntryEditor.vue'
 import EntryList from './components/EntryList.vue'
+import FloatingTree from './components/FloatingTree.vue'
 import IconRail from './components/IconRail.vue'
 import ImportModal from './components/ImportModal.vue'
+import NavIcon from './components/NavIcon.vue'
+import PlannedPanel from './components/PlannedPanel.vue'
+import RolePalette from './components/RolePalette.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import TemplateModal from './components/TemplateModal.vue'
 
@@ -62,10 +67,44 @@ const aiBranchSensitive = computed(
   () => activeBranch.value !== null && (activeBranch.value.security === 'encrypted' || activeBranch.value.security === 'strict')
 )
 
-const creatingRole = ref(false)
-const newRoleName = ref('')
 const creatingBranch = ref(false)
 const newBranchName = ref('')
+
+/* ── S4.6 结构（U14–U20）────────────────────────────────── */
+/** 左栏当前选中的功能；侧栏内容由它决定，同时只显示一个面板 */
+const activeNav = ref<NavKey>('memory')
+/** 角色命令面板（U15）：Ctrl+K / 点头像 */
+const paletteOpen = ref(false)
+/** 浮层树（U16）：列表模式下点「选择分支」唤出 */
+const floatTreeOpen = ref(false)
+/** 覆盖式 inspector（U19）：默认关闭，打开时编辑器让出 300px */
+const inspectorOpen = ref(false)
+/** 每个角色的 分支数 / 条目数，命令面板用；一次往返拿全（U20） */
+const roleStats = ref<RoleStats[]>([])
+const paletteError = ref<string | null>(null)
+
+const paletteTrigger = ref<HTMLElement | null>(null)
+
+/** 侧栏宽度随导航变（记忆 280 / 树 240） */
+const sidebarWidth = computed(() => NAV_WIDTH[activeNav.value])
+const plannedNav = computed(() => isPlanned(activeNav.value))
+const isTreeNav = computed(() => activeNav.value === 'tree')
+const sideLabel = computed(() => {
+  switch (activeNav.value) {
+    case 'memory':
+      return '条目'
+    case 'tree':
+      return '分支'
+    case 'search':
+      return '搜索'
+    case 'graph':
+      return '关系视图'
+    case 'vault':
+      return '保险库'
+    default:
+      return '导出'
+  }
+})
 
 const activeRole = computed(() => roles.value.find((role) => role.id === activeRoleId.value) ?? null)
 const activeBranch = computed(() => branches.value.find((branch) => branch.id === activeBranchId.value) ?? null)
@@ -128,6 +167,16 @@ async function loadRoles(): Promise<void> {
   if (!activeRoleId.value && roles.value[0]) await selectRole(roles.value[0].id)
 }
 
+/** 命令面板的统计（U20）：一次往返 */
+async function loadRoleStats(): Promise<void> {
+  try {
+    roleStats.value = await window.bridge.roleStats()
+  } catch {
+    // 统计失败不该拦住切角色，面板里显示 "—" 就够
+    roleStats.value = []
+  }
+}
+
 async function loadBranches(): Promise<void> {
   if (!activeRoleId.value) {
     branches.value = []
@@ -179,6 +228,102 @@ async function selectBranch(branchId: string): Promise<void> {
   })
 }
 
+/* ── S4.6 结构行为（U14–U20）────────────────────────────── */
+
+/** 切换左栏功能 = 换侧栏内容（同时只显示一个，U14） */
+function selectNav(key: NavKey): void {
+  activeNav.value = key
+  if (key !== 'memory') inspectorOpen.value = false
+}
+
+function openPalette(origin?: HTMLElement | null): void {
+  paletteTrigger.value = origin ?? (document.activeElement as HTMLElement | null)
+  paletteError.value = null
+  paletteOpen.value = true
+  void loadRoleStats()
+}
+
+function closePalette(): void {
+  paletteOpen.value = false
+  const target = paletteTrigger.value
+  paletteTrigger.value = null
+  // 关闭后焦点回触发按钮（U15）
+  requestAnimationFrame(() => target?.focus?.())
+}
+
+async function onPaletteSelect(roleId: string): Promise<void> {
+  if (roleId !== activeRoleId.value) await selectRole(roleId)
+  await loadRoleStats()
+}
+
+async function onPaletteCreate(name: string): Promise<void> {
+  const role = await run(() =>
+    window.bridge.createRole({ name: name.trim() })
+  )
+  if (!role) {
+    paletteError.value = error.value
+    return
+  }
+  paletteError.value = null
+  await run(async () => {
+    await loadRoles()
+    await selectRole(role.id)
+    await loadRoleStats()
+  })
+  paletteOpen.value = false
+  requestAnimationFrame(() => paletteTrigger.value?.focus?.())
+}
+
+function toggleInspector(): void {
+  inspectorOpen.value = !inspectorOpen.value
+  if (!inspectorOpen.value) focusInspectorTrigger()
+}
+
+function closeInspector(): void {
+  if (!inspectorOpen.value) return
+  inspectorOpen.value = false
+  focusInspectorTrigger()
+}
+
+/** 关闭后焦点回开关按钮（U19） */
+function focusInspectorTrigger(): void {
+  requestAnimationFrame(() => {
+    document.querySelector<HTMLElement>('[data-test="inspector-toggle"]')?.focus()
+  })
+}
+
+/** 列表模式下要改分支：打开浮层树（U16），选完即关 */
+function openBranchPicker(): void {
+  floatTreeOpen.value = !floatTreeOpen.value
+}
+
+function onFloatTreeSelect(branchId: string): void {
+  floatTreeOpen.value = false
+  void selectBranch(branchId)
+}
+
+/** 全局快捷键：Ctrl+K 命令面板、Esc 关浮层 */
+function onGlobalKeydown(event: KeyboardEvent): void {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault()
+    if (paletteOpen.value) closePalette()
+    else openPalette(document.querySelector<HTMLElement>('[data-test="role-avatar"]'))
+    return
+  }
+  if (event.key === 'Escape') {
+    if (paletteOpen.value) return // 面板自己处理
+    if (inspectorOpen.value) {
+      event.preventDefault()
+      closeInspector()
+      return
+    }
+    if (floatTreeOpen.value) {
+      event.preventDefault()
+      floatTreeOpen.value = false
+    }
+  }
+}
+
 function toggleCollapse(branchId: string): void {
   collapsedIds.value = collapsedIds.value.includes(branchId)
     ? collapsedIds.value.filter((id) => id !== branchId)
@@ -192,17 +337,6 @@ function toggleSort(key: 'title' | 'updated' | 'fields'): void {
     sortKey.value = key
     sortDir.value = key === 'title' ? 'asc' : 'desc'
   }
-}
-
-async function createRole(name: string): Promise<void> {
-  const role = await run(() => window.bridge.createRole({ name }))
-  if (!role) return
-  creatingRole.value = false
-  newRoleName.value = ''
-  await run(async () => {
-    await loadRoles()
-    await selectRole(role.id)
-  })
 }
 
 async function createBranch(name: string): Promise<void> {
@@ -502,13 +636,19 @@ async function onAiApplied(entry: Entry): Promise<void> {
 }
 
 onMounted(async () => {
+  window.addEventListener('keydown', onGlobalKeydown)
   await run(async () => {
     info.value = await window.bridge.getAppInfo()
     await Promise.all([loadRoles(), loadTemplates(), loadAiStatus(), loadMirrorStatus()])
+    await loadRoleStats()
     if (activeBranchId.value) {
       await Promise.all([loadEntries(), loadSide()])
     }
   })
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onGlobalKeydown)
 })
 </script>
 
@@ -516,7 +656,7 @@ onMounted(async () => {
   <main class="app">
     <header class="topbar">
       <div class="brand">
-        <span class="stage">{{ info?.stage ?? 'S4.5 · 界面重做' }}</span>
+        <span class="stage">{{ info?.stage ?? 'S4.6 · 导航重构' }}</span>
         <h1>{{ APP_NAME }}</h1>
       </div>
       <div class="spacer" />
@@ -525,44 +665,50 @@ onMounted(async () => {
           {{ activeRole?.name ?? '未选角色' }} · {{ activeBranch?.name ?? '未选分支' }} · {{ entries.length }} 条
         </span>
         <span class="lock" :class="{ 'is-locked': !info }" :title="'加密在 S8 接上后显示真实锁定状态'">
-          <span class="glyph">▣</span>保险库未加密
+          <NavIcon name="unlocked" :size="11" />保险库未加密
         </span>
       </div>
     </header>
 
     <div class="body">
       <IconRail
-        :roles="roles"
-        :active-role-id="activeRoleId"
-        :creating-role="creatingRole"
-        :new-role-name="newRoleName"
-        @select-role="selectRole"
-        @toggle-create-role="creatingRole = !creatingRole"
-        @update:new-role-name="newRoleName = $event"
-        @create-role="createRole"
+        :active-nav="activeNav"
+        :active-role="activeRole"
+        @select-nav="selectNav"
         @open-settings="settingsOpen = true"
+        @open-palette="openPalette($event)"
       />
 
-      <BranchTree
-        :nodes="treeNodes"
-        :active-branch-id="activeBranchId"
-        :weights="branchWeights"
-        :accent="accent"
-        :creating="creatingBranch"
-        :new-name="newBranchName"
-        @select="selectBranch"
-        @toggle="toggleCollapse"
-        @move="moveBranch"
-        @rename="renameBranch"
-        @delete="deleteBranch"
-        @start-create="creatingBranch = true"
-        @cancel-create="creatingBranch = false"
-        @update:new-name="newBranchName = $event"
-        @create="createBranch"
-      />
+      <!-- 切换式侧栏：同时只显示一个面板（U14） -->
+      <aside class="side" :style="{ width: sidebarWidth + 'px' }">
+        <template v-if="plannedNav">
+          <div class="side-head">
+            <span class="label">{{ sideLabel }}</span>
+          </div>
+          <PlannedPanel :nav-key="activeNav" />
+        </template>
 
-      <main class="center">
+        <BranchTree
+          v-else-if="isTreeNav"
+          :nodes="treeNodes"
+          :active-branch-id="activeBranchId"
+          :weights="branchWeights"
+          :accent="accent"
+          :creating="creatingBranch"
+          :new-name="newBranchName"
+          @select="selectBranch"
+          @toggle="toggleCollapse"
+          @move="moveBranch"
+          @rename="renameBranch"
+          @delete="deleteBranch"
+          @start-create="creatingBranch = true"
+          @cancel-create="creatingBranch = false"
+          @update:new-name="newBranchName = $event"
+          @create="createBranch"
+        />
+
         <EntryList
+          v-else
           :entries="sortedEntries"
           :active-entry-id="editingEntryId"
           :path="branchPath"
@@ -576,7 +722,10 @@ onMounted(async () => {
           @import="importOpen = true"
           @select-branch="selectBranch"
         />
+      </aside>
 
+      <!-- 编辑器：inspector 打开时用 padding-right 让出 300px（U19：让出，不是盖上） -->
+      <main class="center" :class="{ 'insp-open': inspectorOpen }">
         <EntryEditor
           :title="draft.title"
           :body-md="draft.bodyMd"
@@ -592,6 +741,8 @@ onMounted(async () => {
           :editing="editingEntryId !== null"
           :branch-name="activeBranch?.name ?? ''"
           :saved-title="savedEntry?.title ?? null"
+          :can-inspect="currentEntryId !== null"
+          :inspector-open="inspectorOpen"
           @update:title="draft.title = $event"
           @title-change="draft.title = $event"
           @body-change="draft.bodyMd = $event"
@@ -603,24 +754,55 @@ onMounted(async () => {
           @cancel="cancelEdit"
           @delete="deleteEntry"
           @open-templates="openTemplateModal(activeTemplate)"
+          @open-branch-picker="openBranchPicker"
+          @toggle-inspector="toggleInspector"
+        />
+
+        <DetailPane
+          v-if="inspectorOpen"
+          class="inspector"
+          :entry-id="currentEntryId"
+          :primary-branch-id="currentPrimaryBranchId"
+          :attachments="attachments"
+          :refs="refs"
+          :side-entries="sideEntries"
+          :branches="branches"
+          :busy="busy"
+          @add-files="addFiles"
+          @add-ref="addRef"
+          @remove-ref="removeRef"
+          @set-weight="setRefWeight"
+          @select-entry="selectSideEntry"
+          @close="closeInspector"
+        />
+
+        <!-- 浮层树（U16）：挂在编辑器内，可拖动、可关、选完即关 -->
+        <FloatingTree
+          :open="floatTreeOpen"
+          :nodes="treeNodes"
+          :active-branch-id="activeBranchId"
+          :weights="branchWeights"
+          :accent="accent"
+          @close="floatTreeOpen = false"
+          @select="onFloatTreeSelect"
+          @toggle="toggleCollapse"
+          @move="moveBranch"
+          @rename="renameBranch"
+          @delete="deleteBranch"
         />
       </main>
-
-      <DetailPane
-        :entry-id="currentEntryId"
-        :primary-branch-id="currentPrimaryBranchId"
-        :attachments="attachments"
-        :refs="refs"
-        :side-entries="sideEntries"
-        :branches="branches"
-        :busy="busy"
-        @add-files="addFiles"
-        @add-ref="addRef"
-        @remove-ref="removeRef"
-        @set-weight="setRefWeight"
-        @select-entry="selectSideEntry"
-      />
     </div>
+
+    <RolePalette
+      :open="paletteOpen"
+      :roles="roles"
+      :active-role-id="activeRoleId"
+      :stats="roleStats"
+      :error="paletteError"
+      @close="closePalette"
+      @select="onPaletteSelect"
+      @create="onPaletteCreate"
+    />
 
     <SettingsPanel
       :open="settingsOpen"
@@ -747,9 +929,8 @@ onMounted(async () => {
   padding: 2px 8px;
 }
 
-.lock .glyph {
+.lock :deep(svg) {
   color: var(--accent);
-  font-size: 10px;
 }
 
 .body {
@@ -758,13 +939,57 @@ onMounted(async () => {
   min-height: 0;
 }
 
-.center {
-  flex: 1;
-  min-width: 0;
+/* 切换式侧栏：宽度由 activeNav 决定（记忆 280 / 树 240） */
+.side {
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   min-height: 0;
   border-right: 1px solid var(--line);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.side-head {
+  height: 30px;
+  flex: 0 0 30px;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.side-head .label {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.center {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  min-height: 0;
+  position: relative;
+}
+
+/*
+ * inspector 打开时让出 300px（U19：让出不是盖上）。
+ * 用 padding-right 而不是给 DetailPane 留一个 flex 列，
+ * 这样编辑器内容也跟着收窄，正文不会被盖住。
+ */
+.center.insp-open {
+  padding-right: 300px;
+}
+
+.inspector {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 300px;
 }
 
 .error {

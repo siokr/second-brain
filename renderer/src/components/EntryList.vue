@@ -1,6 +1,14 @@
 <script setup lang="ts">
+/**
+ * 条目列表（U14：记忆面板，280px 侧栏）。
+ *
+ * S4.5 时它是中间区上半部分的四列宽表（会撑到 42% 高，只有 2 条也一样）；
+ * S4.6 改成侧栏里的两行卡片：第一行标题、第二行「日期 · N 字段 · 密级」。
+ * 宽表样式仍以 variant="wide" 保留在浮层/窄窗口场景可用。
+ */
 import type { Branch, Entry } from '@shared/domain'
 import { SECURITY_CLASS, SECURITY_LABEL, fieldCount, formatShortDate } from '../lib/format'
+import NavIcon from './NavIcon.vue'
 
 const props = defineProps<{
   entries: Entry[]
@@ -9,6 +17,11 @@ const props = defineProps<{
   sortKey: 'title' | 'updated' | 'fields'
   sortDir: 'asc' | 'desc'
   accent: string
+  /**
+   * panel = 侧栏两行卡片（默认，280px）
+   * wide  = 原来的四列宽表
+   */
+  variant?: 'panel' | 'wide'
 }>()
 
 const emit = defineEmits<{
@@ -29,10 +42,17 @@ const SORT_LABEL: Record<'title' | 'updated' | 'fields', string> = {
 function isActive(key: 'title' | 'updated' | 'fields'): boolean {
   return props.sortKey === key
 }
+
+function cycleSort(): void {
+  const order: ('updated' | 'title' | 'fields')[] = ['updated', 'title', 'fields']
+  const index = order.indexOf(props.sortKey as 'updated' | 'title' | 'fields')
+  emit('sort', order[(index + 1) % order.length] ?? 'updated')
+}
 </script>
 
 <template>
-  <div class="list-area">
+  <div class="list-area" :class="variant ?? 'panel'">
+    <!-- 面包屑 + 计数 + 操作（两行卡片只留计数，按钮收进 ⋯ 菜单） -->
     <nav class="crumbs" :style="{ '--role-accent': accent }">
       <template v-for="(crumb, index) in path" :key="crumb.id">
         <a v-if="index < path.length - 1" href="#" @click.prevent="emit('select-branch', crumb.id)">
@@ -41,47 +61,81 @@ function isActive(key: 'title' | 'updated' | 'fields'): boolean {
         <span v-if="index < path.length - 1" class="sep">/</span>
       </template>
       <span class="cur">{{ path[path.length - 1]?.name ?? '未选分支' }}</span>
-      <span class="spacer" />
-      <span class="count">{{ entries.length }} 条 · 按{{ SORT_LABEL[sortKey] }}{{ sortDir === 'desc' ? '↓' : '↑' }}</span>
-      <button type="button" class="new-btn" @click="emit('import')">批量导入</button>
-      <button type="button" class="new-btn" @click="emit('ai')">AI 提取</button>
-      <button type="button" class="new-btn" @click="emit('new')">+ 新条目</button>
     </nav>
 
-    <div class="thead">
-      <span :class="{ active: isActive('title') }" class="sortable" @click="emit('sort', 'title')">标题</span>
-      <span :class="{ active: isActive('updated') }" class="sortable" @click="emit('sort', 'updated')">修改</span>
-      <span :class="{ active: isActive('fields') }" class="sortable" @click="emit('sort', 'fields')">字段</span>
-      <span>密级</span>
+    <div class="tools-row">
+      <button type="button" class="sort-btn" :title="`当前按${SORT_LABEL[sortKey]}，点击切换`" @click="cycleSort">
+        {{ entries.length }} 条 · 按{{ SORT_LABEL[sortKey] }}{{ sortDir === 'desc' ? '↓' : '↑' }}
+      </button>
+      <span class="spacer" />
+      <button type="button" class="icon-btn" title="AI 提取" @click="emit('ai')">
+        <NavIcon name="ai" :size="14" />
+      </button>
+      <button type="button" class="icon-btn" title="批量导入" @click="emit('import')">
+        <NavIcon name="import" :size="14" />
+      </button>
+      <button type="button" class="icon-btn accent" title="新建条目" @click="emit('new')">
+        <NavIcon name="plus" :size="14" />
+      </button>
     </div>
 
-    <div class="lbody">
-      <div
+    <!-- 两行卡片（侧栏） -->
+    <div v-if="(variant ?? 'panel') === 'panel'" class="cards">
+      <button
         v-for="entry in entries"
         :key="entry.id"
-        class="lrow"
+        type="button"
+        class="card"
         :class="{ on: entry.id === activeEntryId }"
         :style="{ '--role-accent': accent }"
         @click="emit('select', entry)"
       >
-        <span class="t">{{ entry.title }}</span>
-        <span class="m">{{ formatShortDate(entry.updatedAt) }}</span>
-        <span class="f">{{ fieldCount(entry) || '—' }}</span>
-        <span class="s" :class="SECURITY_CLASS[entry.security]">{{ SECURITY_LABEL[entry.security] }}</span>
-      </div>
-      <div v-if="!entries.length" class="empty">这个分支还没有条目</div>
+        <span class="ct" :title="entry.title">{{ entry.title }}</span>
+        <span class="cm">
+          <span class="mono">{{ formatShortDate(entry.updatedAt) }}</span>
+          <span class="sepdot" />
+          <span>{{ fieldCount(entry) || 0 }} 字段</span>
+          <span class="sec" :class="SECURITY_CLASS[entry.security]">{{ SECURITY_LABEL[entry.security] }}</span>
+        </span>
+      </button>
+      <p v-if="!entries.length" class="empty">这个分支还没有条目</p>
     </div>
+
+    <!-- 四列宽表 -->
+    <template v-else>
+      <div class="thead">
+        <span :class="{ active: isActive('title') }" class="sortable" @click="emit('sort', 'title')">标题</span>
+        <span :class="{ active: isActive('updated') }" class="sortable" @click="emit('sort', 'updated')">修改</span>
+        <span :class="{ active: isActive('fields') }" class="sortable" @click="emit('sort', 'fields')">字段</span>
+        <span>密级</span>
+      </div>
+      <div class="lbody">
+        <div
+          v-for="entry in entries"
+          :key="entry.id"
+          class="lrow"
+          :class="{ on: entry.id === activeEntryId }"
+          :style="{ '--role-accent': accent }"
+          @click="emit('select', entry)"
+        >
+          <span class="t">{{ entry.title }}</span>
+          <span class="m">{{ formatShortDate(entry.updatedAt) }}</span>
+          <span class="f">{{ fieldCount(entry) || '—' }}</span>
+          <span class="s" :class="SECURITY_CLASS[entry.security]">{{ SECURITY_LABEL[entry.security] }}</span>
+        </div>
+        <div v-if="!entries.length" class="empty">这个分支还没有条目</div>
+      </div>
+    </template>
   </div>
 </template>
 
 <style scoped>
 .list-area {
-  flex: 0 0 auto;
+  flex: 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  max-height: 42%;
-  border-bottom: 1px solid var(--line);
+  overflow: hidden;
 }
 
 .crumbs {
@@ -90,16 +144,20 @@ function isActive(key: 'title' | 'updated' | 'fields'): boolean {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 14px;
+  padding: 0 10px;
   border-bottom: 1px solid var(--line);
   font-size: 12px;
   color: var(--dim);
   background: var(--panel);
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 .crumbs a {
   color: var(--muted);
   text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .crumbs a:hover {
@@ -113,31 +171,117 @@ function isActive(key: 'title' | 'updated' | 'fields'): boolean {
 .crumbs .cur {
   color: var(--role-accent, var(--text));
   font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tools-row {
+  height: 30px;
+  flex: 0 0 30px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px 0 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.sort-btn {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--dim);
+}
+
+.sort-btn:hover {
+  color: var(--text);
 }
 
 .spacer {
   flex: 1;
 }
 
-.count {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--dim);
-}
-
-.new-btn {
-  font-size: 10px;
-  padding: 2px 8px;
-  border: 1px solid var(--line-strong);
+.icon-btn {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
   border-radius: 3px;
   color: var(--muted);
 }
 
-.new-btn:hover {
-  color: var(--accent);
-  border-color: rgba(216, 166, 87, 0.45);
+.icon-btn:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
 }
 
+.icon-btn.accent {
+  color: var(--accent);
+}
+
+.icon-btn.accent:hover {
+  background: rgba(216, 166, 87, 0.14);
+}
+
+/* ── 两行卡片 ── */
+.cards {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 7px 10px 7px 12px;
+  border-bottom: 1px solid var(--line);
+  border-left: 2px solid transparent;
+  text-align: left;
+}
+
+.card:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.card.on {
+  background: color-mix(in srgb, var(--role-accent, var(--accent)) 12%, transparent);
+  border-left-color: var(--role-accent, var(--accent));
+}
+
+.ct {
+  font-size: 13px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card.on .ct {
+  color: var(--text);
+}
+
+.cm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.sepdot {
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+
+.cm .sec {
+  margin-left: auto;
+  font-size: 10px;
+}
+
+/* ── 四列宽表 ── */
 .thead,
 .lrow {
   display: grid;
@@ -192,7 +336,7 @@ function isActive(key: 'title' | 'updated' | 'fields'): boolean {
 }
 
 .lrow.on {
-  background: color-mix(in srgb, var(--role-accent) 12%, transparent);
+  background: color-mix(in srgb, var(--role-accent, var(--accent)) 12%, transparent);
   color: var(--text);
 }
 
@@ -226,7 +370,7 @@ function isActive(key: 'title' | 'updated' | 'fields'): boolean {
 }
 
 .s-strict {
-  color: #d97a7a;
+  color: var(--danger);
 }
 
 .empty {

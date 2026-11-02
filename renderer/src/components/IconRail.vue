@@ -1,80 +1,102 @@
 <script setup lang="ts">
+/**
+ * 左栏 56px 功能导航（U14）。
+ *
+ * 从"角色切换"改成"模式切换"：VS Code 的 Activity Bar 放的是模式不是过滤器，
+ * 角色本质是过滤器，改由命令面板（Ctrl+K）承担（U15）。
+ *
+ * 计划中的图标（S8/S9/S11/S12）现在就显示，暗色 + 右上角小点，
+ * 点了打开说明面板而不是弹窗（U18）。
+ */
 import { computed } from 'vue'
 import type { Role } from '@shared/domain'
 import { roleColor, roleInitial } from '../lib/colors'
+import { NAV_ITEMS, type NavKey } from '../lib/nav'
+import NavIcon from './NavIcon.vue'
 
 const props = defineProps<{
-  roles: Role[]
-  activeRoleId: string
-  creatingRole: boolean
-  newRoleName: string
+  activeNav: NavKey
+  activeRole: Role | null
 }>()
 
 const emit = defineEmits<{
-  (event: 'select-role', roleId: string): void
-  (event: 'toggle-create-role'): void
-  (event: 'create-role', name: string): void
-  (event: 'update:new-role-name', value: string): void
+  (event: 'select-nav', key: NavKey): void
   (event: 'open-settings'): void
+  (event: 'open-palette'): void
 }>()
 
-const activeRole = computed(
-  () => props.roles.find((role) => role.id === props.activeRoleId) ?? props.roles[0] ?? null
-)
-
 const avatarStyle = computed(() =>
-  activeRole.value
-    ? { background: `linear-gradient(140deg, ${roleColor(activeRole.value)}, var(--r3))` }
-    : undefined
+  props.activeRole ? { background: roleColor(props.activeRole) } : undefined
 )
 
-const avatarLetter = computed(() => roleInitial(activeRole.value ?? { name: '?' }))
-
-function onRoleInput(event: Event): void {
-  emit('update:new-role-name', (event.target as HTMLInputElement).value)
-}
-
-function submitRole(event: Event): void {
-  event.preventDefault()
-  const name = props.newRoleName.trim()
-  if (name) emit('create-role', name)
-}
+const avatarLetter = computed(() => (props.activeRole ? roleInitial(props.activeRole) : '?'))
+const roleTitle = computed(() =>
+  props.activeRole ? `切换角色（Ctrl+K）· 当前 ${props.activeRole.name}` : '新建或选择角色（Ctrl+K）'
+)
 </script>
 
 <template>
-  <nav class="rail">
-    <div class="avatar" :style="avatarStyle" :title="activeRole?.name ?? '还没有角色'">
-      {{ avatarLetter }}
-    </div>
+  <nav class="rail" aria-label="功能导航">
+    <button
+      v-for="item in NAV_ITEMS.slice(0, 2)"
+      :key="item.key"
+      type="button"
+      class="nav-btn"
+      :class="{ on: activeNav === item.key }"
+      :data-nav="item.key"
+      :title="item.label"
+      :aria-current="activeNav === item.key ? 'page' : undefined"
+      @click="emit('select-nav', item.key)"
+    >
+      <NavIcon :name="item.icon" />
+    </button>
 
-    <div class="dots">
-      <button
-        v-for="role in roles"
-        :key="role.id"
-        type="button"
-        class="dot"
-        :class="{ on: role.id === activeRoleId }"
-        :style="{ background: roleColor(role) }"
-        :title="role.name"
-        @click="emit('select-role', role.id)"
-      />
-      <button type="button" class="dot add" title="新建角色" @click="emit('toggle-create-role')">+</button>
-    </div>
+    <button
+      v-for="item in NAV_ITEMS.slice(2, 4)"
+      :key="item.key"
+      type="button"
+      class="nav-btn plan"
+      :class="{ on: activeNav === item.key }"
+      :data-nav="item.key"
+      :title="`${item.label}（${item.slice}）`"
+      :aria-current="activeNav === item.key ? 'page' : undefined"
+      @click="emit('select-nav', item.key)"
+    >
+      <NavIcon :name="item.icon" />
+    </button>
 
-    <form v-if="creatingRole" class="new-role" @submit="submitRole">
-      <input
-        :value="newRoleName"
-        placeholder="角色名"
-        maxlength="40"
-        autofocus
-        @input="onRoleInput"
-        @keydown.esc="emit('toggle-create-role')"
-      />
-    </form>
+    <div class="sep" />
+
+    <button
+      v-for="item in NAV_ITEMS.slice(4)"
+      :key="item.key"
+      type="button"
+      class="nav-btn plan"
+      :class="{ on: activeNav === item.key }"
+      :data-nav="item.key"
+      :title="`${item.label}（${item.slice}）`"
+      :aria-current="activeNav === item.key ? 'page' : undefined"
+      @click="emit('select-nav', item.key)"
+    >
+      <NavIcon :name="item.icon" />
+    </button>
 
     <div class="spacer" />
 
-    <button type="button" class="gear" title="设置" @click="emit('open-settings')">⚙</button>
+    <button type="button" class="nav-btn" title="设置" @click="emit('open-settings')">
+      <NavIcon name="settings" />
+    </button>
+
+    <button
+      type="button"
+      class="avatar-btn"
+      :title="roleTitle"
+      aria-haspopup="dialog"
+      data-test="role-avatar"
+      @click="emit('open-palette')"
+    >
+      <span class="avatar" :style="avatarStyle">{{ avatarLetter }}</span>
+    </button>
   </nav>
 </template>
 
@@ -86,97 +108,97 @@ function submitRole(event: Event): void {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 10px 0;
-  gap: 12px;
-  position: relative;
+  padding: 8px 0;
+  gap: 4px;
   background: var(--panel);
 }
 
-.avatar {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  flex: 0 0 34px;
+.nav-btn {
+  position: relative;
+  width: 44px;
+  height: 40px;
+  border-radius: 4px;
   display: grid;
   place-items: center;
-  font-size: 12px;
-  font-weight: 600;
-  color: #0e1013;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
-  cursor: pointer;
-}
-
-.dots {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 14px;
-  padding-top: 4px;
-}
-
-.dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: none;
-  padding: 0;
-  cursor: pointer;
-  position: relative;
-}
-
-.dot.on {
-  box-shadow:
-    0 0 0 1px var(--bg),
-    0 0 0 2px rgba(216, 166, 87, 0.75);
-}
-
-.dot.add {
-  background: transparent;
   color: var(--dim);
-  font-size: 12px;
-  line-height: 10px;
-  border: 1px dashed var(--line-strong);
 }
 
-.dot.add:hover {
-  color: var(--accent);
-  border-color: rgba(216, 166, 87, 0.5);
-}
-
-.new-role {
-  position: absolute;
-  left: 52px;
-  top: 56px;
-  z-index: 30;
-}
-
-.new-role input {
-  width: 132px;
+.nav-btn:hover {
   background: var(--panel-2);
-  border: 1px solid var(--line-strong);
-  border-radius: 4px;
   color: var(--text);
-  font-size: 12px;
-  padding: 5px 7px;
-  outline: none;
+}
+
+.nav-btn.on {
+  color: var(--text);
+}
+
+/* 选中态：左侧 2px 竖条 */
+.nav-btn.on::before {
+  content: '';
+  position: absolute;
+  left: -6px;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+/* 计划中：暗一档 + 右上角小点 */
+.nav-btn.plan {
+  color: var(--dim);
+  opacity: 0.62;
+}
+
+.nav-btn.plan:hover {
+  opacity: 0.9;
+}
+
+.nav-btn.plan::after {
+  content: '';
+  position: absolute;
+  right: 7px;
+  top: 7px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+
+.sep {
+  width: 24px;
+  height: 1px;
+  background: var(--line);
+  margin: 5px 0;
 }
 
 .spacer {
   flex: 1;
 }
 
-.gear {
-  width: 28px;
-  height: 28px;
-  border-radius: 4px;
+.avatar-btn {
+  width: 40px;
+  height: 40px;
   display: grid;
   place-items: center;
-  color: var(--dim);
-  font-size: 13px;
+  border-radius: 4px;
+  margin-top: 2px;
 }
 
-.gear:hover {
+.avatar-btn:hover {
   background: var(--panel-2);
-  color: var(--text);
+}
+
+.avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: #0e1013;
+  background: var(--line-strong);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
 }
 </style>

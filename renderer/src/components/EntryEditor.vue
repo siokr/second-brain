@@ -1,10 +1,19 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+/**
+ * 编辑器（U14 / U16 / U19）。
+ *
+ * S4.6 的三处改动：
+ * - 分支名从死文字 `<span class="pill">` 变成可点按钮，唤出浮层树（U16）
+ * - 标题栏右侧加 inspector 开关；打开时编辑器让出 300px（U19）
+ * - 「删除条目」从动作条移进右上角 ⋯ 菜单；动作条只留一个主要按钮（U14 / U11）
+ */
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { SECURITY_LEVELS, type FieldValue, type Role, type SecurityLevel, type Template } from '@shared/domain'
 import { SECURITY_LABEL } from '../lib/format'
 import { roleColor } from '../lib/colors'
 import { renderMarkdown } from '../lib/markdown'
 import FieldTable from './FieldTable.vue'
+import NavIcon from './NavIcon.vue'
 
 const props = defineProps<{
   title: string
@@ -21,6 +30,9 @@ const props = defineProps<{
   editing: boolean
   branchName: string
   savedTitle: string | null
+  /** 有选中条目时才允许开 inspector（没条目就没有附件/引用可看） */
+  canInspect: boolean
+  inspectorOpen: boolean
 }>()
 
 const emit = defineEmits<{
@@ -34,9 +46,12 @@ const emit = defineEmits<{
   (event: 'cancel'): void
   (event: 'delete'): void
   (event: 'open-templates'): void
+  (event: 'open-branch-picker'): void
+  (event: 'toggle-inspector'): void
 }>()
 
 const preview = ref(false)
+const menuOpen = ref(false)
 const rendered = computed(() => renderMarkdown(props.bodyMd))
 
 function onTitle(event: Event): void {
@@ -58,14 +73,91 @@ function onTemplate(event: Event): void {
 function toggleRole(roleId: string): void {
   emit('role-toggle', { roleId, on: !props.roleIds.includes(roleId) })
 }
+
+function onDelete(): void {
+  menuOpen.value = false
+  emit('delete')
+}
+
+const menuWrap = ref<HTMLElement | null>(null)
+
+/** 点外部 / Esc 关菜单：只靠 mouseleave 在触控板与窄屏上收不起来 */
+function onDocPointerDown(event: MouseEvent): void {
+  if (!menuOpen.value) return
+  if (menuWrap.value?.contains(event.target as Node)) return
+  menuOpen.value = false
+}
+
+function onDocKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && menuOpen.value) {
+    event.stopPropagation()
+    menuOpen.value = false
+  }
+}
+
+onMounted(() => {
+  document.addEventListener('mousedown', onDocPointerDown)
+  document.addEventListener('keydown', onDocKeydown)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('mousedown', onDocPointerDown)
+  document.removeEventListener('keydown', onDocKeydown)
+})
 </script>
 
 <template>
   <section class="editor">
     <div class="ed-head">
       <input class="title-input" :value="title" placeholder="标题" maxlength="200" @input="onTitle" />
+
       <button type="button" class="segbtn" :class="{ on: !preview }" @click="preview = false">编辑</button>
       <button type="button" class="segbtn" :class="{ on: preview }" @click="preview = true">预览</button>
+
+      <button
+        type="button"
+        class="head-btn"
+        :class="{ on: inspectorOpen }"
+        :disabled="!canInspect"
+        :title="canInspect ? (inspectorOpen ? '收起附件与引用（Esc）' : '展开附件与引用') : '先保存或选中一条条目'"
+        :aria-pressed="inspectorOpen"
+        data-test="inspector-toggle"
+        @click="emit('toggle-inspector')"
+      >
+        <NavIcon name="panel" :size="14" />
+      </button>
+
+      <div ref="menuWrap" class="menu-wrap">
+        <button
+          type="button"
+          class="head-btn"
+          title="更多"
+          aria-haspopup="menu"
+          :aria-expanded="menuOpen"
+          data-test="editor-menu"
+          @click="menuOpen = !menuOpen"
+        >
+          <NavIcon name="more" :size="14" />
+        </button>
+        <div v-if="menuOpen" class="menu" role="menu">
+          <button type="button" class="menu-item" role="menuitem" @click="emit('open-templates'); menuOpen = false">
+            <NavIcon name="pencil" :size="12" />模板管理
+          </button>
+          <button
+            v-if="editing"
+            type="button"
+            class="menu-item"
+            role="menuitem"
+            @click="menuOpen = false; emit('cancel')"
+          >
+            取消编辑
+          </button>
+          <div v-if="editing" class="menu-sep" />
+          <button v-if="editing" type="button" class="menu-item danger" role="menuitem" @click="onDelete">
+            <NavIcon name="trash" :size="12" />删除条目
+          </button>
+        </div>
+      </div>
     </div>
 
     <div class="ed-meta">
@@ -80,7 +172,18 @@ function toggleRole(roleId: string): void {
       >
         <i class="d" :style="{ background: roleColor(role) }" />{{ role.name }}
       </button>
-      <span class="pill">{{ branchName || '未选分支' }}</span>
+
+      <!-- 分支名：可点，唤出浮层树（U16） -->
+      <button
+        type="button"
+        class="pill branch-pill"
+        :title="`选择分支（当前：${branchName || '未选'}）`"
+        data-test="branch-picker"
+        @click="emit('open-branch-picker')"
+      >
+        <span class="bname">{{ branchName || '未选分支' }}</span>
+        <NavIcon name="chevron" :size="8" class="caret" />
+      </button>
 
       <label class="pill select-pill">
         模板
@@ -96,8 +199,6 @@ function toggleRole(roleId: string): void {
           <option v-for="level in SECURITY_LEVELS" :key="level" :value="level">{{ SECURITY_LABEL[level] }}</option>
         </select>
       </label>
-
-      <button type="button" class="pill ghost" @click="emit('open-templates')">模板管理</button>
     </div>
 
     <textarea
@@ -116,26 +217,29 @@ function toggleRole(roleId: string): void {
       @update="(key, value) => emit('field-update', { key, value })"
     />
 
+    <!-- 动作条：全屏一个主要按钮（U14 四层分级） -->
     <div class="actions">
-      <button type="button" class="btn primary" :disabled="!canSave || busy" @click="emit('save')">
+      <button type="button" class="btn-primary" :disabled="!canSave || busy" @click="emit('save')">
         {{ busy ? '保存中…' : editing ? '保存修改' : '保存条目' }}
       </button>
-      <button v-if="editing" type="button" class="btn" @click="emit('cancel')">取消编辑</button>
-      <button v-if="editing" type="button" class="btn danger" @click="emit('delete')">删除条目</button>
       <span v-if="savedTitle && !editing" class="hint">已存：{{ savedTitle }}</span>
       <span v-else-if="!editing" class="hint">正文可空，标题与分支必填</span>
+      <span v-else class="hint">改完点保存；删除在右上角 ⋯ 里</span>
     </div>
   </section>
 </template>
 
 <style scoped>
 .editor {
+  /* inspector 打开时由父级给 padding-right，这里只负责铺满 */
   flex: 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
   padding: 12px 14px;
   gap: 10px;
+  position: relative;
 }
 
 .ed-head {
@@ -146,6 +250,7 @@ function toggleRole(roleId: string): void {
 
 .title-input {
   flex: 1;
+  min-width: 0;
   font-size: 15px;
   font-weight: 600;
   color: var(--text);
@@ -172,6 +277,31 @@ function toggleRole(roleId: string): void {
   color: var(--text);
   border-color: rgba(216, 166, 87, 0.45);
   background: rgba(216, 166, 87, 0.1);
+}
+
+.head-btn {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 3px;
+  color: var(--dim);
+  flex: 0 0 24px;
+}
+
+.head-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
+}
+
+.head-btn.on {
+  color: var(--accent);
+  background: rgba(216, 166, 87, 0.12);
+}
+
+.head-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .ed-meta {
@@ -208,6 +338,27 @@ function toggleRole(roleId: string): void {
   border-radius: 50%;
 }
 
+.branch-pill {
+  max-width: 200px;
+  cursor: pointer;
+}
+
+.branch-pill:hover {
+  color: var(--accent);
+  border-color: rgba(216, 166, 87, 0.45);
+}
+
+.bname {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.caret {
+  transform: rotate(90deg);
+  opacity: 0.7;
+}
+
 .select-pill {
   gap: 5px;
 }
@@ -225,19 +376,6 @@ function toggleRole(roleId: string): void {
 .select-pill select option {
   background: var(--panel-2);
   color: var(--text);
-}
-
-.ghost {
-  cursor: pointer;
-}
-
-.ghost:hover {
-  color: var(--accent);
-  border-color: rgba(216, 166, 87, 0.45);
-}
-
-.spacer {
-  flex: 1;
 }
 
 .body-input {
@@ -306,30 +444,7 @@ function toggleRole(roleId: string): void {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.btn {
-  font-size: 11px;
-  padding: 4px 12px;
-  border-radius: 3px;
-  border: 1px solid var(--line-strong);
-  color: var(--muted);
-}
-
-.btn.primary {
-  background: rgba(216, 166, 87, 0.14);
-  border-color: rgba(216, 166, 87, 0.5);
-  color: var(--accent);
-}
-
-.btn.danger {
-  color: #e08585;
-  border-color: rgba(214, 96, 96, 0.4);
-}
-
-.btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+  flex: 0 0 auto;
 }
 
 .hint {

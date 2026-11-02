@@ -171,6 +171,19 @@ function main(): void {
     const branchesOfRole = branches.listByRole(roleId)
     equal(branchesOfRole.length, 4, '按角色列分支')
 
+    // countByRole（S4.6 · U20）：命令面板的「N 条」不能靠 listByBranch().length 数，
+    // 后者默认 limit=200，超过 200 条的分支会数少。
+    equal(entries.countByRole(roleId), 1, 'countByRole 统计该角色下的条目数')
+
+    const bulkRole = roles.create({ name: '批量', sort: 9 })
+    equal(entries.countByRole(bulkRole.id), 0, '没有条目的角色统计为 0')
+    const bulkBranch = branches.create({ roleId: bulkRole.id, name: '批量' })
+    for (let i = 0; i < 205; i += 1) {
+      entries.create({ primaryBranchId: bulkBranch.id, title: `第 ${i + 1} 条`, roleIds: [bulkRole.id] })
+    }
+    equal(entries.listByBranch(bulkBranch.id).length, 200, 'listByBranch 默认上限 200（这正是不能拿它数条目的原因）')
+    equal(entries.countByRole(bulkRole.id), 205, 'countByRole 越过 200 上限，数满 205 条')
+
     app.close()
   }
 

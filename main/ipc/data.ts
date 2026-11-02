@@ -16,6 +16,7 @@ import {
   type MoveBranchPayload,
   type RefDetail,
   type RenameBranchPayload,
+  type RoleStats,
   type SetRefWeightPayload,
   type SideEntry,
   type TemplateFieldPayload,
@@ -82,6 +83,16 @@ export function registerDataIpc(options: DataIpcOptions): void {
 
   ipcMain.handle(IPC.ROLES_CREATE, (_event, payload: CreateRolePayload) => {
     return repos().roles.create({ name: text(payload?.name, '角色名', 40) })
+  })
+
+  // 命令面板的「N 分支 · M 条」：一次往返拿全，纯读（U20）
+  ipcMain.handle(IPC.ROLES_STATS, (): RoleStats[] => {
+    const r = repos()
+    return r.roles.list().map((role) => ({
+      roleId: role.id,
+      branchCount: r.branches.listByRole(role.id).length,
+      entryCount: r.entries.countByRole(role.id)
+    }))
   })
 
   ipcMain.handle(IPC.BRANCHES_LIST, (_event, roleId: string) => {

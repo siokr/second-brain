@@ -32,6 +32,11 @@ export interface EntryRepo {
   create(input: CreateEntryInput): Entry
   get(id: string): Entry | null
   listByBranch(branchId: string, options?: { limit?: number; offset?: number }): Entry[]
+  /**
+   * 某个角色下的条目数（U20，命令面板统计用）。
+   * 走 COUNT(*) 而不是 listByBranch().length：后者有 200 条上限，会数少。
+   */
+  countByRole(roleId: string): number
   update(id: string, patch: UpdateEntryInput): Entry
   softDelete(id: string): void
 }
@@ -137,10 +142,21 @@ export function createEntryRepo(db: Database, now: () => number, weights: Weight
       ).map((row) => ({ ...row, fields: parseFields(row.fields), roleIds: rolesOf(row.id) }))
     },
 
+    countByRole(roleId) {
+      const row = db
+        .prepare(
+          `SELECT COUNT(*) AS n
+             FROM entry_role er
+             JOIN entry e ON e.id = er.entry_id
+            WHERE er.role_id = :roleId AND e.deleted_at IS NULL`
+        )
+        .get<{ n: number }>({ roleId })
+      return row ? Number(row.n) : 0
+    },
+
     update(id, patch) {
       const current = get(id)
       if (!current) throw new Error(`entry not found: ${id}`)
-
       const branch = db
         .prepare('SELECT security FROM branch WHERE id = :id AND deleted_at IS NULL')
         .get<{ security: SecurityLevel }>({ id: current.primaryBranchId })
