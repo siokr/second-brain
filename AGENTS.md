@@ -68,6 +68,13 @@
 | `countByRole` 不受 200 条上限影响 | `scripts/verify-s1.ts`「越过 200 上限，数满 205 条」 |
 | 布局宽度达标（944 / 984 / 644 / 624） | `npm run verify:s46:ui`（真实窗口量 DOM） |
 | 右键/外部点击能关菜单 | `npm run verify:s46:ui`（`mousedown` 外部 + Esc） |
+| KDF 必须异步（禁用 `scryptSync`） | `scripts/check-crypto-guards.mjs` 规则 1（静态，拦标识符不只拦调用） |
+| `main/crypto` 不依赖 Electron | `scripts/check-crypto-guards.mjs` 规则 2（静态，进 verify） |
+| KDF 参数冻结 N=2^15/r=8/p=3 | `scripts/check-crypto-guards.mjs` 规则 3（静态，进 verify） |
+| 密文前缀单一来源 | `scripts/check-crypto-guards.mjs` 规则 4（静态，进 verify） |
+| 加密验收必须含 ①—⑥ 六条安全断言 | `scripts/check-crypto-guards.mjs` 规则 5（静态，进 verify） |
+| 加密断言真的会红（不是自证式往返） | `npm run mutate:s81`（7 条变异逐个放回 bug） |
+| 守卫规则自己真的会报错 | `npm run mutate:guards`（5 条规则逐个放回错） |
 
 ---
 

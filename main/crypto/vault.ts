@@ -1,0 +1,167 @@
+/**
+ * 保险库门面：把「主密码 / 主密钥 / 分支密钥 / 字段密封」串成一条链（D31）。
+ *
+ * 这一层**不碰 Electron**，所以验收脚本能脱离 GUI 直接跑。
+ * 30 天免密解锁（safeStorage）是 S8.3 的事，不在这里。
+ *
+ * 加密判定**不在这一层**：这里只回答「给我 branchId/entryId/字段名，我把它密封/打开」。
+ * 「哪些分支该加密」属于数据层（entry.security），归 S8.4 的仓储接线。
+ * 分开的理由：密码学正确性可以被穷举测试，而「哪些该加密」是业务判断，
+ * 两者混在一起时，测试会变得又慢又说不清到底在测什么。
+ */
+import type { Database } from '../db/database'
+import { isSealed, openText, sealText, fieldAad } from './box'
+import { VaultError } from './errors'
+import { newBranchKey, unwrapBranchKey, wrapBranchKey } from './keys'
+import { VaultStore } from './store'
+
+export class Vault {
+  private readonly store: VaultStore
+  private readonly db: Database
+  private masterKey: Buffer | null = null
+  private readonly branchKeys = new Map<string, Buffer>()
+
+  constructor(store: VaultStore, db: Database) {
+    this.store = store
+    this.db = db
+  }
+
+  get unlocked(): boolean {
+    return this.masterKey !== null
+  }
+
+  get metaPath(): string {
+    return this.store.path
+  }
+
+  async isInitialized(): Promise<boolean> {
+    return this.store.exists()
+  }
+
+  /** 首次设置主密码；成功后自动处于解锁状态 */
+  async initialize(password: string): Promise<void> {
+    this.masterKey = await this.store.initialize(password)
+    this.branchKeys.clear()
+  }
+
+  /** 解锁；密码错抛 `BAD_PASSWORD`，且**不会**把错误密码留在内存里 */
+  async unlock(password: string): Promise<void> {
+    const key = await this.store.unlock(password)
+    this.masterKey = key
+    this.branchKeys.clear()
+  }
+
+  /** 锁上：主密钥与所有缓存的分支密钥立刻抹掉 */
+  lock(): void {
+    if (this.masterKey) this.masterKey.fill(0)
+    this.masterKey = null
+    for (const key of this.branchKeys.values()) key.fill(0)
+    this.branchKeys.clear()
+  }
+
+  private requireMaster(): Buffer {
+    if (!this.masterKey) {
+      throw new VaultError('NO_KEY', '保险库已锁定，请先输入主密码解锁。')
+    }
+    return this.masterKey
+  }
+
+  /** 读 `branch.crypto_ref`（不解包） */
+  private readCryptoRef(branchId: string): string | null {
+    const row = this.db
+      .prepare('SELECT crypto_ref AS cryptoRef FROM branch WHERE id = :id AND deleted_at IS NULL')
+      .get<{ cryptoRef: string | null }>({ id: branchId })
+    if (!row) throw new VaultError('NO_KEY', `分支不存在：${branchId}`)
+    return row.cryptoRef ?? null
+  }
+
+  /**
+   * 取分支密钥；分支还没有密钥时**新建并落盘**。
+   *
+   * 密钥用分支自己的 id 做 AAD 包裹，所以把 A 分支的 `crypto_ref` 拷到 B 分支上，
+   * 解包必然失败——这一条在 verify-s81 里有断言守着。
+   *
+   * **写入是条件写，不是盲写**：`WHERE crypto_ref IS NULL`。
+   * 起因是一次真实的 TOCTOU 探针（`tmp/probe-race2.mjs`）：两个进程都先读到
+   * `crypto_ref = NULL`，各自生成一把密钥，后写的覆盖先写的——先写的那半边条目
+   * 用最终落盘的密钥**永远解不开**，而且没有任何报错，是静默数据丢失。
+   * 现在的做法：写不进去（changes === 0）就说明别人先写了，回头读他的那把，
+   * 而不是用自己这把去覆盖。这样多进程/并发调用都安全。
+   */
+  ensureBranchKey(branchId: string): Buffer {
+    const cached = this.branchKeys.get(branchId)
+    if (cached) return cached
+
+    const master = this.requireMaster()
+    const wrapped = this.readCryptoRef(branchId)
+
+    if (wrapped) {
+      const key = unwrapBranchKey(master, branchId, wrapped)
+      this.branchKeys.set(branchId, key)
+      return key
+    }
+
+    const key = newBranchKey()
+    const ref = wrapBranchKey(master, branchId, key)
+    // 条件写：只有 crypto_ref 还是空的时候才写得进去
+    const result = this.db
+      .prepare(
+        'UPDATE branch SET crypto_ref = :ref, updated_at = :ts WHERE id = :id AND crypto_ref IS NULL'
+      )
+      .run({ ref, ts: Date.now(), id: branchId })
+
+    if (result.changes === 0) {
+      // 别人先写了：用他那一把，绝不用自己的覆盖
+      const winner = this.readCryptoRef(branchId)
+      if (!winner) {
+        // 既写不进去、又读不到——分支被删了或被别的事务锁着
+        throw new VaultError('NO_KEY', `无法为分支建立密钥：分支 ${branchId} 当前不可写。`)
+      }
+      const existing = unwrapBranchKey(master, branchId, winner)
+      this.branchKeys.set(branchId, existing)
+      return existing
+    }
+
+    this.branchKeys.set(branchId, key)
+    return key
+  }
+
+  /** 已加密的分支名（只读，给界面画锁用；不解锁也能知道哪些分支有密钥） */
+  listEncryptedBranchIds(): string[] {
+    return this.db
+      .prepare('SELECT id FROM branch WHERE crypto_ref IS NOT NULL AND deleted_at IS NULL ORDER BY id')
+      .all<{ id: string }>()
+      .map((row) => row.id)
+  }
+
+  /**
+   * 密封一个字段值。
+   * `field` 是字段名（`body_md` / `title` / `fields.<key>`），必须与解开时完全一致。
+   */
+  sealField(branchId: string, entryId: string, field: string, plain: string): string {
+    const key = this.ensureBranchKey(branchId)
+    return sealText(key, plain, fieldAad([branchId, entryId, field]))
+  }
+
+  /**
+   * 打开一个字段值。
+   * 没有 `sbenc:v1:` 前缀的值原样返回——库里的明文与密文可以共存，
+   * 这样 S8.4 的迁移可以做到「逐条迁移、随时中断」而不需要停机。
+   */
+  openField(branchId: string, entryId: string, field: string, value: string): string {
+    if (!isSealed(value)) return value
+    const key = this.ensureBranchKey(branchId)
+    return openText(key, value, fieldAad([branchId, entryId, field]))
+  }
+
+  /** 这个字符串看起来是不是密文（界面判断「▣ 已加密」用它，不需要解锁） */
+  static isSealed(value: string): boolean {
+    return isSealed(value)
+  }
+}
+
+export { VaultStore } from './store'
+export { SEALED_PREFIX, fieldAad, isSealed, openText, sealText } from './box'
+export { BRANCH_KEY_BYTES, newBranchKey, unwrapBranchKey, wrapBranchKey } from './keys'
+export { VaultError, describeVaultError, type VaultErrorCode } from './errors'
+export { KDF, deriveKey, newSalt } from './kdf'

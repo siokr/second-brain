@@ -1,0 +1,180 @@
+/**
+ * 加密层静态守卫（S8.1 的错，拦在这里）。
+ *
+ * 为什么需要它：S8.1 交差时抓出的 4 个问题里，3 个是**测试自己**的缺陷——
+ * 越界写入被静默忽略、断言排序让它永远跑不到、变异体编译不过却当成"变红了"。
+ * 这类错没有任何报错，只会产出一个假的绿灯。所以能静态拦的一律静态拦。
+ *
+ * 每条规则都对应一次真实踩坑，报错信息直接写「该改用什么」，
+ * 不写「违反了规则 X」——下一个 agent 看到报错就能改。
+ *
+ * 用法：node scripts/check-crypto-guards.mjs
+ * 退出码 0 = 通过；1 = 有违规。
+ */
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const CRYPTO = join(ROOT, 'main/crypto')
+const SCRIPTS = join(ROOT, 'scripts')
+
+const failures = []
+const checks = []
+const fail = (rule, file, detail) => failures.push({ rule, file, detail })
+const pass = (rule, detail) => checks.push({ rule, detail })
+
+function walk(dir) {
+  const out = []
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry)
+    if (statSync(full).isDirectory()) out.push(...walk(full))
+    else if (/\.(ts|mjs)$/.test(entry)) out.push(full)
+  }
+  return out
+}
+
+const rel = (f) => relative(ROOT, f).replace(/\\/g, '/')
+const cryptoFiles = walk(CRYPTO)
+
+/** 剥掉注释，避免把注释里提到的词当成违规 */
+function stripComments(text) {
+  return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/[^\n]*/gm, '')
+}
+
+/* ── 规则 1：禁用 scryptSync（D31 的硬约束）─────────────────
+ * 实测 N=2^15,p=3 同步版 307 ms 且冻结界面；回调版同期事件循环 tick 11 次。
+ * 这条不是偏好，是"用了就会卡住窗口"。
+ *
+ * 注意：匹配的是**标识符**而不是「调用」。第一版只匹配 `scryptSync(` 与
+ * `import { scryptSync }`，守卫自检时用 `void scryptSync` 就蒙混过去了——
+ * 规则写得比实际松，等于没写。
+ */
+{
+  const hits = []
+  for (const file of cryptoFiles) {
+    const stripped = stripComments(readFileSync(file, 'utf8'))
+    if (/\bscryptSync\b/.test(stripped)) hits.push(rel(file))
+  }
+  if (hits.length === 0) pass('KDF 必须异步', 'main/crypto 下没有 scryptSync')
+  else
+    for (const f of hits)
+      fail('KDF 必须异步', f, '改用 deriveKey()（main/crypto/kdf.ts，回调版 scrypt）。同步版会冻结界面 307ms。')
+}
+
+/* ── 规则 2：main/crypto 不许 import electron ────────────────
+ * 一旦引入 electron，verify-s8x 就不能脱离 GUI 跑，
+ * 加密这种"必须能穷举测试"的代码会退化成只能手点。
+ */
+{
+  const hits = []
+  for (const file of cryptoFiles) {
+    const stripped = stripComments(readFileSync(file, 'utf8'))
+    if (/from\s+['"]electron['"]/.test(stripped)) hits.push(rel(file))
+  }
+  if (hits.length === 0) pass('加密层不依赖 Electron', 'main/crypto 下没有 import electron（脚本可脱 GUI 跑）')
+  else
+    for (const f of hits)
+      fail('加密层不依赖 Electron', f, '把 electron 依赖挪到 main/ipc/ 层；main/crypto 只吃 Node 内置模块')
+}
+
+/* ── 规则 3：KDF 参数已冻结 ──────────────────────────────────
+ * 一旦有真实数据，改 N/r/p 会让已加密的内容解不开。
+ * 只允许在 kdf.ts 里定义，且必须是 D31 的那组值。
+ */
+{
+  const kdfFile = join(CRYPTO, 'kdf.ts')
+  const text = readFileSync(kdfFile, 'utf8')
+  const expected = [
+    [/N:\s*1\s*<<\s*15/, 'N = 1 << 15（2^15 = 32768）'],
+    [/r:\s*8\b/, 'r = 8'],
+    [/p:\s*3\b/, 'p = 3'],
+    [/keyLen:\s*32\b/, 'keyLen = 32（AES-256）']
+  ]
+  const bad = expected.filter(([re]) => !re.test(text)).map(([, label]) => label)
+  if (bad.length === 0) pass('KDF 参数已冻结', 'N=2^15 / r=8 / p=3 / keyLen=32（D31）')
+  else
+    fail(
+      'KDF 参数已冻结',
+      'main/crypto/kdf.ts',
+      `缺少或改动了：${bad.join('、')}。改这几个值会让已加密数据永久解不开；要换参数只能新开 v2 前缀并写迁移。`
+    )
+
+  /* 参数也不许出现在别处（第二处定义 = 两套参数，迟早不一致） */
+  const others = cryptoFiles.filter((f) => f !== kdfFile)
+  const dupes = []
+  for (const file of others) {
+    const t = readFileSync(file, 'utf8')
+    if (/N:\s*(1\s*<<\s*15|32768)/.test(t) && /r:\s*8\b/.test(t)) dupes.push(rel(file))
+  }
+  if (dupes.length === 0) pass('KDF 参数单一来源', '只有 kdf.ts 定义 KDF 常量')
+  else
+    for (const f of dupes)
+      fail('KDF 参数单一来源', f, '改 kdf.ts 的 KDF 常量，不要在这里复制一份参数')
+}
+
+/* ── 规则 4：密文前缀只有一个来源 ────────────────────────────
+ * 前缀写错一个字符 = 老数据读不出来。必须只有 box.ts 定义一次。
+ */
+{
+  const hits = []
+  for (const file of cryptoFiles) {
+    const text = stripComments(readFileSync(file, 'utf8'))
+    const matches = text.match(/['"]sbenc:v\d+:/g) ?? []
+    // box.ts 里允许出现一次（定义），其它文件出现即重复定义
+    const allowed = rel(file) === 'main/crypto/box.ts' ? 1 : 0
+    if (matches.length > allowed) hits.push({ file: rel(file), n: matches.length, allowed })
+  }
+  if (hits.length === 0) pass('密文前缀单一来源', "只有 box.ts 定义 'sbenc:v1:'")
+  else
+    for (const h of hits)
+      fail(
+        '密文前缀单一来源',
+        `${h.file}（出现 ${h.n} 次，允许 ${h.allowed} 次）`,
+        "从 box.ts 导入 SEALED_PREFIX / isSealed()，不要自己写前缀字面量"
+      )
+}
+
+/* ── 规则 5：加密验收必须含 6 条「安全但错」断言 ──────────
+ * 「加密再解密能还原」在 nonce 复用、AAD 缺失、库里存明文时**全都绿**。
+ * 它只能当配角，主角必须是那 6 条。
+ * 判据：verify-s8x.ts 里必须出现 ① 到 ⑥ 标记，缺一个就报。
+ */
+{
+  const verifyFiles = readdirSync(SCRIPTS).filter((f) => /^verify-s8\d*\.ts$/.test(f))
+  const targets = verifyFiles.filter((f) => f !== 'verify-s80.ts') // 备份切片，不涉及加密断言
+  if (targets.length === 0) {
+    pass('加密验收含 6 条安全断言', '没有 S8 加密验收脚本（尚未开始）')
+  } else {
+    for (const name of targets) {
+      const text = readFileSync(join(SCRIPTS, name), 'utf8')
+      const missing = ['①', '②', '③', '④', '⑤', '⑥'].filter((mark) => !text.includes(mark))
+      if (missing.length === 0) {
+        pass('加密验收含 6 条安全断言', `${name}：①—⑥ 齐全`)
+      } else {
+        fail(
+          '加密验收含 6 条安全断言',
+          `scripts/${name}`,
+          `缺少 ${missing.join(' ')}。D31 要求：nonce 不复用 / 密文无明文残留 / AAD 挪位解不开 / 字节篡改报错 / 错密码明确报错 / 库内直查无原文。` +
+            '只写"加密再解密能还原"等于没测——那 6 种错法在往返测试下全是绿的。'
+        )
+      }
+    }
+  }
+}
+
+/* ── 输出 ──────────────────────────────────────────────── */
+console.log(`检查文件：${cryptoFiles.length} 个（main/crypto）\n`)
+for (const c of checks) console.log(`✓ ${c.rule} — ${c.detail}`)
+if (failures.length) {
+  console.log('')
+  for (const f of failures) {
+    console.log(`✗ ${f.rule}`)
+    console.log(`    ${f.file}`)
+    console.log(`    → ${f.detail}`)
+  }
+  console.log(`\n❌ 加密守卫：${failures.length} 处违规`)
+  process.exitCode = 1
+} else {
+  console.log(`\n✅ 加密守卫：${checks.length} 条规则全部通过`)
+}
