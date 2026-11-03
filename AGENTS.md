@@ -73,8 +73,9 @@
 | KDF 参数冻结 N=2^15/r=8/p=3 | `scripts/check-crypto-guards.mjs` 规则 3（静态，进 verify） |
 | 密文前缀单一来源 | `scripts/check-crypto-guards.mjs` 规则 4（静态，进 verify） |
 | 加密验收必须含 ①—⑥ 六条安全断言 | `scripts/check-crypto-guards.mjs` 规则 5（静态，进 verify） |
-| 加密断言真的会红（不是自证式往返） | `npm run mutate:s81`（7 条变异逐个放回 bug） |
-| 守卫规则自己真的会报错 | `npm run mutate:guards`（5 条规则逐个放回错） |
+| `fields` 按 key 密封、类型往返不退化 | `scripts/check-crypto-guards.mjs` 规则 6（静态，进 verify） |
+| 加密断言真的会红（不是自证式往返） | `npm run mutate:s81`（11 条变异逐个放回 bug） |
+| 守卫规则自己真的会报错 | `npm run mutate:guards`（6 条规则逐个放回错） |
 
 ---
 

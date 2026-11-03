@@ -65,6 +65,23 @@ const CASES = [
       return text.replace(/③/g, '').replace(/④/g, '')
     },
     expectIn: /缺少.*③.*④|缺少/
+  },
+  {
+    rule: 'fields 类型往返',
+    why: 'String(value) 会让数字 3.8 解出来变字符串，字段表渲染静默退化（S8.1 真实错法）',
+    file: 'main/crypto/fields.ts',
+    mutate(text) {
+      // 只替换代码行：注释里也有同一串 `JSON.stringify(value)`（解释为什么用它），
+      // 用 replace 会命中注释那一处，变异等于没做。
+      const lines = text.split('\n')
+      const i = lines.findIndex(
+        (l) => l.includes('keyAadPart(key)') && l.includes('JSON.stringify(value)')
+      )
+      if (i < 0) throw new Error('找不到要变异的代码行')
+      lines[i] = lines[i].replace('JSON.stringify(value)', 'String(value)')
+      return lines.join('\n')
+    },
+    expectIn: /fields 类型往返/
   }
 ]
 

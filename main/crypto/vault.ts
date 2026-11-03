@@ -165,3 +165,12 @@ export { SEALED_PREFIX, fieldAad, isSealed, openText, sealText } from './box'
 export { BRANCH_KEY_BYTES, newBranchKey, unwrapBranchKey, wrapBranchKey } from './keys'
 export { VaultError, describeVaultError, type VaultErrorCode } from './errors'
 export { KDF, deriveKey, newSalt } from './kdf'
+
+/* fields 列的按 key 密封（S8.1 决定）：见 fields.ts 顶部注释里的选型理由 */
+export {
+  countSealed,
+  openFieldValue,
+  openFields,
+  sealFieldValue,
+  sealFields
+} from './fields'

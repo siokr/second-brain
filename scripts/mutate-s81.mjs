@@ -1,5 +1,5 @@
 /**
- * S8.1 变异测试：把 6 条「安全但错」的 bug 逐个放回去，确认断言真的会红。
+ * S8.1 变异测试：把「安全但错」的 bug 逐个放回去，确认断言真的会红。
  *
  * 为什么必须做：S4.6 的 `roles:stats` 断言第一版拿被测实现自己当基准，
  * 两种错法互相印证，永远是绿的。加密尤其容易写这种自证式测试——
@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url'
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 /**
- * 每条变异：file + old + new + expect（期望在 stderr/stdout 里看到的断言文案片段）
+ * 每条变异：file + old + new + expect（期望在输出里看到的断言文案片段）
  * expect 用断言自己的中文文案，能直接对上「是哪条断言抓住了它」。
  */
 const MUTATIONS = [
@@ -25,8 +25,18 @@ const MUTATIONS = [
     id: '① nonce 复用',
     bug: 'encrypt 用固定 iv（每次加密同一明文得到同一密文）',
     file: 'main/crypto/box.ts',
-    old: "  const iv = randomBytes(IV_BYTES)\n  const cipher = createCipheriv(ALGO, key, iv)\n  cipher.setAAD(aad)\n  const body = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()])",
-    new: "  const iv = Buffer.alloc(IV_BYTES, 7)\n  const cipher = createCipheriv(ALGO, key, iv)\n  cipher.setAAD(aad)\n  const body = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()])",
+    old: [
+      "  const iv = randomBytes(IV_BYTES)",
+      "  const cipher = createCipheriv(ALGO, key, iv)",
+      "  cipher.setAAD(aad)",
+      "  const body = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()])"
+    ].join('\n'),
+    new: [
+      "  const iv = Buffer.alloc(IV_BYTES, 7)",
+      "  const cipher = createCipheriv(ALGO, key, iv)",
+      "  cipher.setAAD(aad)",
+      "  const body = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()])"
+    ].join('\n'),
     expect: '抓 nonce 复用'
   },
   {
@@ -47,11 +57,27 @@ const MUTATIONS = [
   },
   {
     id: '④ 无认证容错',
-    bug: '认证失败时“容错”回退到 CTR 返回乱码，而不是报错',
+    bug: '认证失败时「容错」回退到 CTR 返回乱码，而不是报错',
     file: 'main/crypto/box.ts',
     firstOnly: true,
-    old: "    const decipher = createDecipheriv(ALGO, key, iv)\n    decipher.setAAD(aad)\n    decipher.setAuthTag(tag)\n    return Buffer.concat([decipher.update(body), decipher.final()]).toString('utf8')",
-    new: "    try {\n      const decipher = createDecipheriv(ALGO, key, iv)\n      decipher.setAAD(aad)\n      decipher.setAuthTag(tag)\n      return Buffer.concat([decipher.update(body), decipher.final()]).toString('utf8')\n    } catch {\n      const lenient = createDecipheriv('aes-256-ctr', key, raw.subarray(0, 16))\n      void tag; void aad\n      return Buffer.concat([lenient.update(body)]).toString('utf8')\n    }",
+    old: [
+      "    const decipher = createDecipheriv(ALGO, key, iv)",
+      "    decipher.setAAD(aad)",
+      "    decipher.setAuthTag(tag)",
+      "    return Buffer.concat([decipher.update(body), decipher.final()]).toString('utf8')"
+    ].join('\n'),
+    new: [
+      "    try {",
+      "      const decipher = createDecipheriv(ALGO, key, iv)",
+      "      decipher.setAAD(aad)",
+      "      decipher.setAuthTag(tag)",
+      "      return Buffer.concat([decipher.update(body), decipher.final()]).toString('utf8')",
+      "    } catch {",
+      "      const lenient = createDecipheriv('aes-256-ctr', key, raw.subarray(0, 16))",
+      "      void tag; void aad",
+      "      return Buffer.concat([lenient.update(body)]).toString('utf8')",
+      "    }"
+    ].join('\n'),
     expect: '改密文的密文体必须报错'
   },
   {
@@ -78,9 +104,45 @@ const MUTATIONS = [
     new: "import { randomBytes, scrypt, scryptSync } from 'node:crypto'",
     expect: 'KDF 期间事件循环应继续运行',
     extraEdit: {
-      old: "  return new Promise<Buffer>((resolve, reject) => {",
-      new: "  if (password || salt) return Promise.resolve(scryptSync(normalized, salt, KDF.keyLen, { N: KDF.N, r: KDF.r, p: KDF.p, maxmem: KDF.maxmem }))\n  return new Promise<Buffer>((resolve, reject) => {"
+      old: '  return new Promise<Buffer>((resolve, reject) => {',
+      new: [
+        '  if (password || salt) return Promise.resolve(scryptSync(normalized, salt, KDF.keyLen, { N: KDF.N, r: KDF.r, p: KDF.p, maxmem: KDF.maxmem }))',
+        '  return new Promise<Buffer>((resolve, reject) => {'
+      ].join('\n')
     }
+  },
+  {
+    id: '⑧ 类型退化',
+    bug: '解密侧忘了 JSON.parse，直接把解出的文本返回：数字 3.8 变成字符串',
+    file: 'main/crypto/fields.ts',
+    firstOnly: true,
+    old: "  let parsed: unknown\n  try {\n    parsed = JSON.parse(plain)\n  } catch {",
+    new: "  let parsed: unknown = plain\n  try {\n    if (plain.length < 0) parsed = JSON.parse(plain)\n  } catch {",
+    expect: '解回来与原始对象完全一致'
+  },
+  {
+    id: '⑨ 不幂等（二次密封）',
+    bug: '去掉「已是密文就原样返回」：迁移跑两遍就套两层，解密只解一层',
+    file: 'main/crypto/fields.ts',
+    old: "  if (typeof value === 'string' && isSealed(value)) return value\n",
+    new: '',
+    expect: '已经是密文的值再密封一次'
+  },
+  {
+    id: '⑩ AAD 不含字段名',
+    bug: 'keyAadPart 忽略 key：所有字段共用同一个 AAD，密文可在字段间挪用',
+    file: 'main/crypto/fields.ts',
+    old: '  return `fields.${key}`',
+    new: "  void key; return 'fields'",
+    expect: '把 ldl 的密文当 systolic 解必须失败'
+  },
+  {
+    id: '⑪ 静默吞损坏',
+    bug: 'JSON.parse 失败返回 null 而不是抛错（字段表显示空格子，用户以为数据丢了）',
+    file: 'main/crypto/fields.ts',
+    old: "    throw new VaultError('BAD_FORMAT', `字段「${key}」解密后的内容不是合法数据，可能已损坏。`)",
+    new: '    void VaultError; return null as never',
+    expect: '解密后不是合法数据必须报错'
   }
 ]
 
@@ -124,7 +186,6 @@ for (const m of MUTATIONS) {
   try {
     const build = compile()
     if (!build.ok) {
-      // 编译失败也算「没能跑起来」，但这不是我们要的证据：说明变异写得不对
       console.log(`⚠ ${m.id}：变异后编译失败，这不是有效证据`)
       const first = build.out.split('\n').find((l) => l.includes('error')) ?? ''
       console.log(`   ${first}`)
@@ -133,7 +194,10 @@ for (const m of MUTATIONS) {
       continue
     }
 
-    const result = run(process.execPath, ['--disable-warning=ExperimentalWarning', 'out/verify/scripts/verify-s81.js'])
+    const result = run(process.execPath, [
+      '--disable-warning=ExperimentalWarning',
+      'out/verify/scripts/verify-s81.js'
+    ])
     if (result.ok) {
       console.log(`✗ ${m.id}：放回 bug 后仍然全绿 —— 这条断言是假的`)
       allGood = false

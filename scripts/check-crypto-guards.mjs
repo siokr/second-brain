@@ -163,6 +163,39 @@ function stripComments(text) {
   }
 }
 
+/* ── 规则 6：fields 按 key 密封的类型往返不能退化 ──────────
+ * S8.1 定了「按 key 密封」（D31 补充）。`FieldValue` 是
+ * `string | number | boolean | null`，密封时写 JSON.stringify、
+ * 解开时 JSON.parse，类型才原样回来。
+ *
+ * 一旦有人把 JSON.stringify 改成 String(value)（看起来更「直白」），
+ * 数字 3.8 解出来变成字符串 "3.8"，字段表里 type=number 的格子会变文本框，
+ * 按数值排序也跟着坏——而且**不报任何错**，只是类型悄悄退化。
+ *
+ * 所以这里静态钉住三件事：写用 JSON.stringify、读用 JSON.parse、
+ * 写入前判断「已是密文就跳过」（否则迁移跑两遍套两层）。
+ */
+{
+  const fieldsFile = join(CRYPTO, 'fields.ts')
+  // 必须剥注释：本文档自己的注释里就写着 `JSON.stringify(value)`（解释为什么用它），
+  // 不剥的话规则永远匹配到注释那一行，真实的代码写错了也照样绿。
+  // 第一版就是踩了这个坑——和规则 1 第一版同类。
+  const text = stripComments(readFileSync(fieldsFile, 'utf8'))
+  const rules = [
+    [/JSON\.stringify\(value\)/, '密封用 JSON.stringify（不是 String(value)，否则数字会变字符串）'],
+    [/JSON\.parse\(plain\)/, '解开用 JSON.parse（否则类型退化，字段表渲染会坏）'],
+    [/isSealed\(value\)\)\s*return\s+value/, '已是密文就原样返回（否则迁移跑两遍套两层）']
+  ]
+  const missing = rules.filter(([re]) => !re.test(text)).map(([, label]) => label)
+  if (missing.length === 0) pass('fields 类型往返', 'JSON.stringify 写 / JSON.parse 读 / 幂等跳过')
+  else
+    fail(
+      'fields 类型往返',
+      'main/crypto/fields.ts',
+      `缺少：${missing.join('；')}。FieldValue 有 number/boolean/null，只有 JSON 能无损往返。`
+    )
+}
+
 /* ── 输出 ──────────────────────────────────────────────── */
 console.log(`检查文件：${cryptoFiles.length} 个（main/crypto）\n`)
 for (const c of checks) console.log(`✓ ${c.rule} — ${c.detail}`)

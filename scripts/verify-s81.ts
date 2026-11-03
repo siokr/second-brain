@@ -17,7 +17,9 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openAppDatabase } from '../main/db/index'
+import type { FieldValue } from '../shared/domain'
 import { Vault, VaultError, describeVaultError, isSealed, SEALED_PREFIX } from '../main/crypto/vault'
+import { countSealed, openFieldValue, openFields, sealFieldValue, sealFields } from '../main/crypto/fields'
 import { VaultStore } from '../main/crypto/store'
 import { KDF, deriveKey, newSalt } from '../main/crypto/kdf'
 import {
@@ -546,6 +548,126 @@ async function main(): Promise<void> {
       if (value.includes('血压') || value.includes('体检报告')) offenders.push(column)
     }
     equal(offenders, [], 'entry 表的任何一列都不得含原文（防止加明文影子列来"修好"搜索）')
+  }
+
+  /* ── 16.	fields 按 key 密封：类型必须原样往返 ────────────
+   * 这是「按 key 密封」（S8.1 决定）最容易写错的地方：
+   * `FieldValue = string | number | boolean | null`，如果密封时用 `String(3.8)`，
+   * 解出来变成字符串 `"3.8"`，字段表里 type=number 的格子会变成文本框，
+   * 按数值排序也跟着坏——而且**不报任何错**，只是类型悄悄退化。
+   * 所以密封的是 JSON 文本，解回来 JSON.parse 拿原类型。
+   */
+  {
+    const fRole = app.repos.roles.create({ name: 'fields-probe' })
+    const fBranch = app.repos.branches.create({
+      roleId: fRole.id,
+      name: '字段探针',
+      securityOverride: 'encrypted'
+    })
+    const fEntry = app.repos.entries.create({
+      primaryBranchId: fBranch.id,
+      title: '字段类型',
+      roleIds: [fRole.id]
+    })
+
+    const original: Record<string, FieldValue> = {
+      ldl: 3.8,
+      systolic: 118,
+      flagged: true,
+      notFlagged: false,
+      note: '医生说三个月后复查',
+      empty: null,
+      numericString: '42',
+      tricky: '含 "引号" 和 \\反斜杠 和 换行\n第二行'
+    }
+
+    const sealed = sealFields(vault, fBranch.id, fEntry.id, original)
+
+    // ① 每个值都变成密文
+    equal(
+      Object.keys(sealed).sort(),
+      Object.keys(original).sort(),
+      '密封后 key 一个不少'
+    )
+    for (const [key, value] of Object.entries(sealed)) {
+      assert(isSealed(value), `字段「${key}」已变成密文`)
+    }
+
+    // ② 类型原样往返——数字还是数字，布尔还是布尔，null 还是 null
+    const opened = openFields(vault, fBranch.id, fEntry.id, sealed)
+    equal(opened, original, '解回来与原始对象完全一致（含类型）')
+    assert(typeof opened.ldl === 'number', '数字字段解出来仍是 number，不是字符串')
+    equal(opened.ldl, 3.8, '浮点值无损')
+    assert(typeof opened.flagged === 'boolean', '布尔字段解出来仍是 boolean')
+    assert(opened.empty === null, 'null 字段解出来仍是 null')
+    assert(typeof opened.numericString === 'string', '字符串 "42" 仍是字符串，没被当成数字')
+    equal(opened.tricky, original.tricky, '含引号/反斜杠/换行的字符串无损')
+
+    // ③ 写进库后，库里每一格都是密文
+    const storedJson = JSON.stringify(sealed)
+    app.db
+      .prepare('UPDATE entry SET fields = :f WHERE id = :id')
+      .run({ f: storedJson, id: fEntry.id })
+    const row = app.db
+      .prepare('SELECT fields FROM entry WHERE id = :id')
+      .get<{ fields: string }>({ id: fEntry.id })!
+    assert(!row.fields.includes('三个月后复查'), '库里搜不到字段原文')
+    assert(!row.fields.includes('118'), '库里搜不到数字原文')
+    const reread = JSON.parse(row.fields) as Record<string, unknown>
+    equal(countSealed(reread), Object.keys(original).length, '库里每一格都是密文')
+
+    // ④ 解开真实存的那份
+    equal(
+      openFields(vault, fBranch.id, fEntry.id, reread),
+      original,
+      '从库里读出来解开，与原始对象一致'
+    )
+
+    /* ⑤ 每个 key 的 AAD 都不同：把 ldl 的密文挪到 systolic 上必须解不开 */
+    throws(
+      () => openFieldValue(vault, fBranch.id, fEntry.id, 'systolic', sealed.ldl),
+      '③ 把 ldl 的密文当 systolic 解必须失败（AAD 含字段名）'
+    )
+    // 换条目也必须解不开
+    throws(
+      () => openFieldValue(vault, fBranch.id, 'other-entry', 'ldl', sealed.ldl),
+      '③ 换个 entryId 解同一个字段密文必须失败'
+    )
+
+    /* ⑥ 幂等：已是密文的值不再二次密封。
+     * 这条防的是 S8.4 迁移脚本跑两遍——套两层后解密只解一层，
+     * 表现为「字段显示成一段密文」，很难查。 */
+    equal(
+      sealFieldValue(vault, fBranch.id, fEntry.id, 'ldl', sealed.ldl),
+      sealed.ldl,
+      '⑥ 已经是密文的值再密封一次，结果不变（迁移可重复执行）'
+    )
+    equal(
+      openFieldValue(vault, fBranch.id, fEntry.id, 'ldl', sealed.ldl),
+      3.8,
+      '二次密封后仍能解回原值'
+    )
+
+    // ⑦ 明文共存：迁移没覆盖到的旧数据原样可读
+    equal(
+      openFieldValue(vault, fBranch.id, fEntry.id, 'legacy', '还没迁移的明文'),
+      '还没迁移的明文',
+      '明文值原样返回（迁移可逐条进行、随时中断）'
+    )
+    equal(
+      openFieldValue(vault, fBranch.id, fEntry.id, 'legacyNum', 42),
+      42,
+      '明文数字原样返回'
+    )
+
+    // ⑧ 解密后不是合法 JSON → 必须报错，不能静默返回 null
+    // （静默 null 会让字段表显示空格子，用户以为数据丢了）
+    const garbage = vault.sealField(fBranch.id, fEntry.id, 'fields.broken', 'not-json-at-all')
+    const bad = throws(
+      () => openFieldValue(vault, fBranch.id, fEntry.id, 'broken', garbage),
+      '⑧ 解密后不是合法数据必须报错，不能静默返回 null'
+    )
+    assert((bad as VaultError).code === 'BAD_FORMAT', '⑧ 内容损坏报 BAD_FORMAT')
   }
 
   app.close()
