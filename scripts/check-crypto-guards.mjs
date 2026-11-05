@@ -11,6 +11,7 @@
  * 用法：node scripts/check-crypto-guards.mjs
  * 退出码 0 = 通过；1 = 有违规。
  */
+import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -194,6 +195,66 @@ function stripComments(text) {
       'main/crypto/fields.ts',
       `缺少：${missing.join('；')}。FieldValue 有 number/boolean/null，只有 JSON 能无损往返。`
     )
+}
+
+/* ── 规则 7：恢复码词表已冻结 ────────────────────────────
+ * 一旦有用户抄下恢复码，改词表（换词/改顺序/加减词）会让**所有**已抄的
+ * 恢复码同时失效，而用户完全无从察觉——他抄的每个词都"看着没问题"。
+ *
+ * 实测手段：把词表算个指纹（词序列的 sha256），写进本文件冻结。
+ * 改词表就必须同时改这个指纹，等于强制一次「我知道这会作废所有恢复码」的确认。
+ * 这不是防外人，是防未来的自己顺手"优化词表"。
+ */
+{
+  const wordsFile = join(CRYPTO, 'wordlist.ts')
+  const text = readFileSync(wordsFile, 'utf8')
+
+  /* 从源码里抠出 WORDS 数组里的字符串字面量（按出现顺序） */
+  /* 注意：'export const WORDS: readonly string[] = [' 里有一个 ']'（类型声明），
+   * 直接 indexOf(']') 会切在类型上、得到空数组。所以先定位数组起始的 '['。 */
+  const declStart = text.indexOf('export const WORDS')
+  const arrStart = text.indexOf('[', text.indexOf('=', declStart))
+  const arrEnd = text.indexOf(']', arrStart)
+  const body = text.slice(arrStart, arrEnd)
+  const words = [...body.matchAll(/'([a-z]+)'/g)].map((m) => m[1])
+
+  const frozen = 'RECOVERY_WORDLIST_FROZEN'
+  const fingerprint = createHash('sha256').update(words.join(' ')).digest('hex').slice(0, 16)
+
+  /* 词表结构约束：256 个、无重复、3–8 位、26 个首字母都覆盖 */
+  const structural = []
+  if (words.length !== 256) structural.push(`词数 ${words.length}（必须 256）`)
+  if (new Set(words).size !== words.length) structural.push('有重复词')
+  const badAlphabet = words.filter((w) => !/^[a-z]{3,8}$/.test(w))
+  if (badAlphabet.length > 0) structural.push(`不合规：${badAlphabet.join(',')}`)
+  const initials = new Set(words.map((w) => w[0]))
+  if (initials.size !== 26) structural.push(`只覆盖 ${initials.size} 个首字母`)
+
+  if (structural.length > 0) {
+    fail('恢复码词表', 'main/crypto/wordlist.ts', `结构不合规：${structural.join('；')}`)
+  } else {
+    pass('恢复码词表结构', `256 个词 / 无重复 / 3–8 位 / 26 个首字母全覆盖`)
+  }
+
+  /* 指纹冻结：改词表必须显式更新这里。
+   * 同时接受 `=` 与 `:` 两种写法——只认一种会让规则自己假红。 */
+  const declared = text.match(/RECOVERY_WORDLIST_FROZEN\s*[=:]\s*'([0-9a-f]+)'/)
+  if (!declared) {
+    fail(
+      '恢复码词表已冻结',
+      'main/crypto/wordlist.ts',
+      `缺少冻结指纹。当前指纹是 '${fingerprint}'，请加一行 RECOVERY_WORDLIST_FROZEN = '${fingerprint}'。`
+    )
+  } else if (declared[1] !== fingerprint) {
+    fail(
+      '恢复码词表已冻结',
+      'main/crypto/wordlist.ts',
+      `词表变了（指纹 ${declared[1]} → ${fingerprint}）。**这会让所有已抄下的恢复码全部失效**。` +
+        '如果确实要改，必须同时更新指纹，并在决策记录里写明原因与迁移方案（用户需要重新抄一份）。'
+    )
+  } else {
+    pass('恢复码词表已冻结', `指纹 ${fingerprint} 未变`)
+  }
 }
 
 /* ── 输出 ──────────────────────────────────────────────── */

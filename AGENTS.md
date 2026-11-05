@@ -75,7 +75,10 @@
 | 加密验收必须含 ①—⑥ 六条安全断言 | `scripts/check-crypto-guards.mjs` 规则 5（静态，进 verify） |
 | `fields` 按 key 密封、类型往返不退化 | `scripts/check-crypto-guards.mjs` 规则 6（静态，进 verify） |
 | 加密断言真的会红（不是自证式往返） | `npm run mutate:s81`（11 条变异逐个放回 bug） |
-| 守卫规则自己真的会报错 | `npm run mutate:guards`（6 条规则逐个放回错） |
+| 恢复码词表冻结（改词 = 所有已抄恢复码失效） | `scripts/check-crypto-guards.mjs` 规则 7（指纹比对，进 verify） |
+| 恢复码真能解开真实加密数据 | `npm run verify:s82`「③ 恢复码解出了真实加密的标题/正文」 |
+| 恢复码断言真的会红 | `npm run mutate:s82`（6 条变异逐个放回 bug） |
+| 守卫规则自己真的会报错 | `npm run mutate:guards`（7 条规则逐个放回错） |
 
 ---
 
@@ -110,7 +113,10 @@
 - **S6 已存档**（tag `s6`）：`main/ai`（DeepSeek 默认、safeStorage 存 key、敏感分支禁云、AI 只出草稿）、设置里的 AI 段、AI 提取弹窗（可编辑表 → 确认入库）。决策见 D30。验收 `npm run verify:s6` → `✅ S6 验收通过：29 项断言`；真实 DeepSeek 调用 1.6s 通过
 - **S7 已存档**（tag `s7`）：`main/import`（文件分类、逐条处理、断点续传任务文件）、`main/ipc/import.ts`、`ImportModal.vue`（批量导入面板）。格式：txt/md/markdown/json + png/jpg/jpeg；图片不解析、作附件（D19）。验收 `npm run verify:s7` → `✅ S7 验收通过：32 项断言`
 - **S5 已存档**（tag `s5`）：`main/mirror`（单向同步、frontmatter、加密分支只写占位、去抖 2 秒、manifest 清理）、`main/ipc/mirror.ts`、设置里的镜像段。镜像根目录默认 `<项目>/记忆库/`（开发态，已 gitignore）；演示/测试用独立数据目录时跟着走
-- **下一步**：S8 分支级加密（**决策已定，见 D31**，不需要再问）。选型 `scrypt(N=2^15,r=8,p=3，异步版)` + `AES-256-GCM` + 零新依赖；四条偏好已定（标题加密 / 解锁 30 天 / 恢复码 12 词 / 附件明文但界面明示）。**S8.0 必须先做备份并验证可还原**——数据库不在 git 里
+- **S8.0 已存档**（`d6e85f2`）：`main/backup`（`VACUUM INTO` + 逐表行数比对 + 滚动保留）。验收 `✅ S8.0 验收通过：41 项断言`。**尚未接主进程**（界面上还没有备份按钮）
+- **S8.1 已存档**（`74d989f`、`a3ff1f3`）：`main/crypto` 真实现——scrypt(异步,N=2^15,r=8,p=3) / AES-256-GCM 字段密封(`sbenc:v1:`) / 两级密钥链 / `fields` 按 key 密封(JSON 无损往返)。守卫 `check:crypto` 10 条规则 + 变异 11 条。**零调用方**，尚未接入仓储
+- **S8.2 已实现，等确认后存档**：恢复码 12 词 / 256 词表（冻结指纹守）+ 校验字节 + `vault.json` v2 两层密钥链（密码与恢复码各派生一把 KEK 包裹同一把随机 masterKey）+ `RecoveryError` 独立提示。验收 `✅ S8.2 验收通过：168 项断言` + 变异 6 条
+- **下一步**：S8.3 主密码界面（设置/解除主密码、解锁弹窗、30 天免密 via safeStorage、恢复码展示与强制确认抄写）。**S8.2 已满足「先能恢复，再能加锁」的顺序要求**。之后 S8.4 才把加密接进仓储（`sealFields`/`openFields` 接口已定，不再变）
 - **已冻结**：M1 功能清单（见 `docs/m1-plan.md`）。新需求一律进 M2，不插队。
 - **本机环境注意**：工作区文件的 Low 完整性标签会让 Electron GPU 进程起不来，修法见 `docs/decisions-memory-system.md` D26
 

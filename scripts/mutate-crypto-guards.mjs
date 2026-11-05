@@ -82,6 +82,16 @@ const CASES = [
       return lines.join('\n')
     },
     expectIn: /fields 类型往返/
+  },
+  {
+    rule: '恢复码词表已冻结',
+    why: '改一个词就让所有已抄下的恢复码失效，而用户毫无察觉（抄的每个词都看着没问题）',
+    file: 'main/crypto/wordlist.ts',
+    mutate(text) {
+      // 只换一个词，模拟「顺手优化词表」
+      return text.replace("'able'", "'abled'")
+    },
+    expectIn: /恢复码词表已冻结/
   }
 ]
 

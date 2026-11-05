@@ -306,7 +306,7 @@ async function main(): Promise<void> {
     assert(!JSON.stringify(meta).includes('正确的主密码'), 'vault.json 里不得出现主密码原文')
 
     const unlocked = await store.unlock('正确的主密码 42')
-    assert(unlocked.equals(good), '同密码解锁得到同一主密钥')
+    assert(unlocked.equals(good.masterKey), '同密码解锁得到同一主密钥')
 
     const e = await rejects(() => store.unlock('错的主密码'), '⑤ 错密码必须抛错')
     assert((e as VaultError).code === 'BAD_PASSWORD', '⑤ 错密码报 BAD_PASSWORD')

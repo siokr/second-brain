@@ -38,10 +38,18 @@ export class Vault {
     return this.store.exists()
   }
 
-  /** 首次设置主密码；成功后自动处于解锁状态 */
-  async initialize(password: string): Promise<void> {
-    this.masterKey = await this.store.initialize(password)
+  /**
+   * 首次设置主密码；成功后自动处于解锁状态。
+   *
+   * **返回值里的恢复码必须交给用户抄下来**——它是忘记密码时唯一能救数据的东西。
+   * 这里不落盘、不缓存、不打日志：恢复码只在这一个返回值里出现一次。
+   * 界面必须强制用户确认「已抄下」才能继续（S8.3）。
+   */
+  async initialize(password: string): Promise<{ recovery: { words: string[]; text: string } }> {
+    const result = await this.store.initialize(password)
+    this.masterKey = result.masterKey
     this.branchKeys.clear()
+    return { recovery: result.recovery }
   }
 
   /** 解锁；密码错抛 `BAD_PASSWORD`，且**不会**把错误密码留在内存里 */
@@ -49,6 +57,26 @@ export class Vault {
     const key = await this.store.unlock(password)
     this.masterKey = key
     this.branchKeys.clear()
+  }
+
+  /**
+   * 用恢复码解锁。
+   * 恢复码抄错时错误信息会指出「第几个词」，用户能逐词核对。
+   */
+  async unlockWithRecoveryCode(input: string): Promise<void> {
+    const key = await this.store.unlockWithRecoveryCode(input)
+    this.masterKey = key
+    this.branchKeys.clear()
+  }
+
+  /** 改主密码：只重新包裹主密钥，不重加密数据 */
+  async changePassword(oldPassword: string, newPassword: string): Promise<void> {
+    await this.store.changePassword(oldPassword, newPassword)
+  }
+
+  /** 用恢复码重设主密码；恢复码本身不变（用户手上那张纸继续有效） */
+  async resetPasswordWithRecoveryCode(recoveryInput: string, newPassword: string): Promise<void> {
+    await this.store.resetPasswordWithRecoveryCode(recoveryInput, newPassword)
   }
 
   /** 锁上：主密钥与所有缓存的分支密钥立刻抹掉 */
