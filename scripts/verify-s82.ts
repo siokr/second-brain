@@ -413,12 +413,15 @@ async function main(): Promise<void> {
     const { words } = generateRecoveryCode()
     const text = formatRecoveryCode(words)
     const lines = text.split('\n')
-    equal(lines.length, 3, '12 个词排成 3 行（每行 4 个）')
+    equal(lines.length, 6, '12 个词排成 6 行（每行 2 个，280px 侧栏放得下）')
     for (const line of lines) {
       /* 序号用**空格**补齐（「 1.」而不是「01.」）：
        * 用户是照着抄到纸上，空格比前导零更接近手写习惯，
        * 也不会让人误以为要抄 "01"。所以这里匹配 \d{1,2} 而不是 {2}。 */
       assert(/^\s*\d{1,2}\.\s/.test(line), `每行都以序号开头：${JSON.stringify(line)}`)
+      // 按「序号 + 词」成对计数；不用 split（会吞掉序号前的空格）
+      const wordCount = [...line.matchAll(/\d{1,2}\.\s+([a-z]+)/g)].length
+      assert(wordCount === 2, `每行恰好 2 个词（实际 ${wordCount}）：${JSON.stringify(line)}`)
     }
     // 编号格式能被自己解析回来
     equal(parseRecoveryCode(text).words, words, '格式化后的文本能被解析回原词序列')

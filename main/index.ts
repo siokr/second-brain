@@ -11,6 +11,10 @@ import { AiConfigStore } from './ai/config'
 import { MirrorConfigStore } from './mirror/config'
 import { configureMirror, scheduleMirrorSync, syncNow } from './mirror/scheduler'
 import { registerMirrorIpc } from './ipc/mirror'
+import { registerVaultIpc } from './ipc/vault'
+import { Vault } from './crypto/vault'
+import { VaultStore } from './crypto/store'
+import { VaultSessionStore } from './vault/session'
 
 /** electron-vite 在 dev 模式下注入；打包后为空。 */
 const DEV_SERVER_URL = process.env['ELECTRON_RENDERER_URL']
@@ -36,6 +40,8 @@ let database: AppDatabase | null = null
 let databasePath = ''
 let attachmentsRoot = ''
 let mirrorStore: MirrorConfigStore | null = null
+let vault: Vault | null = null
+let vaultSession: VaultSessionStore | null = null
 
 /**
  * 镜像根目录默认值：
@@ -96,6 +102,22 @@ function openDatabase(): void {
     database = openAppDatabase(databasePath)
     console.log(`[db] ${databasePath} · schema v${database.migration.to}`)
     console.log(`[attachments] ${attachmentsRoot}`)
+
+    /* 保险库：主密钥只在主进程内存里。启动时尝试从 30 天会话恢复；
+     * 恢复失败（过期 / 换机器 / 文件坏了）就保持锁定，不阻塞启动。 */
+    vaultSession = new VaultSessionStore(base, safeStorage)
+    vault = new Vault(new VaultStore(base), database.db)
+    void vaultSession
+      .restore()
+      .then((masterKey) => {
+        if (!masterKey) return
+        vault?.adoptMasterKey(masterKey)
+        masterKey.fill(0)
+        console.log('[vault] 已从 30 天会话恢复解锁状态')
+      })
+      .catch((err) => {
+        console.warn('[vault] 会话恢复失败，保持锁定', err)
+      })
   } catch (err) {
     // 打不开库不应让窗口起不来；错误要写清楚，别静默吞掉
     console.error('[db] 打开或迁移失败', err)
@@ -149,6 +171,13 @@ function registerIpc(): void {
   registerMirrorIpc({
     store: mirrorStore,
     onRootChanged: () => scheduleMirrorSync(0)
+  })
+
+  /* 保险库（S8.3）。延迟取 vault：它在 openDatabase 里才创建，
+   * 而 registerIpc 可能早于它被调用（打开库失败时 vault 为 null）。 */
+  registerVaultIpc({
+    getVault: () => vault,
+    getSession: () => vaultSession
   })
 }
 

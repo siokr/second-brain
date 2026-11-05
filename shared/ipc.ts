@@ -71,7 +71,16 @@ export const IPC = {
 
   MIRROR_STATUS: 'mirror:status',
   MIRROR_SYNC: 'mirror:sync-now',
-  MIRROR_CHOOSE_ROOT: 'mirror:choose-root'
+  MIRROR_CHOOSE_ROOT: 'mirror:choose-root',
+
+  VAULT_STATUS: 'vault:status',
+  VAULT_INITIALIZE: 'vault:initialize',
+  VAULT_UNLOCK: 'vault:unlock',
+  VAULT_UNLOCK_RECOVERY: 'vault:unlock-recovery',
+  VAULT_LOCK: 'vault:lock',
+  VAULT_CHANGE_PASSWORD: 'vault:change-password',
+  VAULT_RESET_PASSWORD: 'vault:reset-password',
+  VAULT_VERIFY_RECOVERY: 'vault:verify-recovery'
 } as const
 
 export interface CreateRolePayload {
@@ -265,4 +274,82 @@ export interface BridgeApi {
   mirrorStatus(): Promise<MirrorStatus>
   mirrorSync(): Promise<MirrorSyncResult | null>
   chooseMirrorRoot(): Promise<string | null>
+
+  /* 保险库（S8.3）。主密钥永不过桥，只拿状态与结果。 */
+  vaultStatus(): Promise<VaultStatus>
+  vaultInitialize(password: string): Promise<InitializeOutcome>
+  vaultUnlock(password: string): Promise<UnlockResult>
+  vaultUnlockWithRecovery(code: string): Promise<UnlockResult>
+  vaultLock(): Promise<VaultSimpleOk>
+  vaultChangePassword(payload: { oldPassword: string; newPassword: string }): Promise<VaultSimpleOk>
+  vaultResetPassword(payload: { recovery: string; newPassword: string }): Promise<UnlockResult>
+  /** 只校验恢复码格式与校验位，不改任何东西（用于「请再输一遍」） */
+  vaultVerifyRecovery(code: string): Promise<{ ok: true } | VaultFailure>
 }
+
+/* ── 保险库（S8.3）─────────────────────────────────────────
+ * 主密钥永不过桥：渲染进程只看得到状态，拿不到任何密钥材料。
+ */
+
+export interface VaultSessionInfo {
+  /** 剩余天数（向上取整） */
+  daysLeft: number
+  expiresAt: number
+}
+
+export interface VaultStatus {
+  /** vault.json 是否存在（用户是否设置过主密码） */
+  initialized: boolean
+  /** 当前是否已解锁（内存里有主密钥） */
+  unlocked: boolean
+  /** 有多少分支持有密钥（界面用来显示「N 个分支已加密」） */
+  encryptedBranchCount: number
+  /** 30 天免密的剩余情况；null = 没有有效会话 */
+  session: VaultSessionInfo | null
+  /** safeStorage 是否可用（不可用时不能启用免密） */
+  encryptionAvailable: boolean
+}
+
+export interface VaultFailure {
+  ok: false
+  code: string
+  /** 说人话的说明（不含密码学原文） */
+  message: string
+  /** 下一步怎么做 */
+  hint: string
+}
+
+export interface VaultOk {
+  ok: true
+  status: VaultStatus
+  /** 免密启用失败时的提示（不影响解锁本身成功） */
+  sessionWarning?: string | null
+}
+
+/**
+ * lock / changePassword 这类只回 ok 的通道。
+ *
+ * 为什么不复用 VaultOk：`VaultOk | VaultFailure` 是**联合类型**，
+ * 只有两边的形状足够区分时 TypeScript 才能收窄。如果 lock 返回 VaultOk，
+ * 而调用方写 `if (!result.ok) showFailure(result)`，
+ * 编译器无法确定 result 一定是失败分支——这是真实踩到的类型错误。
+ * 把「可能失败的解锁」和「不会失败的锁定」分成两个类型，
+ * 调用方就不需要任何断言。
+ */
+export interface VaultSimpleOk {
+  ok: true
+  status: VaultStatus
+}
+
+export type UnlockResult = VaultOk | VaultFailure
+
+export interface InitializeResult {
+  ok: true
+  /** 恢复码。这是它唯一一次出现的地方，界面必须让用户抄下来 */
+  recovery: { words: string[]; text: string }
+  status: VaultStatus
+  /** 免密启用失败时的提示（不影响主密码设置成功） */
+  sessionWarning: string | null
+}
+
+export type InitializeOutcome = InitializeResult | VaultFailure

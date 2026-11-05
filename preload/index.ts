@@ -55,7 +55,16 @@ const bridge: BridgeApi = {
 
   mirrorStatus: () => ipcRenderer.invoke(IPC.MIRROR_STATUS),
   mirrorSync: () => ipcRenderer.invoke(IPC.MIRROR_SYNC),
-  chooseMirrorRoot: () => ipcRenderer.invoke(IPC.MIRROR_CHOOSE_ROOT)
+  chooseMirrorRoot: () => ipcRenderer.invoke(IPC.MIRROR_CHOOSE_ROOT),
+
+  vaultStatus: () => ipcRenderer.invoke(IPC.VAULT_STATUS),
+  vaultInitialize: (password) => ipcRenderer.invoke(IPC.VAULT_INITIALIZE, password),
+  vaultUnlock: (password) => ipcRenderer.invoke(IPC.VAULT_UNLOCK, password),
+  vaultUnlockWithRecovery: (code) => ipcRenderer.invoke(IPC.VAULT_UNLOCK_RECOVERY, code),
+  vaultLock: () => ipcRenderer.invoke(IPC.VAULT_LOCK),
+  vaultChangePassword: (payload) => ipcRenderer.invoke(IPC.VAULT_CHANGE_PASSWORD, payload),
+  vaultResetPassword: (payload) => ipcRenderer.invoke(IPC.VAULT_RESET_PASSWORD, payload),
+  vaultVerifyRecovery: (code) => ipcRenderer.invoke(IPC.VAULT_VERIFY_RECOVERY, code)
 }
 
 if (process.contextIsolated) {

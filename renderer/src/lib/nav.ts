@@ -71,8 +71,9 @@ export const NAV_ITEMS: readonly NavItem[] = [
     key: 'vault',
     icon: 'vault',
     label: '保险库',
-    slice: 'S8 分支级加密',
-    detail: '分支加密后不可读，输主密码可解；一次性恢复码抄写保管。密钥链：主密码 → Argon2id → 主密钥 → 包裹分支密钥。'
+    // S8.3 起这是真实面板，不再是「计划中」
+    slice: null,
+    detail: '分支加密后不可读，输主密码可解；恢复码 12 词，抄写保管。密钥链：主密码 → scrypt → KEK → 包裹随机主密钥（D31）。'
   },
   {
     key: 'export',

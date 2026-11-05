@@ -87,6 +87,27 @@ export class Vault {
     this.branchKeys.clear()
   }
 
+  /**
+   * 导出主密钥的一份**拷贝**，仅供「30 天免密」把它加密存盘用（S8.3）。
+   *
+   * 返回的是拷贝而不是内部引用：调用方拿它去加密落盘后可以自己 fill(0)，
+   * 不会把 Vault 内部那把抹掉。反过来如果直接给引用，
+   * 调用方一清零，保险库就在解锁状态下突然不能解密了，而且极难排查。
+   */
+  exportMasterKey(): Buffer {
+    return Buffer.from(this.requireMaster())
+  }
+
+  /** 从会话恢复：把外部解出的主密钥装进 Vault（不解密码） */
+  adoptMasterKey(masterKey: Buffer): void {
+    if (masterKey.length !== 32) {
+      throw new VaultError('INTERNAL', '会话里的主密钥长度不对，已忽略。')
+    }
+    if (this.masterKey) this.masterKey.fill(0)
+    this.masterKey = Buffer.from(masterKey)
+    this.branchKeys.clear()
+  }
+
   private requireMaster(): Buffer {
     if (!this.masterKey) {
       throw new VaultError('NO_KEY', '保险库已锁定，请先输入主密码解锁。')

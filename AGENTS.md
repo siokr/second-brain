@@ -78,6 +78,8 @@
 | 恢复码词表冻结（改词 = 所有已抄恢复码失效） | `scripts/check-crypto-guards.mjs` 规则 7（指纹比对，进 verify） |
 | 恢复码真能解开真实加密数据 | `npm run verify:s82`「③ 恢复码解出了真实加密的标题/正文」 |
 | 恢复码断言真的会红 | `npm run mutate:s82`（6 条变异逐个放回 bug） |
+| 30 天免密必须能失效（过期/锁定/换机器） | `npm run verify:s83` ①—⑦ + `npm run mutate:s83`（7 条变异） |
+| 恢复码必须能抄全（每行 2 词） | `npm run verify:s82`「每行恰好 2 个词」+ 实拍 `docs/assets/s83-2-recovery.png` |
 | 守卫规则自己真的会报错 | `npm run mutate:guards`（7 条规则逐个放回错） |
 
 ---
@@ -115,8 +117,9 @@
 - **S5 已存档**（tag `s5`）：`main/mirror`（单向同步、frontmatter、加密分支只写占位、去抖 2 秒、manifest 清理）、`main/ipc/mirror.ts`、设置里的镜像段。镜像根目录默认 `<项目>/记忆库/`（开发态，已 gitignore）；演示/测试用独立数据目录时跟着走
 - **S8.0 已存档**（`d6e85f2`）：`main/backup`（`VACUUM INTO` + 逐表行数比对 + 滚动保留）。验收 `✅ S8.0 验收通过：41 项断言`。**尚未接主进程**（界面上还没有备份按钮）
 - **S8.1 已存档**（`74d989f`、`a3ff1f3`）：`main/crypto` 真实现——scrypt(异步,N=2^15,r=8,p=3) / AES-256-GCM 字段密封(`sbenc:v1:`) / 两级密钥链 / `fields` 按 key 密封(JSON 无损往返)。守卫 `check:crypto` 10 条规则 + 变异 11 条。**零调用方**，尚未接入仓储
-- **S8.2 已实现，等确认后存档**：恢复码 12 词 / 256 词表（冻结指纹守）+ 校验字节 + `vault.json` v2 两层密钥链（密码与恢复码各派生一把 KEK 包裹同一把随机 masterKey）+ `RecoveryError` 独立提示。验收 `✅ S8.2 验收通过：168 项断言` + 变异 6 条
-- **下一步**：S8.3 主密码界面（设置/解除主密码、解锁弹窗、30 天免密 via safeStorage、恢复码展示与强制确认抄写）。**S8.2 已满足「先能恢复，再能加锁」的顺序要求**。之后 S8.4 才把加密接进仓储（`sealFields`/`openFields` 接口已定，不再变）
+- **S8.2 已存档**（`a87cc1e`）：恢复码 12 词 / 256 词表（冻结指纹守）+ 校验字节 + `vault.json` v2 两层密钥链（密码与恢复码各派生一把 KEK 包裹同一把随机 masterKey）+ `RecoveryError` 独立提示。验收 177 项 + 变异 6 条
+- **S8.3 已实现，等确认后存档**：`main/vault/session.ts`（30 天免密，safeStorage 加密落盘、过期即删、锁定即删）+ `main/ipc/vault.ts`（8 个通道，主密钥永不过桥）+ `VaultPanel.vue`（设置 / 抄恢复码并强制重输 / 解锁 / 恢复码解锁 / 改密码 / 立即锁定）+ 顶部锁定徽标接真实状态。验收 33 项 + 变异 7 条 + 四张实拍
+- **下一步**：S8.4 把加密接进仓储（`sealFields`/`openFields` 接口已定）+ 存量明文一次性迁移（迁移前必须先备份，见 D31 的明文备份边界）
 - **已冻结**：M1 功能清单（见 `docs/m1-plan.md`）。新需求一律进 M2，不插队。
 - **本机环境注意**：工作区文件的 Low 完整性标签会让 Electron GPU 进程起不来，修法见 `docs/decisions-memory-system.md` D26
 

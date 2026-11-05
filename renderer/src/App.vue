@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { APP_NAME, type AppInfo } from '@shared/app-info'
 import type { AiStatus, SaveAiConfigPayload } from '@shared/ai'
 import type { Attachment, Branch, Entry, FieldValue, Role, SecurityLevel, Template } from '@shared/domain'
-import type { MirrorStatus, RefDetail, RoleStats, SideEntry, TemplateFieldPayload } from '@shared/ipc'
+import type { MirrorStatus, RefDetail, RoleStats, SideEntry, TemplateFieldPayload, VaultStatus } from '@shared/ipc'
 import { roleColor } from './lib/colors'
 import { buildTreeNodes } from './lib/tree'
 import { NAV_WIDTH, isPlanned, type NavKey } from './lib/nav'
@@ -17,6 +17,7 @@ import IconRail from './components/IconRail.vue'
 import ImportModal from './components/ImportModal.vue'
 import NavIcon from './components/NavIcon.vue'
 import PlannedPanel from './components/PlannedPanel.vue'
+import VaultPanel from './components/VaultPanel.vue'
 import RolePalette from './components/RolePalette.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import TemplateModal from './components/TemplateModal.vue'
@@ -79,6 +80,40 @@ const paletteOpen = ref(false)
 const floatTreeOpen = ref(false)
 /** 覆盖式 inspector（U19）：默认关闭，打开时编辑器让出 300px */
 const inspectorOpen = ref(false)
+/** 保险库状态（S8.3）：主密钥永不过桥，这里只存状态 */
+const vaultStatus = ref<VaultStatus | null>(null)
+
+/**
+ * 顶部锁定徽标的文案（S8.3 接上真实状态）。
+ * 四种情况分开说，因为它们对用户意味着完全不同的下一步：
+ * - 没设置过主密码 → 去设置
+ * - 锁定 → 去解锁
+ * - 解锁 → 可以正常读写加密分支
+ * - 状态还没取到 → 不撒谎，显示「…」
+ */
+const vaultLabel = computed(() => {
+  const s = vaultStatus.value
+  if (!s) return '保险库…'
+  if (!s.initialized) return '未设主密码'
+  if (!s.unlocked) {
+    return s.encryptedBranchCount > 0 ? `已锁定 · ${s.encryptedBranchCount} 个加密分支` : '已锁定'
+  }
+  return s.session ? `已解锁 · ${s.session.daysLeft} 天` : '已解锁'
+})
+
+const vaultLocked = computed(() => {
+  const s = vaultStatus.value
+  return Boolean(s && s.initialized && !s.unlocked)
+})
+
+const vaultLockTitle = computed(() => {
+  const s = vaultStatus.value
+  if (!s) return '正在读取保险库状态'
+  if (!s.initialized) return '还没有设置主密码，点左侧保险库图标去设置'
+  if (!s.unlocked) return '保险库已锁定，点左侧保险库图标解锁'
+  return s.session ? `已解锁，免密登录还剩 ${s.session.daysLeft} 天` : '已解锁（未启用免密登录）'
+})
+
 /** 每个角色的 分支数 / 条目数，命令面板用；一次往返拿全（U20） */
 const roleStats = ref<RoleStats[]>([])
 const paletteError = ref<string | null>(null)
@@ -89,6 +124,7 @@ const paletteTrigger = ref<HTMLElement | null>(null)
 const sidebarWidth = computed(() => NAV_WIDTH[activeNav.value])
 const plannedNav = computed(() => isPlanned(activeNav.value))
 const isTreeNav = computed(() => activeNav.value === 'tree')
+const isVaultNav = computed(() => activeNav.value === 'vault')
 const sideLabel = computed(() => {
   switch (activeNav.value) {
     case 'memory':
@@ -168,6 +204,15 @@ async function loadRoles(): Promise<void> {
 }
 
 /** 命令面板的统计（U20）：一次往返 */
+/** 刷新保险库状态；顶部锁定徽标与面板都用它 */
+async function refreshVault(): Promise<void> {
+  try {
+    vaultStatus.value = await window.bridge.vaultStatus()
+  } catch {
+    vaultStatus.value = null
+  }
+}
+
 async function loadRoleStats(): Promise<void> {
   try {
     roleStats.value = await window.bridge.roleStats()
@@ -639,7 +684,7 @@ onMounted(async () => {
   window.addEventListener('keydown', onGlobalKeydown)
   await run(async () => {
     info.value = await window.bridge.getAppInfo()
-    await Promise.all([loadRoles(), loadTemplates(), loadAiStatus(), loadMirrorStatus()])
+    await Promise.all([loadRoles(), loadTemplates(), loadAiStatus(), loadMirrorStatus(), refreshVault()])
     await loadRoleStats()
     if (activeBranchId.value) {
       await Promise.all([loadEntries(), loadSide()])
@@ -664,8 +709,8 @@ onBeforeUnmount(() => {
         <span class="mono">
           {{ activeRole?.name ?? '未选角色' }} · {{ activeBranch?.name ?? '未选分支' }} · {{ entries.length }} 条
         </span>
-        <span class="lock" :class="{ 'is-locked': !info }" :title="'加密在 S8 接上后显示真实锁定状态'">
-          <NavIcon name="unlocked" :size="11" />保险库未加密
+        <span class="lock" :class="{ 'is-locked': vaultLocked }" :title="vaultLockTitle">
+          <NavIcon :name="vaultStatus?.unlocked ? 'unlocked' : 'lock'" :size="11" />{{ vaultLabel }}
         </span>
       </div>
     </header>
@@ -681,7 +726,14 @@ onBeforeUnmount(() => {
 
       <!-- 切换式侧栏：同时只显示一个面板（U14） -->
       <aside class="side" :style="{ width: sidebarWidth + 'px' }">
-        <template v-if="plannedNav">
+        <template v-if="isVaultNav">
+          <div class="side-head">
+            <span class="label">保险库</span>
+          </div>
+          <VaultPanel @changed="refreshVault" />
+        </template>
+
+        <template v-else-if="plannedNav">
           <div class="side-head">
             <span class="label">{{ sideLabel }}</span>
           </div>

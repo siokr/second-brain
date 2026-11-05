@@ -70,14 +70,21 @@ export function generateRecoveryCode(): { words: string[]; text: string } {
   return { words, text: formatRecoveryCode(words) }
 }
 
-/** 编号格式：` 1. able   2. about ...`，每行 4 个，抄的时候不容易串行 */
+/**
+ * 编号格式：` 1. able`，**每行 2 个**。
+ *
+ * 为什么是 2 个而不是 4 个：这个字符串显示在 280px 宽的侧栏里（S8.3 实测）。
+ * 每行 4 个时，第 3、4 个词会被切在可视区外——用户看到 12 个词里只有 6 个完整，
+ * 抄下来必然缺词。而恢复码抄错等于永久丢数据。
+ * 每行 2 个在 280px 里放得下，且上下排布更像「一张纸」，抄的时候不容易串行。
+ */
 export function formatRecoveryCode(words: readonly string[]): string {
   const SEPARATOR = '  '
   const lines: string[] = []
-  for (let i = 0; i < words.length; i += 4) {
-    const chunk = words.slice(i, i + 4)
+  for (let i = 0; i < words.length; i += 2) {
+    const chunk = words.slice(i, i + 2)
     lines.push(
-      chunk.map((w, j) => `${String(i + j + 1).padStart(2, ' ')}. ${w.padEnd(10, ' ')}`).join(SEPARATOR)
+      chunk.map((w, j) => `${String(i + j + 1).padStart(2, ' ')}. ${w.padEnd(9, ' ')}`).join(SEPARATOR)
     )
   }
   return lines.join('\n')
