@@ -21,6 +21,7 @@ import VaultPanel from './components/VaultPanel.vue'
 import ExportPanel from './components/ExportPanel.vue'
 import SearchPanel from './components/SearchPanel.vue'
 import GraphPanel from './components/GraphPanel.vue'
+import TreeSuggester from './components/TreeSuggester.vue'
 import RolePalette from './components/RolePalette.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import TemplateModal from './components/TemplateModal.vue'
@@ -64,6 +65,8 @@ const templateEditing = ref<Template | null>(null)
 const aiStatus = ref<AiStatus | null>(null)
 const aiOpen = ref(false)
 const importOpen = ref(false)
+/** S13：建议树面板（角色下 0 个分支时从空状态打开） */
+const treeSuggesterOpen = ref(false)
 const mirrorStatus = ref<MirrorStatus | null>(null)
 const mirrorBusy = ref(false)
 const aiBusy = ref(false)
@@ -710,9 +713,30 @@ async function onImported(): Promise<void> {
   })
 }
 
-/** AI 确认入库后：跳到条目所在分支并直接打开它 */
-async function onAiApplied(entry: Entry): Promise<void> {
+/**
+ * 建议树建好之后（S13）。
+ *
+ * 三件事缺一不可：关面板、刷新分支、跳到第一个新建的分支——
+ * 只关面板的话用户会看到一个还是空白的界面，以为没生效。
+ */
+async function onTreeApplied(firstBranchId: string | null): Promise<void> {
+  treeSuggesterOpen.value = false
   await run(async () => {
+    await loadBranches()
+    if (firstBranchId) {
+      await selectBranch(firstBranchId)
+    }
+  })
+}
+
+/** 空状态里的「手动建第一个」：切到分支树并直接进入新建状态 */
+function startManualBranch(): void {
+  activeNav.value = 'tree'
+  creatingBranch.value = true
+}
+
+/** AI 确认入库后：跳到条目所在分支并直接打开它 */
+async function onAiApplied(entry: Entry): Promise<void> {  await run(async () => {
     if (entry.primaryBranchId !== activeBranchId.value) {
       activeBranchId.value = entry.primaryBranchId
     }
@@ -825,12 +849,15 @@ onBeforeUnmount(() => {
           :sort-key="sortKey"
           :sort-dir="sortDir"
           :accent="accent"
+          :branch-count="branches.length"
           @select="editEntry"
           @sort="toggleSort"
           @new="newEntry"
           @ai="aiOpen = true"
           @import="importOpen = true"
           @select-branch="selectBranch"
+          @suggest-tree="treeSuggesterOpen = true"
+          @create-branch="startManualBranch"
         />
       </aside>
 
@@ -917,6 +944,14 @@ onBeforeUnmount(() => {
       @close="closePalette"
       @select="onPaletteSelect"
       @create="onPaletteCreate"
+    />
+
+    <!-- 建议分支树（S13）：从空状态打开，改完确认才建分支 -->
+    <TreeSuggester
+      :open="treeSuggesterOpen"
+      :role="activeRole"
+      @close="treeSuggesterOpen = false"
+      @applied="onTreeApplied"
     />
 
     <SettingsPanel

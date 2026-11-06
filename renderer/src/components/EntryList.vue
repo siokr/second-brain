@@ -22,6 +22,12 @@ const props = defineProps<{
    * wide  = 原来的四列宽表
    */
   variant?: 'panel' | 'wide'
+  /**
+   * 这个角色下有几个分支（S13）。
+   * 0 个时列表里不该只写「还没有条目」——用户真正卡住的是「还没建分支」，
+   * 得给他两个能点的下一步：用 AI 起一棵树 / 手动建第一个。
+   */
+  branchCount?: number
 }>()
 
 const emit = defineEmits<{
@@ -31,6 +37,8 @@ const emit = defineEmits<{
   (event: 'ai'): void
   (event: 'import'): void
   (event: 'select-branch', branchId: string): void
+  (event: 'suggest-tree'): void
+  (event: 'create-branch'): void
 }>()
 
 const SORT_LABEL: Record<'title' | 'updated' | 'fields', string> = {
@@ -98,7 +106,17 @@ function cycleSort(): void {
           <span class="sec" :class="SECURITY_CLASS[entry.security]">{{ SECURITY_LABEL[entry.security] }}</span>
         </span>
       </button>
-      <p v-if="!entries.length" class="empty">这个分支还没有条目</p>
+      <p v-if="!entries.length && branchCount === 0" class="empty first-run">
+        <span class="first-run-title">这个角色还没有分支</span>
+        <span class="first-run-hint">分支是放记忆的抽屉，先建一个才能记东西。</span>
+        <button type="button" class="btn-primary" @click="emit('suggest-tree')">
+          用 AI 起一棵树
+        </button>
+        <button type="button" class="btn-secondary" @click="emit('create-branch')">
+          手动建第一个
+        </button>
+      </p>
+      <p v-else-if="!entries.length" class="empty">这个分支还没有条目</p>
     </div>
 
     <!-- 四列宽表 -->
@@ -376,6 +394,29 @@ function cycleSort(): void {
 .empty {
   padding: 16px 14px;
   font-size: 11px;
+  color: var(--dim);
+}
+
+/* 首次使用的空状态（S13）：不是一句话，是两个能点的下一步 */
+.empty.first-run {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 10px;
+  padding: 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 6px;
+}
+
+.first-run-title {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.first-run-hint {
+  font-size: 10.5px;
+  line-height: 1.6;
   color: var(--dim);
 }
 </style>
