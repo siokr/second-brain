@@ -135,6 +135,26 @@
 - **风险**：GitHub 若更换 IP，推送会再次失败，需重新指定可达 IP；`/etc/hosts` 需管理员权限，未采用。
 - **待办**：若长期不稳定，考虑改用 SSH over 443（`ssh.github.com:443`，已验证端口可达），但需生成并上传 SSH key。
 - **状态更新（2026-11-01）**：用户更换网络后 `github.com:443` 直连恢复（HTTP 200，约 1.2s），该 `http.curloptResolve` 配置**已删除**（`git config --unset` 已核实为空），当前推送走 HTTPS 直连。上面这段绕行只作为「再次断连时」的备用手段保留，不再是当前状态。
+- **状态更新（2026-11-06）：改用 SSH over 443，curl resolve 退场。**
+  当天 `github.com` 又连不上：系统 DNS（223.5.5.5）给 `20.205.243.166`，
+  该地址 443 时通时不通（TCP 建连 21 秒超时，或 `Recv failure: Connection was reset`），
+  而 `api.github.com` / `codeload.github.com` / `ssh.github.com:443` 一直正常。
+  同网段扫下来 `140.82.112.3`、`140.82.114.3`、`20.27.177.113` 也时通时断——
+  **不是某个 IP 被封，而是连接被概率性丢弃，重试就能过**。
+  - 做法：`~/.ssh/config` 里把 `github.com` 映射到 `ssh.github.com:443`
+    （`HostName ssh.github.com` / `Port 443`），`origin` 改成
+    `git@github.com:siokr/second-brain.git`。**不依赖任何 GitHub IP**，
+    也不用每次记 `-c http.curloptResolve=…`。
+  - 前提：公钥在账号里。这台机器的 token scope 是 `gist, repo, workflow`，
+    **没有 `admin:public_key`**（本文件上面「不授予该 scope」的决定仍然生效），
+    所以不能用 API 代传，必须用户自己在网页/手机上点一次。
+    `second-b-dsh` 已于 2026-11-06 手动登记。
+  - 验证：`ssh -T git@github.com` → `Hi siokr!`；
+    `git ls-remote --heads origin`，以及一次「推临时分支 → 确认远端存在 → 删除」的完整往返都通过。
+  - **仍然可能失败**：连接是概率性丢包，遇到 `Connection reset` / 超时**先重试**，
+    不要立刻改配置。真要救急才回到 `-c http.curloptResolve=github.com:443:<可达 IP>`。
+  - 仍然是**本机配置**（`~/.ssh/config` + remote URL），与协作者无关；
+    删掉 `~/.ssh/config` 即回落到默认 22 端口，不存在改不回来的情况。
 
 ### D26｜本机环境：工作区文件的 Low 完整性标签会让 Electron GPU 进程起不来
 - **现象**：`npm run dev` 中 Vite 正常，Electron 启动后连续报
