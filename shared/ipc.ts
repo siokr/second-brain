@@ -89,7 +89,9 @@ export const IPC = {
   BACKUP_SET_PASSWORD: 'backup:set-password',
   BACKUP_CLEAR_PASSWORD: 'backup:clear-password',
   BACKUP_UPDATE: 'backup:update',
-  BACKUP_RUN: 'backup:run'
+  BACKUP_RUN: 'backup:run',
+
+  SEARCH_RUN: 'search:run'
 } as const
 
 export interface CreateRolePayload {
@@ -308,6 +310,9 @@ export interface BridgeApi {
   backupClearPassword(): Promise<{ ok: true } | VaultFailure>
   backupUpdate(patch: { enabled?: boolean; hour?: number; keep?: number }): Promise<BackupUpdateOutcome>
   backupRun(): Promise<BackupRunResult>
+
+  /* 检索（S11） */
+  searchRun(payload: SearchPayload): Promise<SearchOutcome>
 }
 
 /* ── 保险库（S8.3）─────────────────────────────────────────
@@ -492,4 +497,44 @@ export type BackupUpdateOutcome =
 
 export type BackupRunResult =
   | { ok: true; message: string; file: string | null; verifyOk: boolean; verifyProblem: string | null }
+  | VaultFailure
+
+/* ── 检索（S11）────────────────────────────────────────── */
+
+export interface SearchFieldFilterPayload {
+  key: string
+  op: 'eq' | 'gt' | 'lt' | 'gte' | 'lte' | 'contains'
+  value: string | number | boolean
+}
+
+export interface SearchPayload {
+  query: string
+  fieldFilters?: SearchFieldFilterPayload[]
+  limit?: number
+  branchIds?: string[]
+}
+
+export interface SearchHitView {
+  entryId: string
+  branchId: string
+  branchPath: string
+  roleName: string
+  title: string
+  snippet: string
+  matchedIn: string[]
+  security: SecurityLevel
+  createdAt: number
+}
+
+export type SearchOutcome =
+  | {
+      ok: true
+      hits: SearchHitView[]
+      scanned: number
+      skippedBranches: number
+      skippedEntries: number
+      /** false = 有加密分支因锁定未搜索 */
+      complete: boolean
+      message: string
+    }
   | VaultFailure

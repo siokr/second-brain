@@ -25,6 +25,7 @@ import {
   backupBeforeQuit
 } from './backup/scheduler'
 import { registerBackupIpc } from './ipc/backup'
+import { registerSearchIpc } from './ipc/search'
 
 /** electron-vite 在 dev 模式下注入；打包后为空。 */
 const DEV_SERVER_URL = process.env['ELECTRON_RENDERER_URL']
@@ -203,6 +204,12 @@ function registerIpc(): void {
 
   /* 保险库（S8.3）。延迟取 vault：它在 openDatabase 里才创建，
    * 而 registerIpc 可能早于它被调用（打开库失败时 vault 为 null）。 */
+  registerSearchIpc({
+    getRepos: () => database?.repos ?? null,
+    /* 只报告状态，不要求解锁：锁定时加密分支会被跳过并计数 */
+    isVaultLocked: () => Boolean(vault && !vault.unlocked)
+  })
+
   registerBackupIpc({
     getStore: () => backupStore,
     getBackupsRoot: () => join(app.getPath('userData'), 'backups')

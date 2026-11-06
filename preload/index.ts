@@ -73,7 +73,9 @@ const bridge: BridgeApi = {
   backupSetPassword: (password) => ipcRenderer.invoke(IPC.BACKUP_SET_PASSWORD, password),
   backupClearPassword: () => ipcRenderer.invoke(IPC.BACKUP_CLEAR_PASSWORD),
   backupUpdate: (patch) => ipcRenderer.invoke(IPC.BACKUP_UPDATE, patch),
-  backupRun: () => ipcRenderer.invoke(IPC.BACKUP_RUN)
+  backupRun: () => ipcRenderer.invoke(IPC.BACKUP_RUN),
+
+  searchRun: (payload) => ipcRenderer.invoke(IPC.SEARCH_RUN, payload)
 }
 
 if (process.contextIsolated) {

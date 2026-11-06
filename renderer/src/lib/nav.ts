@@ -57,7 +57,8 @@ export const NAV_ITEMS: readonly NavItem[] = [
     key: 'search',
     icon: 'search',
     label: '搜索',
-    slice: 'S11 关键词检索',
+    // S11 起是真实面板
+    slice: null,
     detail: '全库搜索标题 / 正文 / 字段值，加字段筛选（如「抽数 > 50 且 got = false」）。语义检索留到 M2。'
   },
   {

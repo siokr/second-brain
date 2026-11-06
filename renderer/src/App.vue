@@ -19,6 +19,7 @@ import NavIcon from './components/NavIcon.vue'
 import PlannedPanel from './components/PlannedPanel.vue'
 import VaultPanel from './components/VaultPanel.vue'
 import ExportPanel from './components/ExportPanel.vue'
+import SearchPanel from './components/SearchPanel.vue'
 import RolePalette from './components/RolePalette.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import TemplateModal from './components/TemplateModal.vue'
@@ -127,6 +128,7 @@ const plannedNav = computed(() => isPlanned(activeNav.value))
 const isTreeNav = computed(() => activeNav.value === 'tree')
 const isVaultNav = computed(() => activeNav.value === 'vault')
 const isExportNav = computed(() => activeNav.value === 'export')
+const isSearchNav = computed(() => activeNav.value === 'search')
 const sideLabel = computed(() => {
   switch (activeNav.value) {
     case 'memory':
@@ -276,6 +278,30 @@ async function selectBranch(branchId: string): Promise<void> {
 }
 
 /* ── S4.6 结构行为（U14–U20）────────────────────────────── */
+
+/**
+ * 从搜索结果打开一条条目（S11）。
+ *
+ * 必须做三件事：
+ * 1. 切到那条条目所在的分支（否则列表里看不到它）
+ * 2. 切到「记忆」导航（否则搜索面板还占着侧栏）
+ * 3. 打开编辑器
+ *
+ * 少任何一步，用户点了搜索结果会觉得"没反应"。
+ */
+async function openFromSearch(entryId: string, branchId: string): Promise<void> {
+  await selectBranch(branchId)
+  const found = entries.value.find((item) => item.id === entryId)
+  if (found) {
+    activeNav.value = 'memory'
+    await editEntry(found)
+  } else {
+    /* 条目在当前分支的列表里没找到（可能超过 200 条上限）：
+     * 提示用户，而不是静默什么也不做。 */
+    console.warn('[search] 该条目不在当前分支列表里', entryId)
+  }
+}
+
 
 /** 切换左栏功能 = 换侧栏内容（同时只显示一个，U14） */
 function selectNav(key: NavKey): void {
@@ -728,7 +754,14 @@ onBeforeUnmount(() => {
 
       <!-- 切换式侧栏：同时只显示一个面板（U14） -->
       <aside class="side" :style="{ width: sidebarWidth + 'px' }">
-        <template v-if="isExportNav">
+        <template v-if="isSearchNav">
+          <div class="side-head">
+            <span class="label">搜索</span>
+          </div>
+          <SearchPanel @open-entry="openFromSearch" />
+        </template>
+
+        <template v-else-if="isExportNav">
           <div class="side-head">
             <span class="label">导出</span>
           </div>
