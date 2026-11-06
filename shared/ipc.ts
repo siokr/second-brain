@@ -91,7 +91,9 @@ export const IPC = {
   BACKUP_UPDATE: 'backup:update',
   BACKUP_RUN: 'backup:run',
 
-  SEARCH_RUN: 'search:run'
+  SEARCH_RUN: 'search:run',
+
+  GRAPH_LAYOUT: 'graph:layout'
 } as const
 
 export interface CreateRolePayload {
@@ -313,6 +315,9 @@ export interface BridgeApi {
 
   /* 检索（S11） */
   searchRun(payload: SearchPayload): Promise<SearchOutcome>
+
+  /* 关系视图（S12） */
+  graphLayout(): Promise<GraphOutcome>
 }
 
 /* ── 保险库（S8.3）─────────────────────────────────────────
@@ -535,6 +540,58 @@ export type SearchOutcome =
       skippedEntries: number
       /** false = 有加密分支因锁定未搜索 */
       complete: boolean
+      message: string
+    }
+  | VaultFailure
+
+/* ── 关系视图（S12）─────────────────────────────────────────
+ * 坐标在主进程算完再过来：布局是纯数学，有测试守；
+ * 渲染层只负责把 x/y 画成 SVG，不掺"谁该放在哪"的判断。
+ */
+
+export interface GraphNodeView {
+  id: string
+  label: string
+  kind: 'role' | 'branch'
+  roleId: string
+  /** 所属角色名：渲染层按它 hash 出角色色，与左栏/分支树保持同一个颜色 */
+  roleName: string
+  /** 角色自定义色；null = 按角色名 hash */
+  color: string | null
+  security: SecurityLevel
+  entryCount: number
+  depth: number
+  x: number
+  y: number
+  width: number
+  /** 该节点内容读不出来（加密分支 + 保险库锁定） */
+  locked: boolean
+}
+
+export interface GraphEdgeView {
+  id: string
+  kind: 'tree' | 'ref'
+  from: string
+  to: string
+  /** 引用权重 0–1，用来决定线粗 */
+  weight?: number
+  note?: string | null
+  /** 引用指向的条目标题；锁定时为 null（**不用占位串**） */
+  entryTitle?: string | null
+}
+
+export type GraphOutcome =
+  | {
+      ok: true
+      nodes: GraphNodeView[]
+      edges: GraphEdgeView[]
+      bounds: { minX: number; minY: number; maxX: number; maxY: number }
+      /** 布局常量（渲染层按它画框，避免两边各写一套数字） */
+      nodeHeight: number
+      vaultLocked: boolean
+      lockedBranches: number
+      /** 指向已删条目、没画出来的引用数 */
+      skippedRefs: number
       message: string
     }
   | VaultFailure

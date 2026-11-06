@@ -5,13 +5,16 @@
  * 从"角色切换"改成"模式切换"：VS Code 的 Activity Bar 放的是模式不是过滤器，
  * 角色本质是过滤器，改由命令面板（Ctrl+K）承担（U15）。
  *
- * 计划中的图标（S8/S9/S11/S12）现在就显示，暗色 + 右上角小点，
+ * 计划中的图标（`nav.ts` 里 `slice !== null` 的那些）现在就显示，暗色 + 右上角小点，
  * 点了打开说明面板而不是弹窗（U18）。
+ * **全部切片落地后 `slice` 都是 null，`.plan` 就不会再出现**——
+ * 所以这里必须按数据判断，不能再像第一版那样对 2~5 号键写死 `plan` 类，
+ * 否则搜索/保险库/导出都做完了，图标还是灰的、tooltip 还是「搜索（null）」。
  */
 import { computed } from 'vue'
 import type { Role } from '@shared/domain'
 import { roleColor, roleInitial } from '../lib/colors'
-import { NAV_ITEMS, type NavKey } from '../lib/nav'
+import { NAV_ITEMS, isPlanned, type NavItem, type NavKey } from '../lib/nav'
 import NavIcon from './NavIcon.vue'
 
 const props = defineProps<{
@@ -33,53 +36,34 @@ const avatarLetter = computed(() => (props.activeRole ? roleInitial(props.active
 const roleTitle = computed(() =>
   props.activeRole ? `切换角色（Ctrl+K）· 当前 ${props.activeRole.name}` : '新建或选择角色（Ctrl+K）'
 )
+
+/** 分组：记忆 / 树 ｜ 搜索 / 关系视图 ｜ 保险库 / 导出（U14 的分隔线位置） */
+const groups = computed(() => [NAV_ITEMS.slice(0, 2), NAV_ITEMS.slice(2, 4), NAV_ITEMS.slice(4)])
+
+/** tooltip：计划中的才写切片名，已实现的只写功能名（不要出现「搜索（null）」） */
+function navTitle(item: NavItem): string {
+  return isPlanned(item.key) ? `${item.label}（${item.slice}）` : item.label
+}
 </script>
 
 <template>
   <nav class="rail" aria-label="功能导航">
-    <button
-      v-for="item in NAV_ITEMS.slice(0, 2)"
-      :key="item.key"
-      type="button"
-      class="nav-btn"
-      :class="{ on: activeNav === item.key }"
-      :data-nav="item.key"
-      :title="item.label"
-      :aria-current="activeNav === item.key ? 'page' : undefined"
-      @click="emit('select-nav', item.key)"
-    >
-      <NavIcon :name="item.icon" />
-    </button>
-
-    <button
-      v-for="item in NAV_ITEMS.slice(2, 4)"
-      :key="item.key"
-      type="button"
-      class="nav-btn plan"
-      :class="{ on: activeNav === item.key }"
-      :data-nav="item.key"
-      :title="`${item.label}（${item.slice}）`"
-      :aria-current="activeNav === item.key ? 'page' : undefined"
-      @click="emit('select-nav', item.key)"
-    >
-      <NavIcon :name="item.icon" />
-    </button>
-
-    <div class="sep" />
-
-    <button
-      v-for="item in NAV_ITEMS.slice(4)"
-      :key="item.key"
-      type="button"
-      class="nav-btn plan"
-      :class="{ on: activeNav === item.key }"
-      :data-nav="item.key"
-      :title="`${item.label}（${item.slice}）`"
-      :aria-current="activeNav === item.key ? 'page' : undefined"
-      @click="emit('select-nav', item.key)"
-    >
-      <NavIcon :name="item.icon" />
-    </button>
+    <template v-for="(group, index) in groups" :key="index">
+      <div v-if="index > 0" class="sep" />
+      <button
+        v-for="item in group"
+        :key="item.key"
+        type="button"
+        class="nav-btn"
+        :class="{ on: activeNav === item.key, plan: isPlanned(item.key) }"
+        :data-nav="item.key"
+        :title="navTitle(item)"
+        :aria-current="activeNav === item.key ? 'page' : undefined"
+        @click="emit('select-nav', item.key)"
+      >
+        <NavIcon :name="item.icon" />
+      </button>
+    </template>
 
     <div class="spacer" />
 

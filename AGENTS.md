@@ -81,6 +81,9 @@
 | 30 天免密必须能失效（过期/锁定/换机器） | `npm run verify:s83` ①—⑦ + `npm run mutate:s83`（7 条变异） |
 | 恢复码必须能抄全（每行 2 词） | `npm run verify:s82`「每行恰好 2 个词」+ 实拍 `docs/assets/s83-2-recovery.png` |
 | 守卫规则自己真的会报错 | `npm run mutate:guards`（7 条规则逐个放回错） |
+| 关系图布局确定性（同库同图）/ 不重叠 / 父子居中 | `npm run verify:s12`（99 项断言）+ `npm run mutate:s12`（22 条变异） |
+| 新建角色 / 分支的顺序稳定（sort 相同也不能乱） | `npm run verify:s12`「不传 sort → 按创建顺序排」+「sort 和时间都相同 → 按 id 兜底」 |
+| 大分支的条目数不受 200 上限影响 | `npm run verify:s12`「图上的条目数必须是 205，不是 200」 |
 
 ---
 
@@ -119,7 +122,12 @@
 - **S8.1 已存档**（`74d989f`、`a3ff1f3`）：`main/crypto` 真实现——scrypt(异步,N=2^15,r=8,p=3) / AES-256-GCM 字段密封(`sbenc:v1:`) / 两级密钥链 / `fields` 按 key 密封(JSON 无损往返)。守卫 `check:crypto` 10 条规则 + 变异 11 条。**零调用方**，尚未接入仓储
 - **S8.2 已存档**（`a87cc1e`）：恢复码 12 词 / 256 词表（冻结指纹守）+ 校验字节 + `vault.json` v2 两层密钥链（密码与恢复码各派生一把 KEK 包裹同一把随机 masterKey）+ `RecoveryError` 独立提示。验收 177 项 + 变异 6 条
 - **S8.3 已实现，等确认后存档**：`main/vault/session.ts`（30 天免密，safeStorage 加密落盘、过期即删、锁定即删）+ `main/ipc/vault.ts`（8 个通道，主密钥永不过桥）+ `VaultPanel.vue`（设置 / 抄恢复码并强制重输 / 解锁 / 恢复码解锁 / 改密码 / 立即锁定）+ 顶部锁定徽标接真实状态。验收 33 项 + 变异 7 条 + 四张实拍
-- **下一步**：S8.4 把加密接进仓储（`sealFields`/`openFields` 接口已定）+ 存量明文一次性迁移（迁移前必须先备份，见 D31 的明文备份边界）
+- **S8.4 已存档**（`31ce90f`）：加密接进仓储（`main/repos/entries.ts` 读写四象限、`main/vault/entry-crypto.ts` 懒适配器）+ 存量明文一次性迁移（`main/vault/migrate.ts`：先备份 → 逐条加密 → 全量字节级复核 → 通过才删明文备份）。验收 55 + 54 项 + 变异 10 + 8 条
+- **S9 已存档**（`321dd39`）：`main/export`（Markdown / JSON / `.vault` 加密包）+ 系统保存对话框。明文导出二次确认 + 「不再受保护」警示；锁定时加密分支跳过但**显式计数并报告**。验收 72 项 + 变异 8 条
+- **S10 已实现，等确认后存档**：加密备份包 `sbbak:1`（`.db` + `vault.json` 一起打，DEK 被备份密码与恢复码各包一次）、创建后**还原到临时目录逐表比对**才算成功、明文中间快照删除、滚动保留只碰 `.sbbak` 目录；调度 = 10 分钟 tick + 退出前备份（`before-quit` 拦一次，60 秒超时兜底）；备份密码走 safeStorage。验收 57 + 41 项 + 变异 8 + 7 条 + 三张实拍
+- **S11 已实现，等确认后存档**：`main/search`（明文分支走 SQL、加密分支解锁后在内存里搜，**两条路径共用 `matchesEntry` 一个判定**）+ 字段筛选（eq/gt/lt/gte/lte/contains）+ `SearchPanel.vue`。锁定分支跳过时 `complete: false` 并说明缺了多少。验收 66 项 + 变异 8 条 + 两张实拍
+- **S12 已实现，等确认后存档**：`main/graph/layout.ts`（确定性分层树：父子居中、节点不重叠、角色并排、引用弧线）+ `main/graph/index.ts`（装配，锁定时节点照画只藏标题）+ `graph:layout` 通道 + `GraphPanel.vue`（纯手写 SVG，1:1 出图最多放大 1.5 倍，点节点跳到该分支）。顺带修了排序稳定性（`ORDER BY … , id ASC` 兜底 + 新建对象 `MAX(sort)+1`）。验收 99 项 + 变异 22 条 + 三张实拍。决策见 D32
+- **下一步**：S13 首次启动 AI 建议树（新建角色 → AI 给一棵可改的树）
 - **已冻结**：M1 功能清单（见 `docs/m1-plan.md`）。新需求一律进 M2，不插队。
 - **本机环境注意**：工作区文件的 Low 完整性标签会让 Electron GPU 进程起不来，修法见 `docs/decisions-memory-system.md` D26
 

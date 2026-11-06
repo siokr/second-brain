@@ -75,7 +75,9 @@ const bridge: BridgeApi = {
   backupUpdate: (patch) => ipcRenderer.invoke(IPC.BACKUP_UPDATE, patch),
   backupRun: () => ipcRenderer.invoke(IPC.BACKUP_RUN),
 
-  searchRun: (payload) => ipcRenderer.invoke(IPC.SEARCH_RUN, payload)
+  searchRun: (payload) => ipcRenderer.invoke(IPC.SEARCH_RUN, payload),
+
+  graphLayout: () => ipcRenderer.invoke(IPC.GRAPH_LAYOUT)
 }
 
 if (process.contextIsolated) {

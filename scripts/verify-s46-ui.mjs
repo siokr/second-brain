@@ -607,46 +607,68 @@ const afterPick = await ev(`({
 check('浮层树选完即关', afterPick.floatGone === true)
 check('选完分支后编辑器分支名变了', afterPick.branchPill === picked, `${picked} → ${afterPick.branchPill}`)
 
-/* ── 9. 计划中面板 ─────────────────────────────────────── */
+/* ── 9. 各导航面板 ──────────────────────────────────────
+ * 历史：S4.6 时只有记忆/树是真的，S8/S9/S11/S12 点了打开 `.planned` 说明面板。
+ * 2026-11-06 全部落地，这里改成验「点开就是真面板」，
+ * 并守住「已经没有计划中图标」——否则导航会一直灰着、tooltip 一直是「搜索（null）」。 */
 await ev(`document.querySelectorAll(".rail .nav-btn[data-nav]")[2]?.click()`)
-await sleep(300)
-const planned = await ev(`(() => {
-  const panel = document.querySelector('.planned')
-  if (!panel) return { open: false }
-  const text = panel.innerText
+await sleep(400)
+const searchPanel = await ev(`(() => {
+  const panel = document.querySelector('.search')
   return {
-    open: true,
-    hasS11: text.includes('S11'),
-    hasTitle: text.includes('搜索'),
-    hasDetail: text.includes('字段筛选') || text.includes('全库搜索'),
-    isAlert: text.includes('alert'),
-    sideWidth: Math.round(document.querySelector('.side').getBoundingClientRect().width)
+    open: Boolean(panel),
+    planned: Boolean(document.querySelector('.planned')),
+    hasInput: Boolean(panel && panel.querySelector('input'))
   }
 })()`)
-check('点搜索图标打开计划中面板（不是 alert）', planned.open === true && planned.isAlert === false)
-check('面板写明是 S11 关键词检索', planned.hasS11 === true && planned.hasTitle === true)
-check('面板写清做什么', planned.hasDetail === true)
+check('点搜索图标打开真实搜索面板（不是计划中面板）', searchPanel.open === true && searchPanel.planned === false)
+check('搜索面板有输入框', searchPanel.hasInput === true)
 
 const plannedIcons = await ev(`(() => {
   // 只数带 data-nav 的功能键：.nav-btn 里还有设置齿轮，是 6 个功能 + 1 个设置
   const funcs = document.querySelectorAll('.rail .nav-btn[data-nav]').length
   const plan = document.querySelectorAll('.rail .nav-btn.plan').length
-  const hasDot = getComputedStyle(document.querySelector('.rail .nav-btn.plan'), '::after').content
-  return { plan, funcs, hasDot }
+  const titles = [...document.querySelectorAll('.rail .nav-btn[data-nav]')].map((b) => b.title)
+  return { plan, funcs, titles }
 })()`)
-check('功能图标 6 个（4 计划中 + 2 可用）', plannedIcons.funcs === 6, `${plannedIcons.funcs} 个功能键`)
-check('计划中图标 4 个（S11/S12/S8/S9）', plannedIcons.plan === 4, `${plannedIcons.plan}`)
-check('计划中图标右上角有小点', plannedIcons.hasDot !== 'none' && plannedIcons.hasDot !== 'normal', String(plannedIcons.hasDot))
+check('功能图标 6 个', plannedIcons.funcs === 6, `${plannedIcons.funcs} 个功能键`)
+check(
+  'M1 的导航面板全部落地，没有「计划中」图标了',
+  plannedIcons.plan === 0,
+  `${plannedIcons.plan} 个计划中`
+)
+check(
+  'tooltip 里不出现 null',
+  plannedIcons.titles.every((t) => t && !t.includes('null')),
+  plannedIcons.titles.join(' / ')
+)
 
 /* 保险库 / 导出也各有一块 */
 await ev(`document.querySelectorAll(".rail .nav-btn[data-nav]")[4]?.click()`)
-await sleep(240)
-const vaultPanel = await ev(`document.querySelector('.planned')?.innerText ?? ''`)
-check('保险库面板写明 S8', vaultPanel.includes('S8') && vaultPanel.includes('Argon2id'), vaultPanel.split('\\n')[0] ?? '')
+await sleep(420)
+const vaultPanel = await ev(`document.querySelector('.vault')?.innerText ?? ''`)
+check('保险库面板是真面板', /保险库|主密码/.test(vaultPanel), vaultPanel.split('\\n')[0] ?? '')
 await ev(`document.querySelectorAll(".rail .nav-btn[data-nav]")[5]?.click()`)
-await sleep(240)
-const exportPanel = await ev(`document.querySelector('.planned')?.innerText ?? ''`)
-check('导出面板写明 S9 + 三种格式', exportPanel.includes('S9') && exportPanel.includes('vault'), exportPanel.split('\\n')[0] ?? '')
+await sleep(420)
+const exportPanel = await ev(`document.querySelector('.export')?.innerText ?? ''`)
+check('导出面板是真面板且给出三种格式', exportPanel.includes('Markdown') && exportPanel.includes('JSON') && exportPanel.includes('加密包'), exportPanel.split('\\n')[0] ?? '')
+
+/* 关系视图：占满整行（不显示侧栏），因为 280px 里画不出能读的树（S12 / D32） */
+await ev(`document.querySelectorAll(".rail .nav-btn[data-nav]")[3]?.click()`)
+await sleep(800)
+const graphPanel = await ev(`(() => {
+  const panel = document.querySelector('.graph')
+  const side = document.querySelector('.side')
+  const canvas = document.querySelector('.graph .canvas, .graph .empty')
+  return {
+    open: Boolean(panel),
+    hasSide: Boolean(side),
+    canvasWidth: canvas ? Math.round(canvas.getBoundingClientRect().width) : 0
+  }
+})()`)
+check('点关系视图打开真实面板', graphPanel.open === true)
+check('关系视图不显示侧栏（图要横向空间）', graphPanel.hasSide === false)
+check('关系图画布吃掉整行宽度（>1000px）', graphPanel.canvasWidth > 1000, `${graphPanel.canvasWidth}px`)
 
 /* ── 10. 按钮四层分级 ──────────────────────────────────── */
 await ev(`document.querySelectorAll(".rail .nav-btn[data-nav]")[0]?.click()`)

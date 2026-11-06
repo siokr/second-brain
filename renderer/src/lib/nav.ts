@@ -65,8 +65,9 @@ export const NAV_ITEMS: readonly NavItem[] = [
     key: 'graph',
     icon: 'graph',
     label: '关系视图',
-    slice: 'S12 基础 2D 关系视图',
-    detail: '分支树 + 旁支引用连线的可视化。粒子连线大脑在 M2，这里只做够看即可的 2D。'
+    // S12 起是真实面板
+    slice: null,
+    detail: '分支树 + 旁支引用连线的可视化。确定性分层布局：同一个库每次画同一张图，点节点直接跳到该分支。粒子连线大脑在 M2。'
   },
   {
     key: 'vault',

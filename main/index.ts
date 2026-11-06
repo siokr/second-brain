@@ -26,6 +26,7 @@ import {
 } from './backup/scheduler'
 import { registerBackupIpc } from './ipc/backup'
 import { registerSearchIpc } from './ipc/search'
+import { registerGraphIpc } from './ipc/graph'
 
 /** electron-vite 在 dev 模式下注入；打包后为空。 */
 const DEV_SERVER_URL = process.env['ELECTRON_RENDERER_URL']
@@ -213,6 +214,12 @@ function registerIpc(): void {
   registerBackupIpc({
     getStore: () => backupStore,
     getBackupsRoot: () => join(app.getPath('userData'), 'backups')
+  })
+
+  /* 关系视图（S12）：只读。锁定时节点照画，只是引用连线上没有标题 */
+  registerGraphIpc({
+    getRepos: () => database?.repos ?? null,
+    isVaultLocked: () => Boolean(vault && !vault.unlocked)
   })
 
   registerExportIpc({

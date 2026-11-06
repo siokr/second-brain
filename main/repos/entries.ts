@@ -41,6 +41,14 @@ export interface EntryRepo {
    * 走 COUNT(*) 而不是 listByBranch().length：后者有 200 条上限，会数少。
    */
   countByRole(roleId: string): number
+  /**
+   * 某个分支下的条目数（S12 关系图的节点标注用）。
+   *
+   * 和 `countByRole` 同一个理由：不能用 `listByBranch().length` ——
+   * 那个默认上限 200 条，分支一大就把数报少。图上写"3 条"实际有 500 条，
+   * 用户没法从数字发现自己被误导了。
+   */
+  countByBranch(branchId: string): number
   update(id: string, patch: UpdateEntryInput): Entry
   softDelete(id: string): void
 }
@@ -320,6 +328,17 @@ export function createEntryRepo(
             WHERE er.role_id = :roleId AND e.deleted_at IS NULL`
         )
         .get<{ n: number }>({ roleId })
+      return row ? Number(row.n) : 0
+    },
+
+    countByBranch(branchId) {
+      const row = db
+        .prepare(
+          `SELECT COUNT(*) AS n
+             FROM entry
+            WHERE primary_branch_id = :branchId AND deleted_at IS NULL`
+        )
+        .get<{ n: number }>({ branchId })
       return row ? Number(row.n) : 0
     },
 

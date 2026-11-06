@@ -20,6 +20,7 @@ import PlannedPanel from './components/PlannedPanel.vue'
 import VaultPanel from './components/VaultPanel.vue'
 import ExportPanel from './components/ExportPanel.vue'
 import SearchPanel from './components/SearchPanel.vue'
+import GraphPanel from './components/GraphPanel.vue'
 import RolePalette from './components/RolePalette.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import TemplateModal from './components/TemplateModal.vue'
@@ -129,6 +130,7 @@ const isTreeNav = computed(() => activeNav.value === 'tree')
 const isVaultNav = computed(() => activeNav.value === 'vault')
 const isExportNav = computed(() => activeNav.value === 'export')
 const isSearchNav = computed(() => activeNav.value === 'search')
+const isGraphNav = computed(() => activeNav.value === 'graph')
 const sideLabel = computed(() => {
   switch (activeNav.value) {
     case 'memory':
@@ -300,6 +302,18 @@ async function openFromSearch(entryId: string, branchId: string): Promise<void> 
      * 提示用户，而不是静默什么也不做。 */
     console.warn('[search] 该条目不在当前分支列表里', entryId)
   }
+}
+
+
+/**
+ * 从关系视图点一个分支节点（S12）。
+ *
+ * 和搜索结果同一个道理：只切分支不切导航，用户还停在关系图上，
+ * 会觉得"点了没反应"。所以两件事一起做：切分支 + 切到「记忆」。
+ */
+async function openFromGraph(branchId: string): Promise<void> {
+  await selectBranch(branchId)
+  activeNav.value = 'memory'
 }
 
 
@@ -752,8 +766,10 @@ onBeforeUnmount(() => {
         @open-palette="openPalette($event)"
       />
 
-      <!-- 切换式侧栏：同时只显示一个面板（U14） -->
-      <aside class="side" :style="{ width: sidebarWidth + 'px' }">
+      <!-- 切换式侧栏：同时只显示一个面板（U14）
+           关系视图例外：图需要横向空间，280px 里画不出可读的树，
+           所以它占满整行，不显示侧栏（S12） -->
+      <aside v-if="!isGraphNav" class="side" :style="{ width: sidebarWidth + 'px' }">
         <template v-if="isSearchNav">
           <div class="side-head">
             <span class="label">搜索</span>
@@ -819,7 +835,11 @@ onBeforeUnmount(() => {
       </aside>
 
       <!-- 编辑器：inspector 打开时用 padding-right 让出 300px（U19：让出，不是盖上） -->
-      <main class="center" :class="{ 'insp-open': inspectorOpen }">
+      <main class="center" :class="{ 'insp-open': inspectorOpen && !isGraphNav }">
+        <!-- 关系视图占满整行（S12）：图要横向空间，280px 里画不出能读的树 -->
+        <GraphPanel v-if="isGraphNav" @open-branch="openFromGraph" />
+
+        <template v-else>
         <EntryEditor
           :title="draft.title"
           :body-md="draft.bodyMd"
@@ -884,6 +904,7 @@ onBeforeUnmount(() => {
           @rename="renameBranch"
           @delete="deleteBranch"
         />
+        </template>
       </main>
     </div>
 

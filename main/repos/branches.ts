@@ -46,7 +46,7 @@ export function createBranchRepo(db: Database, now: () => number): BranchRepo {
   function childrenOf(parentId: string): Branch[] {
     return camelizeAll<Branch>(
       db
-        .prepare('SELECT * FROM branch WHERE parent_id = :parentId AND deleted_at IS NULL ORDER BY sort ASC, created_at ASC')
+        .prepare('SELECT * FROM branch WHERE parent_id = :parentId AND deleted_at IS NULL ORDER BY sort ASC, created_at ASC, id ASC')
         .all({ parentId })
     )
   }
@@ -121,6 +121,19 @@ export function createBranchRepo(db: Database, now: () => number): BranchRepo {
       const id = randomUUID()
       const ts = now()
 
+      /* 不传 sort = 排到同级最后。默认给 0 会让同一层的分支挤在一个 sort 上，
+       * 顺序只能靠 id 兜底 —— 用户按 A、B、C 建三个分支，看到的却是随机排列。
+       * 存量数据不动，只有新建的往后排。 */
+      const next =
+        input.sort ??
+        (db
+          .prepare(
+            `SELECT COALESCE(MAX(sort), -1) + 1 AS n
+               FROM branch
+              WHERE role_id = :roleId AND parent_id IS :parentId AND deleted_at IS NULL`
+          )
+          .get<{ n: number }>({ roleId: input.roleId, parentId: input.parentId ?? null })?.n ?? 0)
+
       db.prepare(
         `INSERT INTO branch
            (id, role_id, parent_id, name, template_id, security, security_override, crypto_ref, sort, created_at, updated_at)
@@ -135,7 +148,7 @@ export function createBranchRepo(db: Database, now: () => number): BranchRepo {
           templateId: input.templateId ?? null,
           security,
           securityOverride: override,
-          sort: input.sort ?? 0,
+          sort: Number(next),
           ts
         })
       )
@@ -148,7 +161,7 @@ export function createBranchRepo(db: Database, now: () => number): BranchRepo {
     listByRole(roleId) {
       return camelizeAll<Branch>(
         db
-          .prepare('SELECT * FROM branch WHERE role_id = :roleId AND deleted_at IS NULL ORDER BY sort ASC, created_at ASC')
+          .prepare('SELECT * FROM branch WHERE role_id = :roleId AND deleted_at IS NULL ORDER BY sort ASC, created_at ASC, id ASC')
           .all({ roleId })
       )
     },
