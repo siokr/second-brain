@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { SECURITY_RANK, type Branch, type SecurityLevel } from '../../shared/domain'
+import type { ProposedBranchNode } from '../../shared/ai'
 import type { Database } from '../db/database'
 import { camelize, camelizeAll, toParams } from '../db/rows'
 
@@ -20,8 +21,22 @@ export interface UpdateBranchInput {
   sort?: number
 }
 
+/** 一棵树：根节点按数组顺序排，子节点跟在各自父节点下面 */
+export interface CreateTreeInput {
+  roleId: string
+  roots: ProposedBranchNode[]
+}
+
 export interface BranchRepo {
   create(input: CreateBranchInput): Branch
+  /**
+   * 一次建一整棵树（S13 的「建议树」确认后入库）。
+   *
+   * 为什么必须是一个方法而不是循环调 `create`：中途失败会留下半棵树，
+   * 而用户看到的是「一半的分支 + 一堆报错」，还得手工删。
+   * 所以整棵树包在一个事务里，任何一步抛错全部回滚。
+   */
+  createTree(input: CreateTreeInput): Branch[]
   get(id: string): Branch | null
   listByRole(roleId: string): Branch[]
   children(parentId: string): Branch[]
@@ -106,7 +121,9 @@ export function createBranchRepo(db: Database, now: () => number): BranchRepo {
     })
   }
 
-  return {
+  /* 先建对象再返回，是为了让 createTree 能复用 create——
+   * 用 `this` 的话，`const { create } = repo` 这种解构一拆就炸。 */
+  const api: BranchRepo = {
     create(input) {
       let inherited: SecurityLevel = 'public'
       if (input.parentId) {
@@ -154,6 +171,39 @@ export function createBranchRepo(db: Database, now: () => number): BranchRepo {
       )
 
       return get(id) as Branch
+    },
+
+    createTree(input) {
+      const roots = input.roots
+      if (roots.length === 0) throw new Error('这棵树是空的，至少留一个分支')
+
+      const created: Branch[] = []
+
+      /* 整棵树一个事务：任何一个节点失败，全部回滚。
+       * 半棵树比没有树更糟——用户得自己找出哪些建了、哪些没建。 */
+      db.transaction(() => {
+        /* sort 用「同级序号」而不是 MAX+1：用户看到的顺序就是传进来的顺序，
+         * 不该因为在后面补建过别的分支而错位。 */
+        const walk = (nodes: ProposedBranchNode[], parentId: string | null): void => {
+          nodes.forEach((node, index) => {
+            const name = node.name.trim()
+            /* 空名字在建到第 N 个时才炸，正好用来证明事务真的回滚了；
+             * 顺带挡住"库里出现一行没有名字的分支"这种界面没法显示的状态 */
+            if (!name) throw new Error('分支名不能为空')
+            const branch = api.create({
+              roleId: input.roleId,
+              parentId,
+              name,
+              sort: index
+            })
+            created.push(branch)
+            if (node.children.length > 0) walk(node.children, branch.id)
+          })
+        }
+        walk(roots, null)
+      })
+
+      return created
     },
 
     get,
@@ -248,4 +298,6 @@ export function createBranchRepo(db: Database, now: () => number): BranchRepo {
 
     softDelete
   }
+
+  return api
 }

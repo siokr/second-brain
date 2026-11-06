@@ -16,6 +16,7 @@ import {
 } from '../../shared/domain'
 import type { AiProposalDraft } from '../../shared/ai'
 import type { ChatClient, ChatMessage } from './client'
+import { parseJsonValue } from './json'
 
 export const MAX_INPUT_CHARS = 4000
 
@@ -102,13 +103,11 @@ export function buildMessages(text: string, context: ExtractContext): ChatMessag
 
 /** 从模型输出里抠出 JSON 对象（容忍 ```json 包裹与前后废话） */
 export function parseJsonObject(content: string): RawProposal {
-  const trimmed = content.trim().replace(/^```(?:json)?/i, '').replace(/```$/i, '')
-  const start = trimmed.indexOf('{')
-  const end = trimmed.lastIndexOf('}')
-  if (start === -1 || end === -1 || end <= start) throw new Error('AI 没有返回 JSON 对象')
-  const parsed = JSON.parse(trimmed.slice(start, end + 1)) as RawProposal
-  if (!parsed || typeof parsed !== 'object') throw new Error('AI 返回的 JSON 不是对象')
-  return parsed
+  const parsed = parseJsonValue(content)
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('AI 返回的 JSON 不是对象')
+  }
+  return parsed as RawProposal
 }
 
 function asString(value: unknown): string | null {

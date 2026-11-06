@@ -45,6 +45,8 @@ const bridge: BridgeApi = {
   saveAiConfig: (payload) => ipcRenderer.invoke(IPC.AI_SAVE_CONFIG, payload),
   aiExtract: (payload) => ipcRenderer.invoke(IPC.AI_EXTRACT, payload),
   aiApply: (payload) => ipcRenderer.invoke(IPC.AI_APPLY, payload),
+  aiSuggestTree: (payload) => ipcRenderer.invoke(IPC.AI_SUGGEST_TREE, payload),
+  applyTree: (payload) => ipcRenderer.invoke(IPC.TREE_APPLY, payload),
 
   pickImportFiles: () => ipcRenderer.invoke(IPC.IMPORT_PICK),
   prepareImport: (payload) => ipcRenderer.invoke(IPC.IMPORT_PREPARE, payload),

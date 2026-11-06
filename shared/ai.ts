@@ -57,3 +57,55 @@ export interface ApplyPayload {
   draft: AiProposalDraft
   roleId: string
 }
+
+/* ── 建议分支树（S13）────────────────────────────────────
+ * AI 只出草稿；用户在界面上改完、点确认，才走 `tree:apply` 入库。
+ */
+
+export interface ProposedBranchNode {
+  name: string
+  children: ProposedBranchNode[]
+}
+
+export interface TreeTemplateView {
+  id: string
+  label: string
+  tree: ProposedBranchNode[]
+}
+
+export interface SuggestTreePayload {
+  roleId: string
+  /** 用户补的一句话描述；可以为空 */
+  hint?: string
+}
+
+export type SuggestTreeResult =
+  | {
+      ok: true
+      tree: ProposedBranchNode[]
+      /** 'template' = AI 用不了，给的是起步模板 */
+      source: 'ai' | 'template'
+      /** 被截断/丢掉的东西，界面上要显示 */
+      notes: string[]
+    }
+  | {
+      ok: false
+      /** NO_KEY = 没配 key（该去设置），FAILED = 调了但失败（可重试） */
+      code: 'NO_KEY' | 'FAILED'
+      reason: string
+      /** AI 用不了时可以直接选的起步模板 */
+      templates: TreeTemplateView[]
+    }
+
+export interface ApplyTreePayload {
+  roleId: string
+  tree: ProposedBranchNode[]
+}
+
+export interface ApplyTreeResult {
+  ok: true
+  /** 建好的分支数（含子分支） */
+  created: number
+  /** 第一个建好的分支 id：界面建完直接跳过去 */
+  firstBranchId: string | null
+}

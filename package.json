@@ -17,7 +17,7 @@
     "verify:s3": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s3.js",
     "verify:s2": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s2.js",
     "verify:s4": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s4.js",
-    "verify": "npm run check:layout && npm run check:crypto && npm run verify:s1 && npm run verify:s3 && npm run verify:s2 && npm run verify:s4 && npm run verify:s6 && npm run verify:s7 && npm run verify:s5 && npm run verify:s80 && npm run verify:s81 && npm run verify:s81:race && npm run verify:s81:electron && npm run verify:s82 && npm run verify:s83 && npm run verify:s84 && npm run verify:s84:migrate && npm run verify:s9 && npm run verify:s10 && npm run verify:s10:schedule && npm run verify:s11 && npm run verify:s12",
+    "verify": "npm run check:layout && npm run check:crypto && npm run verify:s1 && npm run verify:s3 && npm run verify:s2 && npm run verify:s4 && npm run verify:s6 && npm run verify:s7 && npm run verify:s5 && npm run verify:s80 && npm run verify:s81 && npm run verify:s81:race && npm run verify:s81:electron && npm run verify:s82 && npm run verify:s83 && npm run verify:s84 && npm run verify:s84:migrate && npm run verify:s9 && npm run verify:s10 && npm run verify:s10:schedule && npm run verify:s11 && npm run verify:s12 && npm run verify:s13",
     "seed:demo": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/seed-demo.js",
     "verify:s6": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s6.js",
     "verify:s7": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s7.js",
@@ -49,7 +49,9 @@
     "verify:s11": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s11.js",
     "mutate:s11": "node scripts/mutate-s11.mjs",
     "verify:s12": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s12.js",
-    "mutate:s12": "node scripts/mutate-s12.mjs"
+    "mutate:s12": "node scripts/mutate-s12.mjs",
+    "verify:s13": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s13.js",
+    "mutate:s13": "node scripts/mutate-s13.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.19.0",

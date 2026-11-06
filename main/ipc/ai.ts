@@ -8,11 +8,21 @@
 import { ipcMain } from 'electron'
 import { IPC } from '../../shared/ipc'
 import type { AiConfig } from '../../shared/ai'
-import type { ApplyPayload, ExtractPayload, ExtractResult, SaveAiConfigPayload } from '../../shared/ai'
+import type {
+  ApplyPayload,
+  ApplyTreePayload,
+  ApplyTreeResult,
+  ExtractPayload,
+  ExtractResult,
+  SaveAiConfigPayload,
+  SuggestTreePayload,
+  SuggestTreeResult
+} from '../../shared/ai'
 import type { Repositories } from '../repos'
 import type { AiConfigStore } from '../ai/config'
 import { createChatClient, type ChatClient } from '../ai/client'
 import { branchOptions, extractProposal, MAX_INPUT_CHARS, type ExtractContext } from '../ai/extract'
+import { assertTreeShape, suggestTree, TREE_TEMPLATES } from '../ai/tree'
 import { applyDraft, assertAiAllowed } from '../ai/apply'
 
 export interface AiIpcOptions {
@@ -103,5 +113,69 @@ export function registerAiIpc(options: AiIpcOptions): void {
     const roleId = typeof payload?.roleId === 'string' ? payload.roleId : ''
     if (!roleId) throw new Error('先选一个角色')
     return applyDraft({ repos: repos(), roleId }, draft)
+  })
+
+  /**
+   * 建议分支树（S13）。**只出草稿，不落库。**
+   *
+   * AI 用不了的时候不是死路：返回 `ok:false` 时把三套起步模板一起带回去，
+   * 界面可以直接把它们丢进同一个可编辑的树里。
+   */
+  ipcMain.handle(
+    IPC.AI_SUGGEST_TREE,
+    async (_event, payload: SuggestTreePayload): Promise<SuggestTreeResult> => {
+      const roleId = typeof payload?.roleId === 'string' ? payload.roleId : ''
+      if (!roleId) throw new Error('先选一个角色')
+      const role = repos().roles.get(roleId)
+      if (!role) throw new Error('角色不存在（可能刚被删了）')
+
+      const hint = typeof payload?.hint === 'string' ? payload.hint.slice(0, 300) : ''
+
+      const config = await store.status()
+      if (!config.keyConfigured) {
+        return {
+          ok: false,
+          code: 'NO_KEY',
+          reason: '还没有配置 API key。可以去左下角设置里填，或者先用一个起步模板改。',
+          templates: [...TREE_TEMPLATES]
+        }
+      }
+
+      try {
+        const apiKey = await store.readApiKey()
+        const suggestion = await suggestTree({
+          client: makeClient(config, apiKey),
+          roleName: role.name,
+          hint
+        })
+        return { ok: true, tree: suggestion.tree, source: 'ai', notes: suggestion.notes }
+      } catch (err) {
+        /* 调失败也要给模板：用户此刻的诉求是"把这个角色建起来"，
+         * 不是"排查我的 API key"。报错照说，但不挡住他继续。 */
+        return {
+          ok: false,
+          code: 'FAILED',
+          reason: err instanceof Error ? err.message : String(err),
+          templates: [...TREE_TEMPLATES]
+        }
+      }
+    }
+  )
+
+  /**
+   * 用户改完、点确认之后入库（S13）。
+   *
+   * 传回来的是渲染进程给的树，**必须重新校验**——界面上那棵树只是我们画的，
+   * 不代表从桥上传过来的东西是合法的。
+   */
+  ipcMain.handle(IPC.TREE_APPLY, (_event, payload: ApplyTreePayload): ApplyTreeResult => {
+    const roleId = typeof payload?.roleId === 'string' ? payload.roleId : ''
+    if (!roleId) throw new Error('先选一个角色')
+    const r = repos()
+    if (!r.roles.get(roleId)) throw new Error('角色不存在（可能刚被删了）')
+
+    const tree = assertTreeShape(payload?.tree)
+    const created = r.branches.createTree({ roleId, roots: tree })
+    return { ok: true, created: created.length, firstBranchId: created[0]?.id ?? null }
   })
 }

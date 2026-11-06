@@ -19,7 +19,17 @@ import type {
   WeightTarget
 } from './domain'
 import type { AppInfo } from './app-info'
-import type { AiStatus, ApplyPayload, ExtractPayload, ExtractResult, SaveAiConfigPayload } from './ai'
+import type {
+  AiStatus,
+  ApplyPayload,
+  ApplyTreePayload,
+  ApplyTreeResult,
+  ExtractPayload,
+  ExtractResult,
+  SaveAiConfigPayload,
+  SuggestTreePayload,
+  SuggestTreeResult
+} from './ai'
 import type {
   ConfirmImportPayload,
   ConfirmImportResult,
@@ -61,6 +71,8 @@ export const IPC = {
   AI_SAVE_CONFIG: 'ai:save-config',
   AI_EXTRACT: 'ai:extract',
   AI_APPLY: 'ai:apply',
+  AI_SUGGEST_TREE: 'ai:suggest-tree',
+  TREE_APPLY: 'tree:apply',
 
   IMPORT_PICK: 'import:pick',
   IMPORT_PREPARE: 'import:prepare',
@@ -276,6 +288,10 @@ export interface BridgeApi {
   saveAiConfig(payload: SaveAiConfigPayload): Promise<AiStatus>
   aiExtract(payload: ExtractPayload): Promise<ExtractResult>
   aiApply(payload: ApplyPayload): Promise<Entry>
+
+  /* 建议分支树（S13）：先出草稿，用户改完再 apply */
+  aiSuggestTree(payload: SuggestTreePayload): Promise<SuggestTreeResult>
+  applyTree(payload: ApplyTreePayload): Promise<ApplyTreeResult>
 
   pickImportFiles(): Promise<string[]>
   prepareImport(payload: PrepareImportPayload): Promise<ImportJob>
