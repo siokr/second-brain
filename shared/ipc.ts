@@ -83,7 +83,13 @@ export const IPC = {
   VAULT_VERIFY_RECOVERY: 'vault:verify-recovery',
   VAULT_MIGRATE: 'vault:migrate',
   VAULT_PENDING_MIGRATION: 'vault:pending-migration',
-  EXPORT_DATA: 'export:data'
+  EXPORT_DATA: 'export:data',
+
+  BACKUP_STATUS: 'backup:status',
+  BACKUP_SET_PASSWORD: 'backup:set-password',
+  BACKUP_CLEAR_PASSWORD: 'backup:clear-password',
+  BACKUP_UPDATE: 'backup:update',
+  BACKUP_RUN: 'backup:run'
 } as const
 
 export interface CreateRolePayload {
@@ -295,6 +301,13 @@ export interface BridgeApi {
 
   /* 导出（S9） */
   exportData(payload: ExportPayload): Promise<ExportResult>
+
+  /* 加密备份（S10） */
+  backupStatus(): Promise<BackupStatusPayload>
+  backupSetPassword(password: string): Promise<BackupPasswordOutcome>
+  backupClearPassword(): Promise<{ ok: true } | VaultFailure>
+  backupUpdate(patch: { enabled?: boolean; hour?: number; keep?: number }): Promise<BackupUpdateOutcome>
+  backupRun(): Promise<BackupRunResult>
 }
 
 /* ── 保险库（S8.3）─────────────────────────────────────────
@@ -421,3 +434,62 @@ export interface ExportResult {
 }
 
 export type ExportOutcome = ExportResult | VaultFailure
+
+/* ── 加密备份（S10）────────────────────────────────────── */
+
+export interface BackupConfigView {
+  enabled: boolean
+  /** 备份时间点（0–23 点） */
+  hour: number
+  /** 滚动保留份数 */
+  keep: number
+  /** 上次成功备份的时刻；null = 从未备份 */
+  lastBackupAt: number | null
+  /** 上次失败的原因；null = 没有失败 */
+  lastError: string | null
+  /** 备份密码是否已设置（**不会返回密码本身**） */
+  hasPassword: boolean
+}
+
+export interface BackupEntryView {
+  dir: string
+  file: string
+  bytes: number
+  at: number
+  /** 包头部（不解密可读）：含不含 vault.json 等 */
+  header: {
+    at: number
+    appVersion: string
+    schemaVersion: number
+    counts: { table: string; count: number }[]
+    hasVaultMeta: boolean
+    keySlots: ('password' | 'recovery')[]
+    databaseBytes: number
+  } | null
+}
+
+export interface BackupStatusPayload {
+  ok: true
+  config: BackupConfigView
+  /** 本次会话里最后一次备份的结果 */
+  last: {
+    ok: boolean
+    message: string
+    file: string | null
+    trigger: string
+    at: number
+  } | null
+  backups: BackupEntryView[]
+}
+
+export type BackupPasswordOutcome =
+  | { ok: true; config: BackupConfigView }
+  | VaultFailure
+
+export type BackupUpdateOutcome =
+  | { ok: true; config: BackupConfigView }
+  | VaultFailure
+
+export type BackupRunResult =
+  | { ok: true; message: string; file: string | null; verifyOk: boolean; verifyProblem: string | null }
+  | VaultFailure

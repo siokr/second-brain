@@ -17,6 +17,14 @@ import { Vault } from './crypto/vault'
 import { VaultStore } from './crypto/store'
 import { VaultSessionStore } from './vault/session'
 import { lazyEntryCrypto } from './vault/entry-crypto'
+import { BackupConfigStore } from './backup/config'
+import {
+  configureBackup,
+  startBackupScheduler,
+  stopBackupScheduler,
+  backupBeforeQuit
+} from './backup/scheduler'
+import { registerBackupIpc } from './ipc/backup'
 
 /** electron-vite 在 dev 模式下注入；打包后为空。 */
 const DEV_SERVER_URL = process.env['ELECTRON_RENDERER_URL']
@@ -44,6 +52,7 @@ let attachmentsRoot = ''
 let mirrorStore: MirrorConfigStore | null = null
 let vault: Vault | null = null
 let vaultSession: VaultSessionStore | null = null
+let backupStore: BackupConfigStore | null = null
 
 /**
  * 镜像根目录默认值：
@@ -108,6 +117,19 @@ function openDatabase(): void {
     database = openAppDatabase(databasePath, { crypto: entryCrypto })
     console.log(`[db] ${databasePath} · schema v${database.migration.to}`)
     console.log(`[attachments] ${attachmentsRoot}`)
+
+    /* 备份配置（S10）：先于保险库初始化，因为 configureBackup 只记依赖不读数据 */
+    backupStore = new BackupConfigStore(base, safeStorage)
+    configureBackup({
+      getDb: () => database?.db ?? null,
+      getDbPath: () => (database ? databasePath : null),
+      /* vault.json 必须一起备份，否则加密分支永远解不开（D31 记录的缺口） */
+      getVaultMetaPath: () => join(base, 'vault.json'),
+      getBackupsRoot: () => join(base, 'backups'),
+      store: backupStore,
+      getSchemaVersion: () => database?.migration.to ?? 0,
+      appVersion: app.getVersion()
+    })
 
     /* 保险库：主密钥只在主进程内存里。启动时尝试从 30 天会话恢复；
      * 恢复失败（过期 / 换机器 / 文件坏了）就保持锁定，不阻塞启动。 */
@@ -181,6 +203,11 @@ function registerIpc(): void {
 
   /* 保险库（S8.3）。延迟取 vault：它在 openDatabase 里才创建，
    * 而 registerIpc 可能早于它被调用（打开库失败时 vault 为 null）。 */
+  registerBackupIpc({
+    getStore: () => backupStore,
+    getBackupsRoot: () => join(app.getPath('userData'), 'backups')
+  })
+
   registerExportIpc({
     getContext: () =>
       database
@@ -279,12 +306,60 @@ if (!app.requestSingleInstanceLock()) {
     // 启动时先跑一次全量同步，把上次没写完的补齐
     void syncNow()
 
+    /* 定时备份（S10）：每 10 分钟检查一次「今天该不该备份」。
+     * 启动时立刻检查一次——应用可能关了很久，那次备份要补上。 */
+    startBackupScheduler()
+
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })
   })
 
+  /**
+   * 退出前补备份（S10，用户定的 A+B 方案的 B）。
+   *
+   * 为什么必须 `preventDefault`：`createEncryptedBackup` 是异步的，
+   * 直接放行的话 Electron 会在备份写完之前就退出，留下半个包。
+   * 所以要拦下、等它完成、再真正 quit。
+   *
+   * 为什么要超时：备份不能卡住用户关窗口。
+   * 60 秒还没完成就放弃（那次备份记为进行中，下次启动会补）。
+   *
+   * 顺序：备份必须在 `will-quit` 关数据库**之前**。
+   * 反过来关库了就没法 VACUUM INTO 了。
+   */
+  let quitAfterBackup = false
+  let backupInFlight = false
+  app.on('before-quit', (event) => {
+    if (quitAfterBackup) return
+    if (!backupStore) return
+
+    event.preventDefault()
+    if (backupInFlight) return
+    backupInFlight = true
+    stopBackupScheduler()
+
+    const timeout = new Promise<null>((resolve) => {
+      setTimeout(() => resolve(null), 60_000)
+    })
+
+    void Promise.race([backupBeforeQuit(), timeout])
+      .then((result) => {
+        if (result) {
+          console.log(`[backup] 退出前备份：${result.ok ? '成功' : '失败'} · ${result.message}`)
+        }
+      })
+      .catch((err) => {
+        console.warn('[backup] 退出前备份出错', err)
+      })
+      .finally(() => {
+        quitAfterBackup = true
+        app.quit()
+      })
+  })
+
   app.on('will-quit', () => {
+    stopBackupScheduler()
     database?.close()
     database = null
   })

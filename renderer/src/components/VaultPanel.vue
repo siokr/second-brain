@@ -19,7 +19,7 @@
  * 这个组件从头到尾拿不到任何密钥材料，只有 status / 结果对象。
  */
 import { computed, onMounted, ref } from 'vue'
-import type { VaultStatus } from '@shared/ipc'
+import type { VaultStatus, BackupConfigView, BackupEntryView } from '@shared/ipc'
 import NavIcon from './NavIcon.vue'
 
 const emit = defineEmits<{
@@ -38,6 +38,16 @@ const unlock = ref({ password: '', running: false, showRecovery: false, recovery
 const recovery = ref<{ words: string[]; text: string; confirmInput: string; checked: boolean } | null>(null)
 /** 改密码 */
 const changing = ref({ open: false, oldPassword: '', newPassword: '', confirm: '', running: false })
+/** 加密备份（S10） */
+const backup = ref({
+  config: null as BackupConfigView | null,
+  list: [] as BackupEntryView[],
+  password: '',
+  running: false,
+  error: null as string | null,
+  result: null as null | { ok: boolean; message: string; verifyOk: boolean }
+})
+
 /** 存量迁移（S8.4）：还有多少条明文没加密 + 执行状态 */
 const migration = ref({
   pending: 0,
@@ -90,6 +100,59 @@ async function refresh(): Promise<void> {
     } catch {
       migration.value.pending = 0
     }
+  }
+  // 备份状态与保险库锁状态无关：定时备份在后台跑
+  try {
+    const st = await window.bridge.backupStatus()
+    backup.value.config = st.config
+    backup.value.list = st.backups
+  } catch {
+    backup.value.config = null
+  }
+}
+
+/** 显示到分钟：备份是日常操作，精确到秒没意义还挤 */
+function formatWhen(ms: number): string {
+  const d = new Date(ms)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+async function doSetBackupPassword(): Promise<void> {
+  backup.value.error = null
+  try {
+    const res = await window.bridge.backupSetPassword(backup.value.password)
+    if (!res.ok) {
+      backup.value.error = res.message
+      return
+    }
+    backup.value.config = res.config
+    backup.value.password = ''
+    backup.value.result = { ok: true, message: '备份密码已保存。', verifyOk: true }
+  } catch (err) {
+    backup.value.error = err instanceof Error ? err.message : '保存备份密码失败。'
+  }
+}
+
+async function doBackupNow(): Promise<void> {
+  backup.value.error = null
+  backup.value.running = true
+  try {
+    const res = await window.bridge.backupRun()
+    if (!res.ok) {
+      backup.value.error = res.message
+      return
+    }
+    backup.value.result = {
+      ok: res.verifyOk,
+      message: res.message,
+      verifyOk: res.verifyOk
+    }
+    await refresh()
+  } catch (err) {
+    backup.value.error = err instanceof Error ? err.message : '备份失败。'
+  } finally {
+    backup.value.running = false
   }
 }
 
@@ -385,6 +448,65 @@ async function copyRecovery(): Promise<void> {
         </p>
         <p v-else-if="migration.result && migration.result.backupDeleted" class="hint">
           明文备份已清理，新内容全部以密文存储。
+        </p>
+      </section>
+
+      <!-- 加密备份（S10）-->
+      <section class="migrate">
+        <h4>加密备份</h4>
+
+        <dl class="facts">
+          <div>
+            <dt>上次备份</dt>
+            <dd v-if="backup.config?.lastBackupAt">{{ formatWhen(backup.config.lastBackupAt) }}</dd>
+            <dd v-else class="dim">从未备份</dd>
+          </div>
+          <div>
+            <dt>保留份数</dt>
+            <dd>{{ backup.config?.keep ?? 7 }}</dd>
+          </div>
+        </dl>
+
+        <p v-if="backup.config && !backup.config.hasPassword" class="lede">
+          定时备份<strong>需要先设一个备份密码</strong>——它无人值守运行，必须有密码才能打包。
+          密码用系统安全存储加密后保存在本机，换机器需要重设。
+        </p>
+        <p v-else class="lede">
+          每天 <strong>{{ backup.config?.hour ?? 3 }}:00</strong> 备份一次；退出应用时如果当天还没备份，会补一次。
+          备份包含数据库和<b>保险库配置</b>——没有后者，加密分支的内容永远解不开。
+        </p>
+
+        <label class="field">
+          <span>{{ backup.config?.hasPassword ? '更换备份密码' : '设置备份密码（至少 8 位）' }}</span>
+          <input v-model="backup.password" type="password" autocomplete="new-password" />
+        </label>
+        <div class="row">
+          <button
+            class="btn-secondary"
+            :disabled="backup.password.length < 8 || backup.running"
+            @click="doSetBackupPassword"
+          >
+            保存密码
+          </button>
+          <button class="btn-primary" :disabled="backup.running" @click="doBackupNow">
+            {{ backup.running ? '正在备份…' : '立即备份' }}
+          </button>
+        </div>
+
+        <p v-if="backup.error" class="error">{{ backup.error }}</p>
+        <p v-if="backup.result" :class="backup.result.ok ? 'ok-text' : 'error'">
+          {{ backup.result.message }}
+        </p>
+        <p v-if="backup.result && !backup.result.verifyOk" class="error">
+          <strong>这份备份没有通过验证</strong>，不要依赖它。
+        </p>
+
+        <p v-if="backup.config?.lastError" class="error">
+          上次备份失败：{{ backup.config.lastError }}
+        </p>
+        <p v-if="backup.list.length > 0" class="hint">
+          已有 {{ backup.list.length }} 份备份，最新一份
+          {{ formatWhen(backup.list[0]?.at ?? 0) }}。
         </p>
       </section>
 
