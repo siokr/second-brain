@@ -66,7 +66,8 @@ const bridge: BridgeApi = {
   vaultResetPassword: (payload) => ipcRenderer.invoke(IPC.VAULT_RESET_PASSWORD, payload),
   vaultVerifyRecovery: (code) => ipcRenderer.invoke(IPC.VAULT_VERIFY_RECOVERY, code),
   vaultPendingMigration: () => ipcRenderer.invoke(IPC.VAULT_PENDING_MIGRATION),
-  vaultMigrate: () => ipcRenderer.invoke(IPC.VAULT_MIGRATE)
+  vaultMigrate: () => ipcRenderer.invoke(IPC.VAULT_MIGRATE),
+  exportData: (payload) => ipcRenderer.invoke(IPC.EXPORT_DATA, payload)
 }
 
 if (process.contextIsolated) {

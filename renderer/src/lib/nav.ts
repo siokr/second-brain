@@ -79,7 +79,8 @@ export const NAV_ITEMS: readonly NavItem[] = [
     key: 'export',
     icon: 'export',
     label: '导出',
-    slice: 'S9 导出',
+    // S9 起是真实面板
+    slice: null,
     detail: '三种格式：Markdown 包（给 AI 用）、JSON（含 schema）、.vault 加密包（凭密码可在别处还原）。明文导出需二次确认。'
   }
 ]

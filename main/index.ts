@@ -12,6 +12,7 @@ import { MirrorConfigStore } from './mirror/config'
 import { configureMirror, scheduleMirrorSync, syncNow } from './mirror/scheduler'
 import { registerMirrorIpc } from './ipc/mirror'
 import { registerVaultIpc } from './ipc/vault'
+import { registerExportIpc } from './ipc/export'
 import { Vault } from './crypto/vault'
 import { VaultStore } from './crypto/store'
 import { VaultSessionStore } from './vault/session'
@@ -180,6 +181,19 @@ function registerIpc(): void {
 
   /* 保险库（S8.3）。延迟取 vault：它在 openDatabase 里才创建，
    * 而 registerIpc 可能早于它被调用（打开库失败时 vault 为 null）。 */
+  registerExportIpc({
+    getContext: () =>
+      database
+        ? {
+            db: database.db,
+            repos: database.repos,
+            dbPath: databasePath,
+            backupsRoot: join(app.getPath('userData'), 'backups'),
+            unlocked: Boolean(vault?.unlocked)
+          }
+        : null
+  })
+
   registerVaultIpc({
     getVault: () => vault,
     getSession: () => vaultSession,

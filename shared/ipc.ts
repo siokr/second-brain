@@ -82,7 +82,8 @@ export const IPC = {
   VAULT_RESET_PASSWORD: 'vault:reset-password',
   VAULT_VERIFY_RECOVERY: 'vault:verify-recovery',
   VAULT_MIGRATE: 'vault:migrate',
-  VAULT_PENDING_MIGRATION: 'vault:pending-migration'
+  VAULT_PENDING_MIGRATION: 'vault:pending-migration',
+  EXPORT_DATA: 'export:data'
 } as const
 
 export interface CreateRolePayload {
@@ -291,6 +292,9 @@ export interface BridgeApi {
   vaultPendingMigration(): Promise<{ count: number }>
   /** 执行存量迁移：先备份、逐条加密、全量校验、通过即删明文备份 */
   vaultMigrate(): Promise<VaultMigrateResult>
+
+  /* 导出（S9） */
+  exportData(payload: ExportPayload): Promise<ExportResult>
 }
 
 /* ── 保险库（S8.3）─────────────────────────────────────────
@@ -381,3 +385,39 @@ export interface VaultMigrateResult {
   /** 说人话的结论 */
   message: string
 }
+
+/* ── 导出（S9）─────────────────────────────────────────── */
+
+export type ExportFormat = 'markdown' | 'json' | 'vault'
+
+export type ExportScopePayload =
+  | { kind: 'all' }
+  | { kind: 'role'; roleId: string }
+  | { kind: 'branch'; branchId: string }
+  | { kind: 'minSecurity'; level: SecurityLevel }
+
+export interface ExportPayload {
+  format: ExportFormat
+  scope: ExportScopePayload
+  /** 仅 .vault 需要 */
+  packagePassword?: string
+}
+
+export interface ExportResult {
+  ok: true
+  /** 写到哪个文件了 */
+  path: string
+  fileName: string
+  bytes: number
+  /** 实际导出条数 */
+  entries: number
+  /** 未导出的条数 */
+  skipped: number
+  /** skipped === 0 时为 true。false 表示这份导出不完整 */
+  complete: boolean
+  message: string
+  /** 不完整时的具体原因（说人话） */
+  incompleteReason: string
+}
+
+export type ExportOutcome = ExportResult | VaultFailure

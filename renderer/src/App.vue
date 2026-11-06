@@ -18,6 +18,7 @@ import ImportModal from './components/ImportModal.vue'
 import NavIcon from './components/NavIcon.vue'
 import PlannedPanel from './components/PlannedPanel.vue'
 import VaultPanel from './components/VaultPanel.vue'
+import ExportPanel from './components/ExportPanel.vue'
 import RolePalette from './components/RolePalette.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import TemplateModal from './components/TemplateModal.vue'
@@ -125,6 +126,7 @@ const sidebarWidth = computed(() => NAV_WIDTH[activeNav.value])
 const plannedNav = computed(() => isPlanned(activeNav.value))
 const isTreeNav = computed(() => activeNav.value === 'tree')
 const isVaultNav = computed(() => activeNav.value === 'vault')
+const isExportNav = computed(() => activeNav.value === 'export')
 const sideLabel = computed(() => {
   switch (activeNav.value) {
     case 'memory':
@@ -726,7 +728,14 @@ onBeforeUnmount(() => {
 
       <!-- 切换式侧栏：同时只显示一个面板（U14） -->
       <aside class="side" :style="{ width: sidebarWidth + 'px' }">
-        <template v-if="isVaultNav">
+        <template v-if="isExportNav">
+          <div class="side-head">
+            <span class="label">导出</span>
+          </div>
+          <ExportPanel @changed="refreshVault" />
+        </template>
+
+        <template v-else-if="isVaultNav">
           <div class="side-head">
             <span class="label">保险库</span>
           </div>
