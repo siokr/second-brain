@@ -19,6 +19,7 @@ import { join } from 'node:path'
 import { openAppDatabase } from '../main/db/index'
 import type { FieldValue } from '../shared/domain'
 import { Vault, VaultError, describeVaultError, isSealed, SEALED_PREFIX } from '../main/crypto/vault'
+import { lazyEntryCrypto } from '../main/vault/entry-crypto'
 import { countSealed, openFieldValue, openFields, sealFieldValue, sealFields } from '../main/crypto/fields'
 import { VaultStore } from '../main/crypto/store'
 import { KDF, deriveKey, newSalt } from '../main/crypto/kdf'
@@ -103,7 +104,13 @@ function flipFromEnd(sealed: string, n: number): string {
 async function main(): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'second-brain-s81-'))
   const dbPath = join(dir, 'second-brain.db')
-  const app = openAppDatabase(dbPath)
+
+  /* S8.4 起加密分支里的条目由仓储自己密封。S8.1 里既有仓储写入、
+   * 也有手工 vault.sealField，两边必须共用同一套密钥——
+   * 用真 Vault 的懒适配器（而不是快速替身），否则手工密封用真密钥、
+   * 仓储用测试密钥，互相解不开，测试会以一种很难懂的方式红。 */
+  let vault: Vault | null = null
+  const app = openAppDatabase(dbPath, { crypto: lazyEntryCrypto(() => vault) })
 
   const role = app.repos.roles.create({ name: 'gamer' })
   const plainBranch = app.repos.branches.create({ roleId: role.id, name: '游戏' })
@@ -336,7 +343,7 @@ async function main(): Promise<void> {
   }
 
   /* ── 9.	Vault 端到端：密钥链 + ⑥ 库内直查不到原文 ────── */
-  const vault = new Vault(new VaultStore(join(dir, 'vault-main')), app.db)
+  vault = new Vault(new VaultStore(join(dir, 'vault-main')), app.db)
   await vault.initialize('主密码 2026')
 
   {

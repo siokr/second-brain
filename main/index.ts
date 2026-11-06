@@ -15,6 +15,7 @@ import { registerVaultIpc } from './ipc/vault'
 import { Vault } from './crypto/vault'
 import { VaultStore } from './crypto/store'
 import { VaultSessionStore } from './vault/session'
+import { lazyEntryCrypto } from './vault/entry-crypto'
 
 /** electron-vite 在 dev 模式下注入；打包后为空。 */
 const DEV_SERVER_URL = process.env['ELECTRON_RENDERER_URL']
@@ -99,7 +100,11 @@ function openDatabase(): void {
   attachmentsRoot = join(base, 'attachments')
 
   try {
-    database = openAppDatabase(databasePath)
+    /* 适配器先建：它内部是懒取 `vault` 的，所以能在 vault 之前构造。
+     * 加密层的接线必须在仓储创建时就定下来，之后不能换。 */
+    const entryCrypto = lazyEntryCrypto(() => vault)
+
+    database = openAppDatabase(databasePath, { crypto: entryCrypto })
     console.log(`[db] ${databasePath} · schema v${database.migration.to}`)
     console.log(`[attachments] ${attachmentsRoot}`)
 
@@ -177,7 +182,18 @@ function registerIpc(): void {
    * 而 registerIpc 可能早于它被调用（打开库失败时 vault 为 null）。 */
   registerVaultIpc({
     getVault: () => vault,
-    getSession: () => vaultSession
+    getSession: () => vaultSession,
+    /* 迁移需要库句柄、仓储、源库路径、备份根。
+     * 备份根放在 userData 下与库同级：重装应用、库被覆盖时备份仍在。 */
+    getMigrationContext: () =>
+      database
+        ? {
+            db: database.db,
+            repos: database.repos,
+            dbPath: databasePath,
+            backupsRoot: join(app.getPath('userData'), 'backups')
+          }
+        : null
   })
 }
 

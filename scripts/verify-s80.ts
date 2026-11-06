@@ -9,6 +9,7 @@ import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync, unlinkSync } 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openAppDatabase } from '../main/db/index'
+import { createTestEntryCrypto } from './lib/test-entry-crypto'
 import {
   backupAndVerify,
   backupDatabase,
@@ -37,7 +38,9 @@ function main(): void {
   const dbPath = join(dir, 'second-brain.db')
   const backupsRoot = join(dir, 'backups')
 
-  const app = openAppDatabase(dbPath)
+  /* 加密分支里的条目需要加密层（S8.4）。快速适配器：真 AES-GCM，跳过 scrypt。 */
+  const entryCrypto = createTestEntryCrypto()
+  const app = openAppDatabase(dbPath, { crypto: entryCrypto })
   const { roles, branches, entries, templates, refs } = app.repos
 
   /* ── 造一点真实数据（空库备份没有意义，验证也会拒绝）── */

@@ -80,7 +80,9 @@ export const IPC = {
   VAULT_LOCK: 'vault:lock',
   VAULT_CHANGE_PASSWORD: 'vault:change-password',
   VAULT_RESET_PASSWORD: 'vault:reset-password',
-  VAULT_VERIFY_RECOVERY: 'vault:verify-recovery'
+  VAULT_VERIFY_RECOVERY: 'vault:verify-recovery',
+  VAULT_MIGRATE: 'vault:migrate',
+  VAULT_PENDING_MIGRATION: 'vault:pending-migration'
 } as const
 
 export interface CreateRolePayload {
@@ -285,6 +287,10 @@ export interface BridgeApi {
   vaultResetPassword(payload: { recovery: string; newPassword: string }): Promise<UnlockResult>
   /** 只校验恢复码格式与校验位，不改任何东西（用于「请再输一遍」） */
   vaultVerifyRecovery(code: string): Promise<{ ok: true } | VaultFailure>
+  /** 还有多少条存量明文没加密（0 = 不需要迁移） */
+  vaultPendingMigration(): Promise<{ count: number }>
+  /** 执行存量迁移：先备份、逐条加密、全量校验、通过即删明文备份 */
+  vaultMigrate(): Promise<VaultMigrateResult>
 }
 
 /* ── 保险库（S8.3）─────────────────────────────────────────
@@ -353,3 +359,25 @@ export interface InitializeResult {
 }
 
 export type InitializeOutcome = InitializeResult | VaultFailure
+
+/**
+ * 存量迁移的结果（S8.4）。
+ *
+ * `backupDeleted` 是给用户看的关键信息：为了让加密真正生效，
+ * 迁移成功后会**删掉那份明文备份**。用户需要知道这件事发生了。
+ */
+export interface VaultMigrateResult {
+  ok: boolean
+  /** 新加密了多少条 */
+  migrated: number
+  /** 本来就是密文、跳过的 */
+  alreadySealed: number
+  /** 失败/校验不符的条目（ok=false 时非空） */
+  failures: { entryId: string; problem: string }[]
+  /** 是否删除了明文备份 */
+  backupDeleted: boolean
+  /** 备份路径（失败时用户需要它来恢复） */
+  backupPath: string | null
+  /** 说人话的结论 */
+  message: string
+}

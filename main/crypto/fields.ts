@@ -33,6 +33,13 @@ import { VaultError } from './errors'
 import { isSealed } from './box'
 import type { Vault } from './vault'
 
+/**
+ * fields 模块实际只用到两个方法。
+ * 收窄成这个形状，测试就能传一个轻量替身，不必造整个 Vault（也就不用等 scrypt）。
+ * 结构类型下 Vault 天然满足它，调用方无需改动。
+ */
+export type FieldSealer = Pick<Vault, 'sealField' | 'openField'>
+
 /** `fields` 列在 AAD 里的前缀，和 `body_md` / `title` 这类单值字段区分开 */
 function keyAadPart(key: string): string {
   return `fields.${key}`
@@ -44,7 +51,7 @@ function keyAadPart(key: string): string {
  * 已经是密文的原样返回（幂等）——这是迁移能重复执行的前提。
  */
 export function sealFieldValue(
-  vault: Vault,
+  vault: FieldSealer,
   branchId: string,
   entryId: string,
   key: string,
@@ -62,7 +69,7 @@ export function sealFieldValue(
  * 用户会以为「这条数据丢了」而不是「解锁失败」。
  */
 export function openFieldValue(
-  vault: Vault,
+  vault: FieldSealer,
   branchId: string,
   entryId: string,
   key: string,
@@ -100,7 +107,7 @@ function isFieldValue(value: unknown): value is FieldValue {
  * 返回**新的**对象，不修改入参（仓储层拿到的是同一份引用，就地改会污染调用方）。
  */
 export function sealFields(
-  vault: Vault,
+  vault: FieldSealer,
   branchId: string,
   entryId: string,
   fields: Record<string, FieldValue>
@@ -114,7 +121,7 @@ export function sealFields(
 
 /** 批量解开整个 `fields` 对象；明文/密文可以混在同一个对象里 */
 export function openFields(
-  vault: Vault,
+  vault: FieldSealer,
   branchId: string,
   entryId: string,
   stored: Record<string, unknown>

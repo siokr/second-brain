@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { openAppDatabase } from '../main/db/index'
 import { syncMirror } from '../main/mirror/sync'
 import { saveContent } from '../main/storage/content-store'
+import { createTestEntryCrypto } from './lib/test-entry-crypto'
 
 let checks = 0
 
@@ -39,7 +40,10 @@ async function main(): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'second-brain-s5-'))
   const root = join(dir, '记忆库')
   const attachmentsRoot = join(dir, 'attachments')
-  const app = openAppDatabase(join(dir, 'verify.db'))
+  /* S8.4 起加密分支里的条目需要加密层。用快速适配器：真 AES-GCM，跳过 scrypt。 */
+  const entryCrypto = createTestEntryCrypto()
+  const app = openAppDatabase(join(dir, 'verify.db'), { crypto: entryCrypto })
+
   const { roles, branches, entries, templates, attachments } = app.repos
 
   const gamer = roles.create({ name: 'gamer' })

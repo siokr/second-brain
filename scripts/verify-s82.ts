@@ -205,10 +205,13 @@ async function main(): Promise<void> {
   const vaultDir = join(dir, 'vault')
   const app = openAppDatabase(dbPath)
   const role = app.repos.roles.create({ name: 'gamer' })
+  /* 故意用**普通**分支：S8.2 测的是保险库与恢复码本身，
+   * 条目内容由本文件手工 vault.sealField 密封。
+   * 若放在加密分支里，仓储会用它自己的密钥再封一层，
+   * 就变成两套密钥混用——解不开时很难判断是恢复码的问题还是接线的问题。 */
   const secretBranch = app.repos.branches.create({
     roleId: role.id,
-    name: '体检',
-    securityOverride: 'encrypted'
+    name: '体检'
   })
 
   let recoveryText = ''

@@ -18,11 +18,23 @@ import { IPC, type VaultStatus, type UnlockResult, type InitializeResult, type V
 import type { Vault } from '../crypto/vault'
 import { describeVaultError, VaultError } from '../crypto/errors'
 import type { VaultSessionStore } from '../vault/session'
+import type { Database } from '../db/database'
+import type { Repositories } from '../repos'
+
+/** 迁移需要的东西：库句柄、仓储、源库路径、备份根 */
+export interface MigrationContext {
+  db: Database
+  repos: Repositories
+  dbPath: string
+  backupsRoot: string
+}
 
 export interface VaultIpcOptions {
   /** 延迟取：数据库在 whenReady 之后才打开 */
   getVault: () => Vault | null
   getSession: () => VaultSessionStore | null
+  /** 迁移上下文；不传 = 不支持迁移（如测试环境） */
+  getMigrationContext?: () => MigrationContext | null
 }
 
 /** 统一把异常转成界面能直接显示的形状 */
@@ -199,4 +211,67 @@ export function registerVaultIpc(options: VaultIpcOptions): void {
       return fail(err)
     }
   })
+
+  /**
+   * 还有多少条存量明文没加密。
+   * 界面上「设置完主密码 → 提示去迁移」靠它决定要不要显示入口。
+   */
+  ipcMain.handle(IPC.VAULT_PENDING_MIGRATION, async () => {
+    const opts = options.getMigrationContext?.()
+    if (!opts) return { count: 0 }
+    return { count: countPending(opts.db) }
+  })
+
+  /**
+   * 执行存量迁移（S8.4）。
+   *
+   * 这是本项目里唯一会**批量改写真实数据**的操作，所以：
+   * - 必须已解锁（锁定下 seal 会抛错，报错会误导）
+   * - 内部先备份并验证，任何一步失败都不删备份
+   * - 结果是结构化的，界面据此显示「成功 / 失败 + 备份在哪」
+   */
+  ipcMain.handle(IPC.VAULT_MIGRATE, async () => {
+    try {
+      const vault = requireVault()
+      const opts = options.getMigrationContext?.()
+      if (!opts) return fail(new VaultError('NO_KEY', '数据库还没准备好。'))
+
+      const { migrateToEncrypted } = await import('../vault/migrate')
+      const result = await migrateToEncrypted({
+        db: opts.db,
+        repos: opts.repos,
+        vault,
+        dbPath: opts.dbPath,
+        backupsRoot: opts.backupsRoot
+      })
+
+      return {
+        ok: result.ok,
+        migrated: result.migrated,
+        alreadySealed: result.alreadySealed,
+        failures: result.failures.map((f) => ({ entryId: f.entryId, problem: f.problem ?? '' })),
+        backupDeleted: result.backupDeleted,
+        backupPath: result.backup ? result.backup.dir : null,
+        message: result.message
+      }
+    } catch (err) {
+      return fail(err)
+    }
+  })
+}
+
+/**
+ * 统计「加密分支里仍是明文」的条目数。
+ * 只数 encrypted/strict 分支——普通分支本来就该是明文。
+ */
+function countPending(db: Database): number {
+  const row = db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM entry e
+         WHERE e.deleted_at IS NULL
+           AND e.security IN ('encrypted','strict')
+           AND e.title NOT LIKE 'sbenc:v1:%'`
+    )
+    .get<{ n: number }>()!
+  return Number(row.n)
 }

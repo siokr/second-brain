@@ -1,13 +1,17 @@
 import { randomUUID } from 'node:crypto'
 import {
   SECURITY_RANK,
+  isSensitiveLevel,
   type Entry,
   type FieldValue,
   type SecurityLevel
 } from '../../shared/domain'
 import type { Database } from '../db/database'
 import { camelize, camelizeAll, toParams } from '../db/rows'
+import { isSealed } from '../crypto/box'
+import { VaultError } from '../crypto/errors'
 import type { WeightRepo } from './weights'
+import { ENTRY_FIELD_BODY, ENTRY_FIELD_TITLE, type EntryFieldCrypto } from './crypto'
 
 export interface CreateEntryInput {
   primaryBranchId: string
@@ -55,7 +59,13 @@ function parseFields(raw: string): Record<string, FieldValue> {
   return {}
 }
 
-export function createEntryRepo(db: Database, now: () => number, weights: WeightRepo): EntryRepo {
+export function createEntryRepo(
+  db: Database,
+  now: () => number,
+  weights: WeightRepo,
+  /** 不传 = 不加密（S1～S7 的既有行为，测试与演示用） */
+  crypto?: EntryFieldCrypto
+): EntryRepo {
   function rolesOf(entryId: string): string[] {
     return db
       .prepare('SELECT role_id AS roleId FROM entry_role WHERE entry_id = :entryId')
@@ -63,11 +73,84 @@ export function createEntryRepo(db: Database, now: () => number, weights: Weight
       .map((row) => row.roleId)
   }
 
+  function requireCrypto(): EntryFieldCrypto {
+    if (!crypto) throw new VaultError('NO_KEY', '这个条目处于加密分支，但没有可用的加密层。')
+    return crypto
+  }
+
+  /* ── 读：密文解开、明文原样、锁定置空 ───────────────────
+   * 逐字段判断而不是看 security：库里「明文/密文共存」是迁移期的正常状态
+   * （S8.1 定的前缀分流），靠前缀判断比靠 security 判断更准——
+   * 一条 security=encrypted 但还没迁移的旧条目，内容仍是明文。
+   */
+  function hydrate(row: EntryRow): Entry {
+    const branchId = row.primaryBranchId
+    const entryId = row.id
+    const roleIds = rolesOf(entryId)
+
+    let title = row.title
+    let bodyMd = row.bodyMd
+    let locked = false
+
+    /* 解不开时**不让整页失败**。
+     *
+     * crypto.open 返回 null 表示「锁着」；但实现也可能抛 DECRYPT_FAILED
+     * （比如某个字段的密文被别人挪到了这里，AAD 对不上）。
+     * 两者的用户结果是一样的：这条内容读不出来。
+     * 所以统一按 locked 处理，让列表照常显示、只有这一条变占位——
+     * 而不是一条坏数据把整个分支打成白屏。
+     *
+     * 界面据此可以区分：锁定状态下 locked=true 显示「▣ 已加密」；
+     * 已解锁却 locked=true 说明这条内容损坏，应显示「无法读取」。 */
+    const openSafely = <T>(fn: () => T | null): T | null => {
+      try {
+        return fn()
+      } catch {
+        return null
+      }
+    }
+
+    if (crypto) {
+      const openedTitle = openSafely(() => crypto.open(branchId, entryId, ENTRY_FIELD_TITLE, row.title))
+      if (openedTitle === null) locked = true
+      else title = openedTitle
+
+      const openedBody = openSafely(() => crypto.open(branchId, entryId, ENTRY_FIELD_BODY, row.bodyMd))
+      if (openedBody === null) locked = true
+      else bodyMd = openedBody
+    }
+
+    const rawFields = parseFields(row.fields)
+    const fields: Record<string, FieldValue> = {}
+    for (const [key, stored] of Object.entries(rawFields)) {
+      if (!crypto) {
+        fields[key] = stored
+        continue
+      }
+      const opened = openSafely(() => crypto.openValue(branchId, entryId, key, stored))
+      if (opened === null) locked = true
+      else fields[key] = opened
+    }
+
+    /* 锁定时把内容一律清空：密文不能漏给渲染进程，
+     * 否则任何一个忘了判断 locked 的地方都会把 `sbenc:v1:…` 显示成人话。 */
+    if (locked) {
+      return { ...row, title: '', bodyMd: '', fields: {}, roleIds, locked: true }
+    }
+    return { ...row, title, bodyMd, fields, roleIds }
+  }
+
   function get(id: string): Entry | null {
     const row = db.prepare('SELECT * FROM entry WHERE id = :id AND deleted_at IS NULL').get({ id })
     const mapped = camelize<EntryRow>(row)
     if (!mapped) return null
-    return { ...mapped, fields: parseFields(mapped.fields), roleIds: rolesOf(id) }
+    return hydrate(mapped)
+  }
+
+  /** 读原始行（不解密），写路径要用它保留未改动的密文 */
+  function getRaw(id: string): EntryRow | null {
+    const row = db.prepare('SELECT * FROM entry WHERE id = :id AND deleted_at IS NULL').get({ id })
+    return camelize<EntryRow>(row)
   }
 
   function setRoles(entryId: string, roleIds: string[]): void {
@@ -88,6 +171,81 @@ export function createEntryRepo(db: Database, now: () => number, weights: Weight
     }
   }
 
+  /* ── 写：只密封「该密封且还是明文」的值 ───────────────────
+   * 四个象限都要覆盖，缺一个就会静默丢数据：
+   *
+   *   patch 有值 + 该加密   → 密封新值
+   *   patch 有值 + 不加密   → 明文写入
+   *   patch 没有 + 该加密   → 已是密文就留着；是明文就补密封
+   *   patch 没有 + 不加密   → 已是密文要**解回明文**（降密级），否则成了一条
+   *                            security=public 但内容是密文的怪条目
+   *
+   * 最后一种最危险：解不开（锁定）时不能静默写空，必须报错让用户先解锁。
+   */
+  function storedText(
+    branchId: string,
+    entryId: string,
+    field: string,
+    raw: string,
+    patch: string | undefined,
+    sensitive: boolean
+  ): string {
+    if (patch !== undefined) {
+      if (!sensitive) return patch
+      return requireCrypto().seal(branchId, entryId, field, patch)
+    }
+
+    if (!sensitive) {
+      if (!isSealed(raw)) return raw
+      // 降密级：把密文解回明文。锁定状态下必须拒绝，不能写空串
+      const opened = requireCrypto().open(branchId, entryId, field, raw)
+      if (opened === null) {
+        throw new VaultError('NO_KEY', '要把密级改回公开，需要先解锁保险库。')
+      }
+      return opened
+    }
+
+    if (isSealed(raw)) return raw
+    return requireCrypto().seal(branchId, entryId, field, raw)
+  }
+
+  /** `fields` 列的四个象限处理；返回要写库的 JSON 字符串 */
+  function storedFields(
+    branchId: string,
+    entryId: string,
+    rawFields: Record<string, FieldValue>,
+    patch: Record<string, FieldValue> | undefined,
+    sensitive: boolean
+  ): string {
+    const out: Record<string, FieldValue> = {}
+
+    if (patch !== undefined) {
+      for (const [key, value] of Object.entries(patch)) {
+        out[key] = sensitive ? requireCrypto().sealValue(branchId, entryId, key, value) : value
+      }
+      return JSON.stringify(out)
+    }
+
+    for (const [key, stored] of Object.entries(rawFields)) {
+      if (sensitive) {
+        // 只有字符串才可能是密文（数字/布尔是没迁移过的明文）
+        const alreadySealed = typeof stored === 'string' && isSealed(stored)
+        out[key] = alreadySealed ? stored : requireCrypto().sealValue(branchId, entryId, key, stored)
+        continue
+      }
+      if (typeof stored === 'string' && isSealed(stored)) {
+        const opened = requireCrypto().openValue(branchId, entryId, key, stored)
+        if (opened === null) {
+          throw new VaultError('NO_KEY', '要把密级改回公开，需要先解锁保险库。')
+        }
+        out[key] = opened
+        continue
+      }
+      out[key] = stored
+    }
+    return JSON.stringify(out)
+  }
+
   return {
     create(input) {
       const branch = db
@@ -101,6 +259,17 @@ export function createEntryRepo(db: Database, now: () => number, weights: Weight
       const id = randomUUID()
       const ts = now()
       const roleIds = input.roleIds ?? []
+      const sensitive = isSensitiveLevel(security)
+
+      const title = sensitive
+        ? requireCrypto().seal(input.primaryBranchId, id, ENTRY_FIELD_TITLE, input.title)
+        : input.title
+      const bodyMd = sensitive
+        ? requireCrypto().seal(input.primaryBranchId, id, ENTRY_FIELD_BODY, input.bodyMd ?? '')
+        : (input.bodyMd ?? '')
+      const fieldsJson = sensitive
+        ? storedFields(input.primaryBranchId, id, {}, input.fields ?? {}, true)
+        : JSON.stringify(input.fields ?? {})
 
       db.transaction(() => {
         db.prepare(
@@ -110,10 +279,10 @@ export function createEntryRepo(db: Database, now: () => number, weights: Weight
           toParams({
             id,
             primaryBranchId: input.primaryBranchId,
-            title: input.title,
-            bodyMd: input.bodyMd ?? '',
+            title,
+            bodyMd,
             templateId: input.templateId ?? null,
-            fields: JSON.stringify(input.fields ?? {}),
+            fields: fieldsJson,
             security,
             ts
           })
@@ -139,7 +308,7 @@ export function createEntryRepo(db: Database, now: () => number, weights: Weight
               LIMIT :limit OFFSET :offset`
           )
           .all({ branchId, limit, offset })
-      ).map((row) => ({ ...row, fields: parseFields(row.fields), roleIds: rolesOf(row.id) }))
+      ).map(hydrate)
     },
 
     countByRole(roleId) {
@@ -155,13 +324,27 @@ export function createEntryRepo(db: Database, now: () => number, weights: Weight
     },
 
     update(id, patch) {
-      const current = get(id)
+      const current = getRaw(id)
       if (!current) throw new Error(`entry not found: ${id}`)
+
       const branch = db
         .prepare('SELECT security FROM branch WHERE id = :id AND deleted_at IS NULL')
         .get<{ security: SecurityLevel }>({ id: current.primaryBranchId })
       const security = patch.security ?? current.security
       if (branch) assertSecurity(branch.security, security)
+
+      const sensitive = isSensitiveLevel(security)
+      const branchId = current.primaryBranchId
+
+      const title = storedText(branchId, id, ENTRY_FIELD_TITLE, current.title, patch.title, sensitive)
+      const bodyMd = storedText(branchId, id, ENTRY_FIELD_BODY, current.bodyMd, patch.bodyMd, sensitive)
+      const fieldsJson = storedFields(
+        branchId,
+        id,
+        parseFields(current.fields),
+        patch.fields,
+        sensitive
+      )
 
       db.transaction(() => {
         db.prepare(
@@ -172,10 +355,10 @@ export function createEntryRepo(db: Database, now: () => number, weights: Weight
         ).run(
           toParams({
             id,
-            title: patch.title ?? current.title,
-            bodyMd: patch.bodyMd ?? current.bodyMd,
+            title,
+            bodyMd,
             templateId: patch.templateId === undefined ? current.templateId : patch.templateId,
-            fields: JSON.stringify(patch.fields ?? current.fields),
+            fields: fieldsJson,
             security,
             ts: now()
           })
@@ -187,7 +370,7 @@ export function createEntryRepo(db: Database, now: () => number, weights: Weight
     },
 
     softDelete(id) {
-      const current = get(id)
+      const current = getRaw(id)
       if (!current) return
       const ts = now()
       db.transaction(() => {

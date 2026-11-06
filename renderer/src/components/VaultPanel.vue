@@ -38,6 +38,20 @@ const unlock = ref({ password: '', running: false, showRecovery: false, recovery
 const recovery = ref<{ words: string[]; text: string; confirmInput: string; checked: boolean } | null>(null)
 /** 改密码 */
 const changing = ref({ open: false, oldPassword: '', newPassword: '', confirm: '', running: false })
+/** 存量迁移（S8.4）：还有多少条明文没加密 + 执行状态 */
+const migration = ref({
+  pending: 0,
+  running: false,
+  confirmOpen: false,
+  result: null as null | {
+    ok: boolean
+    migrated: number
+    alreadySealed: number
+    backupDeleted: boolean
+    backupPath: string | null
+    message: string
+  }
+})
 
 const canSetup = computed(
   () => setup.value.password.length >= 8 && setup.value.password === setup.value.confirm
@@ -69,6 +83,41 @@ function showFailure(failure: { message: string; hint: string }): void {
 
 async function refresh(): Promise<void> {
   status.value = await window.bridge.vaultStatus()
+  if (status.value?.unlocked) {
+    try {
+      const info = await window.bridge.vaultPendingMigration()
+      migration.value.pending = info.count
+    } catch {
+      migration.value.pending = 0
+    }
+  }
+}
+
+/** 执行存量迁移。这是会批量改真实数据的操作，所以界面要求二次确认。 */
+async function doMigrate(): Promise<void> {
+  clearError()
+  migration.value.running = true
+  migration.value.confirmOpen = false
+  try {
+    const result = await window.bridge.vaultMigrate()
+    if (!result.ok && !('migrated' in result)) {
+      showFailure(result)
+      return
+    }
+    migration.value.result = result as typeof migration.value.result
+    migration.value.pending = result.ok ? 0 : migration.value.pending
+    if (!result.ok) {
+      error.value = result.message
+      errorHint.value = '备份已保留，先别删它。'
+    }
+    await refresh()
+    emit('changed')
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : '迁移失败。'
+    errorHint.value = null
+  } finally {
+    migration.value.running = false
+  }
 }
 
 onMounted(refresh)
@@ -156,9 +205,13 @@ async function doChangePassword(): Promise<void> {
 }
 
 /** 恢复码确认通过后，界面回到正常状态 */
-function finishRecovery(): void {
+async function finishRecovery(): Promise<void> {
   if (!recoveryMatches.value) return
   recovery.value = null
+  // 必须在本地刷新：migration.pending 只在这里更新，
+  // 只 emit('changed') 的话父组件刷新了、本面板的「还有 N 条明文」仍是 0，
+  // 迁移入口就不会出现（真实踩到的坑）。
+  await refresh()
   emit('changed')
 }
 
@@ -290,6 +343,50 @@ async function copyRecovery(): Promise<void> {
         解锁状态只在这台机器、这个 Windows 账号下有效。
         换机器需要重新输入主密码。
       </p>
+
+      <!-- 存量迁移（S8.4）-->
+      <section v-if="migration.pending > 0 || migration.result" class="migrate">
+        <h4>存量内容迁移</h4>
+        <p v-if="migration.pending > 0" class="lede">
+          还有 <strong>{{ migration.pending }}</strong> 条在加密分支里的内容是<strong>明文</strong>。
+          迁移会把它们逐条加密，并校验每一条都能原样读回。
+        </p>
+
+        <div v-if="migration.confirmOpen" class="confirm-box">
+          <p class="danger-lede">
+            迁移前会自动备份整个数据库。<strong>迁移成功后那份备份会被删除</strong>——
+            因为里面是加密前的明文，留着就等于没加密。
+            校验只要有一条不通过，备份会保留，数据也不会被改坏。
+          </p>
+          <div class="row">
+            <button class="btn-danger" :disabled="migration.running" @click="doMigrate">
+              {{ migration.running ? '正在迁移…' : '确认迁移' }}
+            </button>
+            <button class="btn-ghost" :disabled="migration.running" @click="migration.confirmOpen = false">
+              取消
+            </button>
+          </div>
+        </div>
+
+        <button
+          v-else-if="migration.pending > 0"
+          class="btn-secondary"
+          :disabled="migration.running"
+          @click="migration.confirmOpen = true"
+        >
+          开始迁移
+        </button>
+
+        <p v-if="migration.result" :class="migration.result.ok ? 'ok-text' : 'error'">
+          {{ migration.result.message }}
+        </p>
+        <p v-if="migration.result && !migration.result.backupDeleted && migration.result.backupPath" class="hint">
+          备份仍在：{{ migration.result.backupPath }}
+        </p>
+        <p v-else-if="migration.result && migration.result.backupDeleted" class="hint">
+          明文备份已清理，新内容全部以密文存储。
+        </p>
+      </section>
 
       <div class="row">
         <button class="btn-secondary" @click="changing.open = !changing.open">
@@ -462,5 +559,37 @@ async function copyRecovery(): Promise<void> {
   font-size: 10px;
   line-height: 1.6;
   color: var(--muted);
+}
+
+.migrate {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.migrate h4 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.confirm-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid rgba(217, 140, 95, 0.45);
+  border-radius: 4px;
+  background: rgba(217, 140, 95, 0.06);
+}
+
+.ok-text {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--ok);
 }
 </style>

@@ -6,6 +6,7 @@ import { createEntryRepo, type EntryRepo } from './entries'
 import { createRefRepo, type RefRepo } from './refs'
 import { createAttachmentRepo, type AttachmentRepo } from './attachments'
 import { createWeightRepo, type WeightRepo } from './weights'
+import type { EntryFieldCrypto } from './crypto'
 
 export interface Repositories {
   roles: RoleRepo
@@ -17,7 +18,13 @@ export interface Repositories {
   weights: WeightRepo
 }
 
-export function createRepositories(db: Database, options?: { now?: () => number }): Repositories {
+export interface CreateRepositoriesOptions {
+  now?: () => number
+  /** 不传 = 不加密（S1～S7 的既有行为）。主进程传入一个懒适配器 */
+  crypto?: EntryFieldCrypto
+}
+
+export function createRepositories(db: Database, options?: CreateRepositoriesOptions): Repositories {
   const now = options?.now ?? Date.now
   const weights = createWeightRepo(db, now)
 
@@ -25,7 +32,7 @@ export function createRepositories(db: Database, options?: { now?: () => number 
     roles: createRoleRepo(db, now),
     branches: createBranchRepo(db, now),
     templates: createTemplateRepo(db, now),
-    entries: createEntryRepo(db, now, weights),
+    entries: createEntryRepo(db, now, weights, options?.crypto),
     refs: createRefRepo(db, now, weights),
     attachments: createAttachmentRepo(db, now),
     weights
@@ -33,6 +40,7 @@ export function createRepositories(db: Database, options?: { now?: () => number 
 }
 
 export type { RoleRepo } from './roles'
+export type { EntryFieldCrypto } from './crypto'
 export type { BranchRepo } from './branches'
 export type { TemplateRepo } from './templates'
 export type { EntryRepo } from './entries'

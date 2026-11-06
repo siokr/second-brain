@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { openAppDatabase } from '../main/db/index'
 import { LATEST_VERSION } from '../main/db/migrations'
 import { createNoopCryptoProvider } from '../main/crypto/provider'
+import { createTestEntryCrypto } from './lib/test-entry-crypto'
 
 let checks = 0
 
@@ -35,9 +36,13 @@ function throws(fn: () => unknown, message: string): void {
   assert(threw, message)
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'second-brain-s1-'))
   const file = join(dir, 'verify.db')
+
+  /* 加密分支里的条目需要加密层（S8.4）。用快速适配器：真 AES-GCM，但跳过 scrypt——
+   * S1 测的是数据层，KDF 由 S8.1 单独验。 */
+  const entryCrypto = createTestEntryCrypto()
 
   console.log(`临时库：${file}`)
   console.log(`目标 schema 版本：${LATEST_VERSION}`)
@@ -51,7 +56,7 @@ function main(): void {
 
   // ── 第一次打开：写入 ────────────────────────────────
   {
-    const app = openAppDatabase(file)
+    const app = openAppDatabase(file, { crypto: entryCrypto })
     console.log(`迁移：${JSON.stringify(app.migration)}`)
     assert(app.migration.to === LATEST_VERSION, '迁移到最新版本')
     assert(app.migration.applied[0] === 1, '首次打开应用了 v1')
@@ -59,6 +64,7 @@ function main(): void {
     const { roles, branches, templates, entries, refs, weights } = app.repos
     const crypto = createNoopCryptoProvider()
     assert(crypto.encrypts === false, 'no-op 加密实现默认不加密')
+
 
     const role = roles.create({ name: 'gamer', icon: '🎮', sort: 1 })
     roleId = role.id
@@ -127,11 +133,12 @@ function main(): void {
 
   // ── 第二次打开：重启读回 ────────────────────────────
   {
-    const app = openAppDatabase(file)
+    const app = openAppDatabase(file, { crypto: entryCrypto })
     assert(app.migration.applied.length === 0, '重启后不再重复迁移')
     equal(app.migration.from, LATEST_VERSION, '重启时 schema 版本已是最新')
 
     const { roles, branches, entries, refs, attachments } = app.repos
+
 
     const role = roles.get(roleId)
     assert(role?.name === 'gamer', '重启后角色还在')

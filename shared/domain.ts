@@ -110,6 +110,13 @@ export interface Entry {
   fields: Record<string, FieldValue>
   roleIds: string[]
   security: SecurityLevel
+  /**
+   * 内容锁着（S8.4）：密文读不出来时 title/bodyMd/fields 一律是空的。
+   * 界面看到 true 就显示「▣ 已加密」占位，不要渲染空字符串当成「这是空条目」。
+   * 为什么用标志位而不是直接给密文：密文一旦漏给渲染进程，
+   * 任何一个忘了判断的地方都会把 `sbenc:v1:...` 显示成人话。
+   */
+  locked?: boolean
   createdAt: number
   updatedAt: number
   deletedAt: number | null

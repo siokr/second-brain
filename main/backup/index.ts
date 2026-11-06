@@ -202,6 +202,41 @@ export function backupAndVerify(options: {
 }
 
 /**
+ * 备份 + 验证，但**永不抛错**——失败也返回 `{ ok: false, problem }`。
+ *
+ * 为什么需要这个版本：`backupAndVerify` 在备份目录建不出来时（磁盘满、
+ * 路径被占用、权限不足）会直接抛。迁移流程调用它时，用户看到的是
+ * 一段 Node 栈而不是「备份失败，已中止」——而这恰恰是最需要说人话的时刻。
+ *
+ * 返回值与 `backupAndVerify` 兼容（多了 `problem`），调用方可以只在
+ * 「需要给出可读失败原因」的地方用它。
+ */
+export function tryBackupAndVerify(options: {
+  db: Database
+  sourcePath: string
+  backupsRoot: string
+  now?: number
+}): { ok: boolean; result: BackupResult | null; verify: VerifyResult | null; problem?: string } {
+  try {
+    const result = backupDatabase(options)
+    const verify = verifyBackup(result.manifest)
+    return {
+      ok: verify.ok,
+      result,
+      verify,
+      ...(verify.ok || !verify.problem ? {} : { problem: verify.problem })
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      result: null,
+      verify: null,
+      problem: `备份没能创建：${err instanceof Error ? err.message : String(err)}`
+    }
+  }
+}
+
+/**
  * 列出已有备份（新的在前），给设置面板显示用。`dir` 是备份目录的绝对路径。
  *
  * **只列出真正可用的备份**：manifest 存在但 .db 已经没了的目录不算备份。
