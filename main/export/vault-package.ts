@@ -35,6 +35,7 @@
  * 而不是人话。不提前说明，他们会以为包坏了。
  */
 import { createCipheriv, createDecipheriv, randomBytes, scrypt } from 'node:crypto'
+import { isSensitiveLevel } from '../../shared/domain'
 import { KDF, newSalt } from '../crypto/kdf'
 import { SEALED_PREFIX } from '../crypto/box'
 import { VaultError } from '../crypto/errors'
@@ -82,9 +83,7 @@ export async function createVaultPackage(options: PackageOptions): Promise<strin
   const salt = newSalt()
   const key = await derivePackageKey(password, salt)
 
-  const encryptedBranches = bundle.branches.filter(
-    (b) => b.security === 'encrypted' || b.security === 'strict'
-  )
+  const encryptedBranches = bundle.branches.filter((b) => isSensitiveLevel(b.security))
 
   /* 「包里含二级密文」必须看**实际内容**，不能看分支密级。
    *

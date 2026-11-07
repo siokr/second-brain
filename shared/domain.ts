@@ -7,17 +7,12 @@
 export type SecurityLevel = 'public' | 'shared' | 'encrypted' | 'strict'
 
 export const SECURITY_LEVELS: readonly SecurityLevel[] = ['public', 'shared', 'encrypted', 'strict']
-
 /** 密级严格程度，用于"子分支密级 ≥ 父分支"这类比较。 */
 export const SECURITY_RANK: Record<SecurityLevel, number> = {
   public: 0,
   shared: 1,
   encrypted: 2,
   strict: 3
-}
-
-export function isSecurityLevel(value: unknown): value is SecurityLevel {
-  return typeof value === 'string' && (SECURITY_LEVELS as readonly string[]).includes(value)
 }
 
 /** 加密 / 严密：不调用云端 AI、不接收 AI 结果（D3 / D13 / D30） */
@@ -27,9 +22,16 @@ export function isSensitiveLevel(level: SecurityLevel): boolean {
   return SENSITIVE_LEVELS.includes(level)
 }
 
-export type WeightTarget = 'entry' | 'branch'
+/**
+ * 角色名 / 分支名 / 模板名的长度上限。
+ *
+ * 为什么收成一个常量：这个数同时出现在 IPC 校验（后端拒收）和输入框 `maxlength`
+ * （前端不让敲）里，两处必须一致——不一致就是「打得进去、存不进去」，
+ * 用户敲到第 61 个字才被一句红字打回来。改上限时只改这里。
+ */
+export const NAME_MAX_CHARS = 60
 
-export const WEIGHT_TARGETS: readonly WeightTarget[] = ['entry', 'branch']
+export type WeightTarget = 'entry' | 'branch'
 
 export interface Role {
   id: string

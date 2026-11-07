@@ -20,7 +20,7 @@
  * 而且它会诱使别人以为「拿到数据了」。
  */
 import type { Role, Branch, SecurityLevel } from '../../shared/domain'
-import { isSensitiveLevel } from '../../shared/domain'
+import { SECURITY_RANK, isSensitiveLevel } from '../../shared/domain'
 import type { Repositories } from '../repos'
 
 /** 一条被跳过的条目，以及为什么 */
@@ -92,13 +92,6 @@ export interface CollectOptions {
   appVersion: string
   /** 单次导出条数上限，防止用户误点导出整个巨大的库把内存打满 */
   limit?: number
-}
-
-const SECURITY_RANK: Record<SecurityLevel, number> = {
-  public: 0,
-  shared: 1,
-  encrypted: 2,
-  strict: 3
 }
 
 /** 分支 id 的可读路径：`角色 / 父 / 子` */

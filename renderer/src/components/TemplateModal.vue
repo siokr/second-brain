@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { TEMPLATE_FIELD_LABEL, type Template, type TemplateFieldType } from '@shared/domain'
+import { NAME_MAX_CHARS, TEMPLATE_FIELD_LABEL, type Template, type TemplateFieldType } from '@shared/domain'
 import type { TemplateFieldPayload } from '@shared/ipc'
 
 interface FieldRow {
@@ -100,7 +100,7 @@ const others = (): Template[] => props.templates.filter((item) => item.id !== pr
         <button type="button" class="x" title="关闭" aria-label="关闭" @click="emit('close')"><NavIcon name="close" :size="13" /></button>
       </header>
 
-      <input v-model="name" class="modal-title" placeholder="模板名，比如 抽卡记录" maxlength="60" />
+      <input v-model="name" class="modal-title" placeholder="模板名，比如 抽卡记录" :maxlength="NAME_MAX_CHARS" />
 
       <div class="field-rows">
         <div v-for="(row, index) in rows" :key="index" class="field-row">

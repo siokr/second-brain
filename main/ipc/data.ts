@@ -24,7 +24,7 @@ import {
   type UpdateTemplatePayload
 } from '../../shared/ipc'
 import type { WeightTarget } from '../../shared/domain'
-import { TEMPLATE_FIELD_TYPES, type TemplateField } from '../../shared/domain'
+import { NAME_MAX_CHARS, TEMPLATE_FIELD_TYPES, type TemplateField } from '../../shared/domain'
 import type { RefWithWeight, Repositories } from '../repos'
 import { saveContent } from '../storage/content-store'
 
@@ -103,7 +103,7 @@ export function registerDataIpc(options: DataIpcOptions): void {
     return repos().branches.create({
       roleId: text(payload?.roleId, 'roleId', 64),
       parentId: payload?.parentId ?? null,
-      name: text(payload?.name, '分支名', 60),
+      name: text(payload?.name, '分支名', NAME_MAX_CHARS),
       securityOverride: payload?.securityOverride ?? null
     })
   })
@@ -162,7 +162,7 @@ export function registerDataIpc(options: DataIpcOptions): void {
   // ── 分支树：重命名 / 移动 / 删除 / 热度 ──────────────────
   ipcMain.handle(IPC.BRANCHES_RENAME, (_event, payload: RenameBranchPayload) => {
     return repos().branches.update(text(payload?.branchId, 'branchId', 64), {
-      name: text(payload?.name, '分支名', 60)
+      name: text(payload?.name, '分支名', NAME_MAX_CHARS)
     })
   })
 
@@ -258,14 +258,14 @@ export function registerDataIpc(options: DataIpcOptions): void {
 
   ipcMain.handle(IPC.TEMPLATES_CREATE, (_event, payload: CreateTemplatePayload) => {
     return repos().templates.create({
-      name: text(payload?.name, '模板名', 60),
+      name: text(payload?.name, '模板名', NAME_MAX_CHARS),
       fields: normalizeFields(payload?.fields)
     })
   })
 
   ipcMain.handle(IPC.TEMPLATES_UPDATE, (_event, payload: UpdateTemplatePayload) => {
     return repos().templates.update(text(payload?.templateId, 'templateId', 64), {
-      name: payload?.name === undefined ? undefined : text(payload.name, '模板名', 60),
+      name: payload?.name === undefined ? undefined : text(payload.name, '模板名', NAME_MAX_CHARS),
       fields: payload?.fields === undefined ? undefined : normalizeFields(payload.fields)
     })
   })

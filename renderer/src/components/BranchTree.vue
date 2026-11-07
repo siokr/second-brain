@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import type { Branch } from '@shared/domain'
+import { NAME_MAX_CHARS, type Branch } from '@shared/domain'
 import type { BranchNode } from '../lib/tree'
 import NavIcon from './NavIcon.vue'
 
@@ -94,7 +94,7 @@ function submitCreate(event: Event): void {
       <input
         :value="newName"
         placeholder="新分支名"
-        maxlength="60"
+        :maxlength="NAME_MAX_CHARS"
         autofocus
         @input="onNewName"
         @keydown.esc="emit('cancel-create')"
@@ -138,7 +138,7 @@ function submitCreate(event: Event): void {
           v-if="editingId === node.branch.id"
           v-model="editingName"
           class="rename"
-          maxlength="60"
+          :maxlength="NAME_MAX_CHARS"
           @click.stop
           @keydown.enter.prevent="commitRename"
           @keydown.esc.prevent="editingId = ''"

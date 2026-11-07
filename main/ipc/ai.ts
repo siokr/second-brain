@@ -23,7 +23,7 @@ import type { AiConfigStore } from '../ai/config'
 import { createChatClient, type ChatClient } from '../ai/client'
 import { branchOptions, extractProposal, MAX_INPUT_CHARS, type ExtractContext } from '../ai/extract'
 import { assertTreeShape, suggestTree, TREE_TEMPLATES } from '../ai/tree'
-import { applyDraft, assertAiAllowed } from '../ai/apply'
+import { applyDraft, assertAiAllowed, elevateSecurity } from '../ai/apply'
 
 export interface AiIpcOptions {
   getRepos: () => Repositories | null
@@ -94,14 +94,7 @@ export function registerAiIpc(options: AiIpcOptions): void {
     // AI 可能低估密级：目标分支更严格时，草稿密级抬到分支水平，避免确认时才报错
     if (draft.branchId) {
       const branch = r.branches.get(draft.branchId)
-      if (branch) {
-        draft.security =
-          draft.security === 'strict' || branch.security === 'strict'
-            ? 'strict'
-            : draft.security === 'encrypted' || branch.security === 'encrypted'
-              ? 'encrypted'
-              : draft.security
-      }
+      if (branch) draft.security = elevateSecurity(draft.security, branch.security)
     }
 
     return { ok: true, draft }

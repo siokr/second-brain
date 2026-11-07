@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
-import { SECURITY_LEVELS, type Branch, type FieldValue, type Role, type Template } from '@shared/domain'
+import { NAME_MAX_CHARS, SECURITY_LEVELS, type Branch, type FieldValue, type Role, type Template } from '@shared/domain'
 import type { AiProposalDraft } from '@shared/ai'
 import { SECURITY_LABEL } from '../lib/format'
 import FieldTable from './FieldTable.vue'
@@ -212,7 +212,7 @@ const templateSelectValue = computed(() => {
           </div>
           <div v-if="!draft.branchId" class="field-line">
             <label>新分支名</label>
-            <input v-model="draft.newBranchName" placeholder="新分支名" maxlength="60" />
+            <input v-model="draft.newBranchName" placeholder="新分支名" :maxlength="NAME_MAX_CHARS" />
           </div>
 
           <div class="field-line">
@@ -225,7 +225,7 @@ const templateSelectValue = computed(() => {
           </div>
           <div v-if="draft.newTemplate" class="field-line">
             <label>新模板名</label>
-            <input v-model="draft.newTemplate.name" placeholder="模板名" maxlength="60" />
+            <input v-model="draft.newTemplate.name" placeholder="模板名" :maxlength="NAME_MAX_CHARS" />
           </div>
 
           <div class="field-line">

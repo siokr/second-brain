@@ -10,6 +10,7 @@
 import { copyFile, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, relative } from 'node:path'
 import type { Branch, Entry, Role } from '../../shared/domain'
+import { isSensitiveLevel } from '../../shared/domain'
 import type { Repositories } from '../repos'
 import { contentPath } from '../storage/content-store'
 
@@ -55,9 +56,8 @@ function iso(ms: number): string {
   return new Date(ms).toISOString()
 }
 
-function isSensitive(branch: Branch): boolean {
-  return branch.security === 'encrypted' || branch.security === 'strict'
-}
+/* 敏感分支的判定唯一来源是 shared/domain 的 isSensitiveLevel；
+ * 这里原来自己抄了一份 `encrypted || strict`，改密级规则时会漏。 */
 
 /** 分支 id → 目录相对路径（角色/父/子） */
 function branchDirs(branches: Branch[]): Map<string, string[]> {
@@ -137,7 +137,7 @@ export async function syncMirror(
       const dirParts = [roleDir, ...branchPathOf(branch.id)]
       const branchDir = join(root, ...dirParts)
 
-      if (isSensitive(branch)) {
+      if (isSensitiveLevel(branch.security)) {
         desired.set(relative(root, join(branchDir, NOTICE)).split('\\').join('/'), NOTICE_TEXT)
         encryptedBranches += 1
         continue
