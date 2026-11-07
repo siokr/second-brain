@@ -83,9 +83,6 @@ export const WORDS: readonly string[] = [
   'zebra', 'zenith', 'zero', 'zinc'
 ]
 
-/** 每个词的数据字节数（256 词 = 1 字节） */
-export const BYTES_PER_WORD = 1
-
 /**
  * 词表指纹（sha256(词序列)[:16]）。
  *

@@ -26,7 +26,7 @@ import { join } from 'node:path'
 import type { Database } from '../db/database'
 import { pruneEncryptedBackups, type EncryptedBackupResult } from './encrypted'
 import { createEncryptedBackup } from './encrypted'
-import type { BackupConfigStore, BackupConfig } from './config'
+import type { BackupConfigStore } from './config'
 import { shouldBackupNow } from './config'
 
 export interface BackupRuntime {
@@ -182,11 +182,6 @@ export async function backupBeforeQuit(): Promise<EncryptedBackupResult | null> 
   const config = await runtime.store.status()
   if (!shouldBackupNow(config, Date.now(), { ignoreHour: true })) return null
   return execute('quit')
-}
-
-/** 仅供测试：读配置里的「该不该备份」判断（不触发实际备份） */
-export function wouldBackupNow(config: BackupConfig, now: number, ignoreHour?: boolean): boolean {
-  return shouldBackupNow(config, now, ignoreHour === undefined ? undefined : { ignoreHour })
 }
 
 export { join, existsSync }

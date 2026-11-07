@@ -3,10 +3,11 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { APP_NAME, type AppInfo } from '@shared/app-info'
 import type { AiStatus, SaveAiConfigPayload } from '@shared/ai'
 import type { Attachment, Branch, Entry, FieldValue, Role, SecurityLevel, Template } from '@shared/domain'
+import { isSensitiveLevel } from '@shared/domain'
 import type { MirrorStatus, RefDetail, RoleStats, SideEntry, TemplateFieldPayload, VaultStatus } from '@shared/ipc'
 import { roleColor } from './lib/colors'
 import { buildTreeNodes } from './lib/tree'
-import { NAV_WIDTH, isPlanned, type NavKey } from './lib/nav'
+import { NAV_WIDTH, type NavKey } from './lib/nav'
 import AiExtractModal from './components/AiExtractModal.vue'
 import BranchTree from './components/BranchTree.vue'
 import DetailPane from './components/DetailPane.vue'
@@ -16,7 +17,6 @@ import FloatingTree from './components/FloatingTree.vue'
 import IconRail from './components/IconRail.vue'
 import ImportModal from './components/ImportModal.vue'
 import NavIcon from './components/NavIcon.vue'
-import PlannedPanel from './components/PlannedPanel.vue'
 import VaultPanel from './components/VaultPanel.vue'
 import ExportPanel from './components/ExportPanel.vue'
 import SearchPanel from './components/SearchPanel.vue'
@@ -71,7 +71,7 @@ const mirrorStatus = ref<MirrorStatus | null>(null)
 const mirrorBusy = ref(false)
 const aiBusy = ref(false)
 const aiBranchSensitive = computed(
-  () => activeBranch.value !== null && (activeBranch.value.security === 'encrypted' || activeBranch.value.security === 'strict')
+  () => activeBranch.value !== null && isSensitiveLevel(activeBranch.value.security)
 )
 
 const creatingBranch = ref(false)
@@ -128,28 +128,11 @@ const paletteTrigger = ref<HTMLElement | null>(null)
 
 /** 侧栏宽度随导航变（记忆 280 / 树 240） */
 const sidebarWidth = computed(() => NAV_WIDTH[activeNav.value])
-const plannedNav = computed(() => isPlanned(activeNav.value))
 const isTreeNav = computed(() => activeNav.value === 'tree')
 const isVaultNav = computed(() => activeNav.value === 'vault')
 const isExportNav = computed(() => activeNav.value === 'export')
 const isSearchNav = computed(() => activeNav.value === 'search')
 const isGraphNav = computed(() => activeNav.value === 'graph')
-const sideLabel = computed(() => {
-  switch (activeNav.value) {
-    case 'memory':
-      return '条目'
-    case 'tree':
-      return '分支'
-    case 'search':
-      return '搜索'
-    case 'graph':
-      return '关系视图'
-    case 'vault':
-      return '保险库'
-    default:
-      return '导出'
-  }
-})
 
 const activeRole = computed(() => roles.value.find((role) => role.id === activeRoleId.value) ?? null)
 const activeBranch = computed(() => branches.value.find((branch) => branch.id === activeBranchId.value) ?? null)
@@ -813,13 +796,6 @@ onBeforeUnmount(() => {
             <span class="label">保险库</span>
           </div>
           <VaultPanel @changed="refreshVault" />
-        </template>
-
-        <template v-else-if="plannedNav">
-          <div class="side-head">
-            <span class="label">{{ sideLabel }}</span>
-          </div>
-          <PlannedPanel :nav-key="activeNav" />
         </template>
 
         <BranchTree

@@ -22,7 +22,6 @@
  * （读取靠前缀分流），所以停下来不会让库变成读不出来的状态。
  */
 import { existsSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
 import { tryBackupAndVerify, type BackupResult } from '../backup/index'
 import { isSealed } from '../crypto/box'
 import type { Database } from '../db/database'
@@ -272,9 +271,4 @@ export async function migrateToEncrypted(options: MigrationOptions): Promise<Mig
       ? `迁移完成：${migrated} 条已加密，${alreadySealed} 条原本就是密文。全量校验通过，明文备份已清理。`
       : `迁移完成：${migrated} 条已加密，${alreadySealed} 条原本就是密文。全量校验通过（备份按设置保留）。`
   }
-}
-
-/** 备份目录路径（给界面显示「备份在哪」用） */
-export function backupDirOf(result: BackupResult): string {
-  return join(result.dir)
 }

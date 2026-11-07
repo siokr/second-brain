@@ -4,17 +4,11 @@
  *
  * 从"角色切换"改成"模式切换"：VS Code 的 Activity Bar 放的是模式不是过滤器，
  * 角色本质是过滤器，改由命令面板（Ctrl+K）承担（U15）。
- *
- * 计划中的图标（`nav.ts` 里 `slice !== null` 的那些）现在就显示，暗色 + 右上角小点，
- * 点了打开说明面板而不是弹窗（U18）。
- * **全部切片落地后 `slice` 都是 null，`.plan` 就不会再出现**——
- * 所以这里必须按数据判断，不能再像第一版那样对 2~5 号键写死 `plan` 类，
- * 否则搜索/保险库/导出都做完了，图标还是灰的、tooltip 还是「搜索（null）」。
  */
 import { computed } from 'vue'
 import type { Role } from '@shared/domain'
 import { roleColor, roleInitial } from '../lib/colors'
-import { NAV_ITEMS, isPlanned, type NavItem, type NavKey } from '../lib/nav'
+import { NAV_ITEMS, type NavItem, type NavKey } from '../lib/nav'
 import NavIcon from './NavIcon.vue'
 
 const props = defineProps<{
@@ -40,9 +34,9 @@ const roleTitle = computed(() =>
 /** 分组：记忆 / 树 ｜ 搜索 / 关系视图 ｜ 保险库 / 导出（U14 的分隔线位置） */
 const groups = computed(() => [NAV_ITEMS.slice(0, 2), NAV_ITEMS.slice(2, 4), NAV_ITEMS.slice(4)])
 
-/** tooltip：计划中的才写切片名，已实现的只写功能名（不要出现「搜索（null）」） */
+/** tooltip 就是功能名。S4.6 时这里会拼「（切片名）」，全部落地后已无意义 */
 function navTitle(item: NavItem): string {
-  return isPlanned(item.key) ? `${item.label}（${item.slice}）` : item.label
+  return item.label
 }
 </script>
 
@@ -55,7 +49,7 @@ function navTitle(item: NavItem): string {
         :key="item.key"
         type="button"
         class="nav-btn"
-        :class="{ on: activeNav === item.key, plan: isPlanned(item.key) }"
+        :class="{ on: activeNav === item.key }"
         :data-nav="item.key"
         :title="navTitle(item)"
         :aria-current="activeNav === item.key ? 'page' : undefined"
@@ -129,25 +123,6 @@ function navTitle(item: NavItem): string {
 }
 
 /* 计划中：暗一档 + 右上角小点 */
-.nav-btn.plan {
-  color: var(--dim);
-  opacity: 0.62;
-}
-
-.nav-btn.plan:hover {
-  opacity: 0.9;
-}
-
-.nav-btn.plan::after {
-  content: '';
-  position: absolute;
-  right: 7px;
-  top: 7px;
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: var(--dim);
-}
 
 .sep {
   width: 24px;

@@ -7,7 +7,7 @@
  */
 import { readFile } from 'node:fs/promises'
 import { basename, extname } from 'node:path'
-import type { Entry, Role } from '../../shared/domain'
+import type { Entry } from '../../shared/domain'
 import type { ImportItem, ImportJob, ImportKind } from '../../shared/import'
 import type { AiProposalDraft } from '../../shared/ai'
 import type { Repositories } from '../repos'
@@ -171,9 +171,4 @@ export function buildJob(input: {
     branchId: input.branchId,
     items
   }
-}
-
-/** 给界面用的角色名（只是提示，不参与逻辑） */
-export function roleNameOf(roles: Role[], roleId: string): string {
-  return roles.find((role) => role.id === roleId)?.name ?? ''
 }
