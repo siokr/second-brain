@@ -84,6 +84,7 @@
 | 关系图布局确定性（同库同图）/ 不重叠 / 父子居中 | `npm run verify:s12`（99 项断言）+ `npm run mutate:s12`（22 条变异） |
 | 新建角色 / 分支的顺序稳定（sort 相同也不能乱） | `npm run verify:s12`「不传 sort → 按创建顺序排」+「sort 和时间都相同 → 按 id 兜底」 |
 | 大分支的条目数不受 200 上限影响 | `npm run verify:s12`「图上的条目数必须是 205，不是 200」 |
+| API key 解不开要给中文出路，且「重填就好」必须真的能做到 | `npm run verify:s6`（36 项）+ `npm run mutate:s6`（5 条变异） |
 | 建议树的硬上限（3 层 / 12 节点 / 20 字）不被模型带跑 | `npm run verify:s13` ② + `npm run mutate:s13`（15 条变异） |
 | 「AI 产出不入库」——确认前库里不能多分支 | `npm run verify:s13`「④ 只出草稿时库里必须还是空的」 |
 | 整棵树要么全成、要么全不成 | `npm run verify:s13`「⑤ 中途失败要整体回滚」+ 变异⑫（去掉事务） |
@@ -118,7 +119,7 @@
 - **S4 已存档**（tag `s4`）：模板 CRUD（六种字段类型）+ 字段表渲染 + 条目编辑/删除 + 模板合并（同名对齐、独有字段追加、历史重映射）。验收 `npm run verify:s4` → `✅ S4 验收通过：18 项断言`
 - **S4.5 已存档**（tag `s4.5`）：四列布局（56px 图标栏 / 240px 分支树 / 中间列表+同屏编辑器 / 280px 右栏）、组件拆分（`renderer/src/components/`）、角色 hash 色透传、设置面板。决策见 `docs/decisions-ui-redesign.md` U1–U13
 - **S4.6 已实现，等确认后存档**：左栏改功能导航（记忆/树/搜索/关系视图/保险库/导出 + 底部设置/头像）、切换式侧栏（记忆 280 / 树 240，同时只显示一个）、角色命令面板（`Ctrl+K`，420px 窄浮层，`N 分支 · M 条` 来自新增只读接口 `roles:stats`）、浮层树（绑「选择分支」按钮，可拖可切样式、选择持久化）、右栏改覆盖式 inspector、按钮四层分级 + 全部图标换内联 SVG。决策见 `docs/decisions-ui-redesign.md` U14–U20。**实测宽度**：1280 下编辑器 944px（记忆）/ 984px（树），inspector 打开 644px；960 下 624px。验收 `npm run verify` 187 项 + `npm run verify:s46:ui` 59 项
-- **S6 已存档**（tag `s6`）：`main/ai`（DeepSeek 默认、safeStorage 存 key、敏感分支禁云、AI 只出草稿）、设置里的 AI 段、AI 提取弹窗（可编辑表 → 确认入库）。决策见 D30。验收 `npm run verify:s6` → `✅ S6 验收通过：29 项断言`；真实 DeepSeek 调用 1.6s 通过
+- **S6 已存档**（tag `s6`）：`main/ai`（DeepSeek 默认、safeStorage 存 key、敏感分支禁云、AI 只出草稿）、设置里的 AI 段、AI 提取弹窗（可编辑表 → 确认入库）。决策见 D30。验收 `npm run verify:s6` → `✅ S6 验收通过：36 项断言`（含「key 解不开要给中文出路」）；真实 DeepSeek 调用 1.6s 通过
 - **S7 已存档**（tag `s7`）：`main/import`（文件分类、逐条处理、断点续传任务文件）、`main/ipc/import.ts`、`ImportModal.vue`（批量导入面板）。格式：txt/md/markdown/json + png/jpg/jpeg；图片不解析、作附件（D19）。验收 `npm run verify:s7` → `✅ S7 验收通过：32 项断言`
 - **S5 已存档**（tag `s5`）：`main/mirror`（单向同步、frontmatter、加密分支只写占位、去抖 2 秒、manifest 清理）、`main/ipc/mirror.ts`、设置里的镜像段。镜像根目录默认 `<项目>/记忆库/`（开发态，已 gitignore）；演示/测试用独立数据目录时跟着走
 - **S8.0 已存档**（`d6e85f2`）：`main/backup`（`VACUUM INTO` + 逐表行数比对 + 滚动保留）。验收 `✅ S8.0 验收通过：41 项断言`。**尚未接主进程**（界面上还没有备份按钮）

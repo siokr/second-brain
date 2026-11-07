@@ -22,7 +22,7 @@
 | S4 | 模板与字段表 | ✅ 完成 | `npm run verify:s4` → `✅ S4 验收通过：18 项断言`；界面可建模板、填字段表、编辑/删除条目 |
 | S4.5 | 前端架构与视觉重做 | ✅ 完成 | 四列布局（图标栏 / 分支树 / 列表+编辑器 / 右栏）；`npm run verify` 全绿 + 实拍 |
 | S4.6 | 导航栏与命令面板重构 | ✅ 完成 | 功能导航 + 切换式侧栏 + `Ctrl+K` 命令面板 + 浮层树 + inspector 化右栏；`npm run verify:s46:ui` 64 项；1280 下编辑器 944px |
-| S6 | AI 提取回填 | ✅ 完成 | `npm run verify:s6` → `✅ S6 验收通过：29 项断言`；**真实 DeepSeek 调用 1.6s** |
+| S6 | AI 提取回填 | ✅ 完成 | `npm run verify:s6` → `✅ S6 验收通过：36 项断言`；**真实 DeepSeek 调用 1.6s** |
 | S7 | 批量导入 | ✅ 完成 | `npm run verify:s7` → `✅ S7 验收通过：32 项断言`；界面选文件 → 逐条预归类 → 勾选确认入库 |
 | S5 | 只读镜像导出 | ✅ 完成 | `npm run verify:s5` → `✅ S5 验收通过：27 项断言`；设置里可立即同步 / 换目录 |
 | S8.0 | 备份与「验证可还原」 | ✅ 完成 | `npm run verify:s80` → `✅ S8.0 验收通过：41 项断言`（VACUUM INTO + 逐表行数比对） |
@@ -223,7 +223,7 @@ npm run verify:s46:ui  # 界面验收：驱动真实 Electron 窗口量 DOM（64
 npm run check:layout   # 静态守卫：inspector 宽度 / 按钮分级 / 字符图标 / 角色统计
 npm run check:crypto   # 静态守卫：12 条（禁 scryptSync、main/crypto 不依赖 electron、KDF 参数冻结…）
 
-npm run mutate:s11 / mutate:s12 / mutate:s13   # 变异测试：把 bug 放回去，证明断言真的会红
+npm run mutate:s6 / mutate:s11 / mutate:s12 / mutate:s13   # 变异测试：把 bug 放回去，证明断言真的会红
 npm run seed:demo -- "C:/temp/second-brain-demo"  # 生成演示数据到指定目录（拒绝写已有库）
 ```
 

@@ -200,6 +200,61 @@ async function main(): Promise<void> {
   }
   assert(rejected, '安全存储不可用时拒绝保存明文 key')
 
+  /*
+   * 密文解不开：换系统账户 / 重装系统 / 把 profile 拷到别处都会这样。
+   * 有两点必须守住：
+   *   1. 不能把 Chromium 的原文抛给用户（那句话没说下一步做什么）
+   *   2. 重填一次 key 必须能修好（不能变成"配了 key 却永远用不了"）
+   */
+  const brokenSafe: SafeStorageLike = {
+    ...fakeSafe,
+    decryptString: () => {
+      throw new Error(
+        'Error while decrypting the ciphertext provided to safeStorage.decryptString.'
+      )
+    }
+  }
+  const brokenStore = new AiConfigStore(dir, brokenSafe)
+  equal(
+    (await brokenStore.status()).keyConfigured,
+    true,
+    '解不开时 keyConfigured 仍然是 true（文件里确实有密文）——这正是用户困惑的来源'
+  )
+
+  let unreadable: unknown = null
+  try {
+    await brokenStore.readApiKey()
+  } catch (err) {
+    unreadable = err
+  }
+  assert(unreadable instanceof Error, '解不开时必须抛错，而不是返回空串去发请求')
+  const unreadableMessage = unreadable instanceof Error ? unreadable.message : ''
+  assert(
+    !unreadableMessage.includes('decryptString'),
+    `错误提示里不能出现 Chromium 原文：${unreadableMessage}`
+  )
+  assert(
+    unreadableMessage.includes('解不开'),
+    `错误提示要说清是什么问题：${unreadableMessage}`
+  )
+  assert(
+    unreadableMessage.includes('重新填'),
+    `错误提示要给出下一步：${unreadableMessage}`
+  )
+  equal(
+    (unreadable as { code?: string }).code,
+    'AI_KEY_UNREADABLE',
+    '解不开要有独立错误码（和"没配 key"区分开）'
+  )
+
+  /* 重填一次就恢复——提示里承诺的事必须真能做到 */
+  await brokenStore.save({ apiKey: 'sk-after-reinstall' })
+  equal(
+    await new AiConfigStore(dir, fakeSafe).readApiKey(),
+    'sk-after-reinstall',
+    '重填 key 之后（用能解密的 store）必须能读出来'
+  )
+
   app.close()
   rmSync(dir, { recursive: true, force: true })
   console.log(`\n✅ S6 验收通过：${checks} 项断言`)

@@ -238,6 +238,19 @@
   不确认则不入库，原始文本也不落库。
 - **输入形态**：S6 只做"粘贴一段文本"（文件批量留给 S7）。单次文本上限约 4000 字，
   `temperature 0.2`、要求 JSON 输出，解析失败重试一次；失败就报错，不猜。
+- **密钥解不开时的表现（2026-11-07 补，S13 真机验证时踩到）**：
+  Windows 上 `safeStorage` 的**真正主密钥存在 profile 的 `Local State` 里**
+  （DPAPI 包着的 os_crypt 密钥），`ai-config.json` 里只有用它包出来的密文。
+  所以换系统账户 / 重装系统 / 把配置拷到别的 profile，密文就解不开——
+  这正是想要的（密文绑机器绑账户），但**原来的表现很糟**：
+  - `status()` 仍报 `keyConfigured: true`（文件里确实有密文），用户觉得"明明配了却说没配"
+  - 抛给用户的是 Chromium 原文
+    `Error while decrypting the ciphertext provided to safeStorage.decryptString.`
+    ——既没说清是谁的问题，也没说下一步做什么
+  现在抛独立的 `AiKeyError`（`code: AI_KEY_UNREADABLE`），提示写明
+  「它当初是在另一台机器或另一个系统账户上加密的，去设置里重新填一次就行（旧密文会被覆盖）」。
+  **提示里承诺的"重填就能修好"必须真能做到**——`save()` 会覆盖 keyCipher，
+  这条由 `verify-s6` 单独断言守着（变异⑤：让 save 沿用旧密文，断言立刻红）。
 
 ---
 
