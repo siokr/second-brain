@@ -23,7 +23,6 @@
     "verify:s7": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s7.js",
     "verify:s5": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s5.js",
     "verify:s46:ui": "node scripts/verify-s46-ui.mjs",
-    "verify:ui": "node scripts/verify-s46-ui.mjs",
     "check:layout": "node scripts/check-layout-guards.mjs",
     "verify:s80": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s80.js",
     "verify:s81": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s81.js",
@@ -52,7 +51,9 @@
     "mutate:s12": "node scripts/mutate-s12.mjs",
     "verify:s13": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s13.js",
     "mutate:s13": "node scripts/mutate-s13.mjs",
-    "mutate:s6": "node scripts/mutate-s6.mjs"
+    "mutate:s6": "node scripts/mutate-s6.mjs",
+    "hooks:install": "git config core.hooksPath .githooks",
+    "check:size": "node scripts/check-file-size.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.19.0",
