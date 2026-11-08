@@ -128,6 +128,50 @@ export const MIGRATIONS: readonly Migration[] = [
         PRIMARY KEY (target_type, target_id)
       );
     `
+  },
+  /**
+   * v2（S14 反馈 #7「模板建议先自带几个常用模板」）：预置 3 个常用模板。
+   *
+   * 这是**数据迁移**，不是表结构迁移 —— 但仍然放进 MIGRATIONS 数组：
+   * 「新库打开就该有几个能直接用的模板」是一件事，散在启动代码里塞
+   * 迟早和迁移顺序打架，而且老库升级时会漏。
+   *
+   * 两个刻意的决定：
+   * 1. **只给没有活的模板的库塞**（`WHERE NOT EXISTS (… deleted_at IS NULL)`）。
+   *    老库里用户已经建过 / 合并过自己的模板，升级时再塞三个陌生的进去只会碍事。
+   *    判据用「活的模板」而不是「所有模板」：用户把自带的删干净了，
+   *    升级后重新拿到三个可用模板，比面对一个空下拉框有用。
+   * 2. **固定 UUID**：迁移本身只跑一次，但固定 id 让它哪怕被手动重跑
+   *    也不会造出重复行（与上面的 NOT EXISTS 是双保险）。
+   */
+  {
+    version: 2,
+    name: 'seed-templates',
+    sql: `
+      INSERT INTO template (id, name, fields, merged_into, created_at, updated_at, deleted_at)
+      SELECT id, name, fields, NULL, created_at, updated_at, NULL
+      FROM (
+        SELECT
+          '1f5a1e0c-9a1b-4c8e-8f11-6a0d2b7c3e01' AS id,
+          '抽卡记录' AS name,
+          '[{"key":"game","type":"text","label":"游戏"},{"key":"pulls","type":"number","label":"抽数"},{"key":"got","type":"boolean","label":"出货没"},{"key":"mood","type":"rating","label":"心情","max":5}]' AS fields,
+          1793597150523 AS created_at,
+          1793597150523 AS updated_at
+        UNION ALL SELECT
+          '1f5a1e0c-9a1b-4c8e-8f11-6a0d2b7c3e02',
+          '日记',
+          '[{"key":"date","type":"date","label":"日期"},{"key":"mood","type":"rating","label":"心情","max":5},{"key":"weather","type":"text","label":"天气"}]',
+          1793597150523,
+          1793597150523
+        UNION ALL SELECT
+          '1f5a1e0c-9a1b-4c8e-8f11-6a0d2b7c3e03',
+          '读书笔记',
+          '[{"key":"book","type":"text","label":"书名"},{"key":"author","type":"text","label":"作者"},{"key":"progress","type":"number","label":"进度%"},{"key":"rating","type":"rating","label":"评分","max":5}]',
+          1793597150523,
+          1793597150523
+      )
+      WHERE NOT EXISTS (SELECT 1 FROM template WHERE deleted_at IS NULL);
+    `
   }
 ]
 

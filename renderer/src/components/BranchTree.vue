@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { NAME_MAX_CHARS, type Branch } from '@shared/domain'
 import type { BranchNode } from '../lib/tree'
 import NavIcon from './NavIcon.vue'
@@ -35,6 +35,7 @@ const draggedId = ref('')
 const dropTargetId = ref<string | null>(null)
 const editingId = ref('')
 const editingName = ref('')
+const newInput = ref<HTMLInputElement | null>(null)
 
 const isFloat = computed(() => props.variant === 'float')
 
@@ -76,6 +77,47 @@ function submitCreate(event: Event): void {
   const name = props.newName.trim()
   if (name) emit('create', name)
 }
+
+/**
+ * 新建分支时把焦点真的放进输入框。
+ *
+ * 只写 utofocus 不可靠：元素是 v-if 动态插入的，Chromium 只在解析文档时
+ * 处理 autofocus，后插入的会被忽略。而**失焦提交的前提是先有焦点** ——
+ * 没焦点时点别处不触发 blur，用户输完名字点别处，分支根本不会被创建。
+ */
+watch(
+  () => props.creating,
+  (creating) => {
+    if (!creating) return
+    void nextTick(() => {
+      newInput.value?.focus()
+      newInput.value?.select()
+    })
+  }
+)
+
+/** 按 Esc 时先失焦再触发 blur（keydown → blur），用标记挡住那次 blur，否则 Esc 反而会建出分支 */
+let cancelled = false
+
+function cancelCreate(): void {
+  cancelled = true
+  emit('cancel-create')
+  requestAnimationFrame(() => {
+    cancelled = false
+  })
+}
+
+/**
+ * 失焦时的规矩：有名字就建，没名字就收起（用户反馈 #14）。
+ * 和改名（commitRename）刻意保持一致 —— 同一棵树上的两个输入框，
+ * 一个"点别处提交"、另一个"点别处丢掉"，用户没法形成肌肉记忆。
+ */
+function commitOrCancel(): void {
+  if (cancelled) return
+  const name = props.newName.trim()
+  if (name) emit('create', name)
+  else emit('cancel-create')
+}
 </script>
 
 <template>
@@ -91,13 +133,15 @@ function submitCreate(event: Event): void {
     </div>
 
     <form v-if="creating" class="new-row" @submit="submitCreate">
+      <!-- 用户反馈 #14：点别处（blur）也要提交，规则与改名一致 -->
       <input
+        ref="newInput"
         :value="newName"
-        placeholder="新分支名"
+        placeholder="新分支名（回车或点别处）"
         :maxlength="NAME_MAX_CHARS"
-        autofocus
         @input="onNewName"
-        @keydown.esc="emit('cancel-create')"
+        @keydown.esc.prevent="cancelCreate"
+        @blur="commitOrCancel"
       />
     </form>
 

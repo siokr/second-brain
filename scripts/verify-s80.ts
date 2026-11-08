@@ -9,6 +9,7 @@ import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync, unlinkSync } 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openAppDatabase } from '../main/db/index'
+import { LATEST_VERSION } from '../main/db/migrations'
 import { createTestEntryCrypto } from './lib/test-entry-crypto'
 import {
   backupAndVerify,
@@ -70,7 +71,8 @@ function main(): void {
   assert(existsSync(first.result.manifest.file), '备份文件已落盘')
   assert(first.result.manifest.bytes > 0, '备份文件大小 > 0')
   equal(first.result.manifest.counts, expectedCounts, 'manifest 里记下行数')
-  equal(first.result.manifest.schemaVersion, 1, 'manifest 里记下 schema 版本')
+  /*\n   * schema 版本别写死：这条验的是「manifest 有没有如实记下库的版本」，\n   * 不是「版本恰好是 1」。写死 1 的话每次加迁移这条就红一次，而红的原因\n   * 和它在测的东西无关（迁移 v2 上线时正是这样）。\n   */
+equal(first.result.manifest.schemaVersion, LATEST_VERSION, 'manifest 里记下 schema 版本')
 
   /* ── 2. 副本真的能打开、行数真的对得上（不是只看文件存在）── */
   {

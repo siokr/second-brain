@@ -4,10 +4,13 @@ import { APP_NAME, type AppInfo } from '@shared/app-info'
 import type { AiStatus, SaveAiConfigPayload } from '@shared/ai'
 import type { Attachment, Branch, Entry, FieldValue, Role, SecurityLevel, Template } from '@shared/domain'
 import { isSensitiveLevel } from '@shared/domain'
-import type { MirrorStatus, RefDetail, RoleStats, SideEntry, TemplateFieldPayload, VaultStatus } from '@shared/ipc'
+import type { MirrorStatus, RefDetail, RoleStats, SideEntry, TemplateFieldPayload } from '@shared/ipc'
 import { roleColor } from './lib/colors'
 import { buildTreeNodes } from './lib/tree'
 import { NAV_WIDTH, type NavKey } from './lib/nav'
+import { prefillDates } from './lib/fields'
+import { useLastEntry, rememberLastEntry } from './composables/useLastEntry'
+import { useVaultStatus } from './composables/useVaultStatus'
 import AiExtractModal from './components/AiExtractModal.vue'
 import BranchTree from './components/BranchTree.vue'
 import DetailPane from './components/DetailPane.vue'
@@ -84,49 +87,22 @@ const activeNav = ref<NavKey>('memory')
 const paletteOpen = ref(false)
 /** 浮层树（U16）：列表模式下点「选择分支」唤出 */
 const floatTreeOpen = ref(false)
-/** 覆盖式 inspector（U19）：默认关闭，打开时编辑器让出 300px */
+/** 覆盖式 inspector（U19）：默认关闭，打开时让出 300px */
 const inspectorOpen = ref(false)
-/** 保险库状态（S8.3）：主密钥永不过桥，这里只存状态 */
-const vaultStatus = ref<VaultStatus | null>(null)
 
-/**
- * 顶部锁定徽标的文案（S8.3 接上真实状态）。
- * 四种情况分开说，因为它们对用户意味着完全不同的下一步：
- * - 没设置过主密码 → 去设置
- * - 锁定 → 去解锁
- * - 解锁 → 可以正常读写加密分支
- * - 状态还没取到 → 不撒谎，显示「…」
- */
-const vaultLabel = computed(() => {
-  const s = vaultStatus.value
-  if (!s) return '保险库…'
-  if (!s.initialized) return '未设主密码'
-  if (!s.unlocked) {
-    return s.encryptedBranchCount > 0 ? `已锁定 · ${s.encryptedBranchCount} 个加密分支` : '已锁定'
-  }
-  return s.session ? `已解锁 · ${s.session.daysLeft} 天` : '已解锁'
-})
-
-const vaultLocked = computed(() => {
-  const s = vaultStatus.value
-  return Boolean(s && s.initialized && !s.unlocked)
-})
-
-const vaultLockTitle = computed(() => {
-  const s = vaultStatus.value
-  if (!s) return '正在读取保险库状态'
-  if (!s.initialized) return '还没有设置主密码，点左侧保险库图标去设置'
-  if (!s.unlocked) return '保险库已锁定，点左侧保险库图标解锁'
-  return s.session ? `已解锁，免密登录还剩 ${s.session.daysLeft} 天` : '已解锁（未启用免密登录）'
-})
+/** 保险库状态 + 锁定徽标（拆到 useVaultStatus.ts） */
+const { vaultStatus, refreshVault, vaultLabel, vaultLocked, vaultLockTitle } = useVaultStatus()
 
 /** 每个角色的 分支数 / 条目数，命令面板用；一次往返拿全（U20） */
 const roleStats = ref<RoleStats[]>([])
 const paletteError = ref<string | null>(null)
 
+/** 反馈 #4：每个分支记住上次看的条目 */
+const { recall: recallLastEntry, forget: forgetLastEntry } = useLastEntry()
+
 const paletteTrigger = ref<HTMLElement | null>(null)
 
-/** 侧栏宽度随导航变（记忆 280 / 树 240） */
+/** 侧栏宽度（记忆 280 / 树 240） */
 const sidebarWidth = computed(() => NAV_WIDTH[activeNav.value])
 const isTreeNav = computed(() => activeNav.value === 'tree')
 const isVaultNav = computed(() => activeNav.value === 'vault')
@@ -141,7 +117,7 @@ const activeTemplate = computed(
 )
 const accent = computed(() => (activeRole.value ? roleColor(activeRole.value) : '#d8a657'))
 
-/** 树节点：深度 + 是否有子节点 + 是否折叠 + 是否同级最后一个（画引导线用） */
+/** 树节点：深度 / 有子节点 / 折叠 / 是否同级最后 */
 const treeNodes = computed(() => buildTreeNodes(branches.value, collapsedIds.value))
 
 const branchPath = computed<Branch[]>(() => {
@@ -195,16 +171,7 @@ async function loadRoles(): Promise<void> {
   if (!activeRoleId.value && roles.value[0]) await selectRole(roles.value[0].id)
 }
 
-/** 命令面板的统计（U20）：一次往返 */
-/** 刷新保险库状态；顶部锁定徽标与面板都用它 */
-async function refreshVault(): Promise<void> {
-  try {
-    vaultStatus.value = await window.bridge.vaultStatus()
-  } catch {
-    vaultStatus.value = null
-  }
-}
-
+/** 角色统计（U20）：一次往返拿全，不逐角色循环 */
 async function loadRoleStats(): Promise<void> {
   try {
     roleStats.value = await window.bridge.roleStats()
@@ -262,20 +229,16 @@ async function selectBranch(branchId: string): Promise<void> {
   await run(async () => {
     await Promise.all([loadEntries(), loadSide()])
     await window.bridge.touchVisit('branch', branchId)
+    /* 反馈 #4：切回来时把上次看的条目打开；没看过就保持空白编辑器 */
+    await restoreLastEntry(branchId)
   })
 }
 
 /* ── S4.6 结构行为（U14–U20）────────────────────────────── */
 
-/**
- * 从搜索结果打开一条条目（S11）。
- *
- * 必须做三件事：
- * 1. 切到那条条目所在的分支（否则列表里看不到它）
- * 2. 切到「记忆」导航（否则搜索面板还占着侧栏）
- * 3. 打开编辑器
- *
- * 少任何一步，用户点了搜索结果会觉得"没反应"。
+/*
+ * 从搜索结果打开一条条目（S11）。三件事缺一不可，少一件用户会觉得"点了没反应"：
+ * 切到它所在分支（否则列表里看不到）、切到「记忆」导航（否则搜索面板还占着侧栏）、打开编辑器。
  */
 async function openFromSearch(entryId: string, branchId: string): Promise<void> {
   await selectBranch(branchId)
@@ -291,12 +254,7 @@ async function openFromSearch(entryId: string, branchId: string): Promise<void> 
 }
 
 
-/**
- * 从关系视图点一个分支节点（S12）。
- *
- * 和搜索结果同一个道理：只切分支不切导航，用户还停在关系图上，
- * 会觉得"点了没反应"。所以两件事一起做：切分支 + 切到「记忆」。
- */
+/** 从关系视图点一个分支（S12）：只切分支不切导航，用户会觉得"点了没反应" */
 async function openFromGraph(branchId: string): Promise<void> {
   await selectBranch(branchId)
   activeNav.value = 'memory'
@@ -456,14 +414,9 @@ async function deleteBranch(branch: Branch): Promise<void> {
   })
 }
 
+/** 新建条目 = 结束编辑（cancelEdit 已复位成空白态） */
 function newEntry(): void {
   cancelEdit()
-  draft.title = ''
-  draft.bodyMd = ''
-  draft.roleIds = activeRoleId.value ? [activeRoleId.value] : []
-  draft.security = 'public'
-  draftTemplateId.value = ''
-  draftFields.value = {}
 }
 
 function cancelEdit(): void {
@@ -472,6 +425,31 @@ function cancelEdit(): void {
   refs.value = []
   attachments.value = []
   pendingFiles.value = []
+  /*
+   * 草稿也必须一起清（反馈 #4）：原来只清「正在编辑哪一条」，切分支后编辑器
+   * 还留着上一条的标题正文，用户以为它跟着搬过来了。**这个 bug 不报错。**
+   */
+  draft.title = ''
+  draft.bodyMd = ''
+  draft.security = 'public'
+  draft.roleIds = activeRoleId.value ? [activeRoleId.value] : []
+  draftTemplateId.value = ''
+  draftFields.value = {}
+}
+
+/*
+ * 切回分支时打开上次看的那条（反馈 #4）。
+ * 记着的 id 找不到（被删 / 移走 / 没加载出来）就顺手清掉，否则每次切回都白跑一次。
+ */
+async function restoreLastEntry(branchId: string): Promise<void> {
+  const entryId = recallLastEntry(branchId)
+  if (!entryId) return
+  const entry = entries.value.find((item) => item.id === entryId)
+  if (!entry) {
+    forgetLastEntry(branchId)
+    return
+  }
+  await editEntry(entry)
 }
 
 async function editEntry(entry: Entry): Promise<void> {
@@ -483,6 +461,8 @@ async function editEntry(entry: Entry): Promise<void> {
   draft.roleIds = [...entry.roleIds]
   draftTemplateId.value = entry.templateId ?? ''
   draftFields.value = { ...entry.fields }
+  /* 记住「这个分支上次看的是哪一条」（反馈 #4） */
+  rememberLastEntry(entry.primaryBranchId, entry.id)
   await run(() => loadEntryDetails(entry.id))
 }
 
@@ -533,6 +513,13 @@ function onTemplateChange(value: string): void {
     if (field.key in draftFields.value) next[field.key] = draftFields.value[field.key] ?? null
   }
   draftFields.value = next
+  /*
+   * 反馈 #11：date 字段默认填今天，用户可改。只在新建态补 —— 编辑已有条目时
+   * 补"今天"会把用户当年记的日期改掉。补在这里是因为常见路径是"先新建、再选模板"。
+   */
+  if (editingEntryId.value === null) {
+    draftFields.value = prefillDates(activeTemplate.value, draftFields.value)
+  }
 }
 
 function onRoleToggle(payload: { roleId: string; on: boolean }): void {
@@ -773,9 +760,7 @@ onBeforeUnmount(() => {
         @open-palette="openPalette($event)"
       />
 
-      <!-- 切换式侧栏：同时只显示一个面板（U14）
-           关系视图例外：图需要横向空间，280px 里画不出可读的树，
-           所以它占满整行，不显示侧栏（S12） -->
+      <!-- 切换式侧栏：同时只显示一个面板（U14）。关系视图例外：它占满整行（S12） -->
       <aside v-if="!isGraphNav" class="side" :style="{ width: sidebarWidth + 'px' }">
         <template v-if="isSearchNav">
           <div class="side-head">
@@ -1019,7 +1004,7 @@ onBeforeUnmount(() => {
 
 .stage {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 10px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--accent);

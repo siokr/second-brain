@@ -26,6 +26,18 @@ import { openAppDatabase } from '../db/index'
 /** 参与校验的表。故意把 `schema_version` 排除——它由迁移维护，不是业务数据 */
 const BUSINESS_TABLES = ['role', 'branch', 'template', 'entry', 'entry_role', 'ref', 'attachment', 'weight_stat'] as const
 
+/**
+ * 判断"这份备份里到底有没有人的东西"要看的表。
+ *
+ * 为什么不能沿用「所有业务表都是 0 行」：迁移 v2 给新库预置了 3 个模板，
+ * 于是**刚建的空库也有 3 行 template**，那条判据永远不成立 —— 空库备份
+ * 会被当成可用备份放过去。
+ *
+ * 这里看「用户真正记下的东西」：没有角色 / 没有分支 / 没有条目 = 这个库还没被用过。
+ * 预置模板不算，因为它们是程序塞的，换台机器重新建库就又有三个，救不回来任何记忆。
+ */
+const MEANINGFUL_TABLES = ['role', 'branch', 'entry'] as const
+
 export interface TableCount {
   table: string
   count: number
@@ -173,11 +185,19 @@ export function verifyBackup(manifest: BackupManifest): VerifyResult {
       return { ok: false, problem: `副本内容和源库对不上：${detail}`, expected: manifest.counts, actual }
     }
 
-    if (actual.every((item) => item.count === 0)) {
-      // 空库也能"一致"，但那不像是一份能救命的备份
+    /*
+     * 空库也能"一致"，但那不像是一份能救命的备份。
+     * 判据看「有没有人的东西」（角色 / 分支 / 条目三张表全空），不是「所有表 0 行」：
+     * 新库自带 3 个预置模板，template 永远不是 0。
+     */
+    const isEmpty = MEANINGFUL_TABLES.every((table) => {
+      const got = actual.find((item) => item.table === table)
+      return !got || got.count === 0
+    })
+    if (isEmpty) {
       return {
         ok: false,
-        problem: '副本是空的（所有业务表都是 0 行），不像是一份可用的备份',
+        problem: '副本是空的（没有角色、没有分支、没有条目），不像是一份可用的备份',
         expected: manifest.counts,
         actual
       }

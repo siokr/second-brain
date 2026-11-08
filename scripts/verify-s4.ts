@@ -41,6 +41,20 @@ function main(): void {
   const role = roles.create({ name: 'gamer' })
   const branch = branches.create({ roleId: role.id, name: '抽卡' })
 
+  /*
+   * 迁移 v2 起，空库自带 3 个预置模板（用户反馈 #7「先自带几个常用模板」）。
+   * 所以「模板总数」必须写成「基线 + 本次新建」——把 2 写死会在预置模板上线
+   * 当天变红，而红的原因是错的：模板 CRUD 一点没坏，是断言把"库里本来有什么"
+   * 当成了常量。
+   */
+  const presetCount = templates.list().length
+  equal(presetCount, 3, '空库自带 3 个预置模板（迁移 v2）')
+  equal(
+    templates.list().map((item) => item.name).sort(),
+    ['日记', '抽卡记录', '读书笔记'].sort(),
+    '预置模板是抽卡记录 / 日记 / 读书笔记'
+  )
+
   // ── 模板 CRUD ──────────────────────────────────────
   const gachaFields: TemplateField[] = [
     { key: 'pulls', type: 'number', label: '抽数' },
@@ -56,7 +70,7 @@ function main(): void {
       { key: 'mood', type: 'rating', max: 5 }
     ]
   })
-  equal(templates.list().length, 2, '列出两个模板')
+  equal(templates.list().length, presetCount + 2, '新建的两个模板都列出来了')
 
   const renamed = templates.update(gacha.id, { name: '抽卡记录 v2' })
   equal(renamed.name, '抽卡记录 v2', '模板改名')
@@ -115,7 +129,7 @@ function main(): void {
 
   // ── 模板删除 ───────────────────────────────────────
   templates.softDelete(mood.id)
-  equal(templates.list().length, 0, '删除后模板不再列出')
+  equal(templates.list().length, presetCount, '删除自建模板后只剩预置的 3 个')
 
   app.close()
   rmSync(dir, { recursive: true, force: true })

@@ -43,7 +43,8 @@ const GOOD = {
   security: 'shared',
   branch_path: ['游戏', '抽卡'],
   is_new_branch: false,
-  template_name: '抽卡记录',
+  /* 与种子里自建的模板同名（「抽卡记录」也是预置模板名，见 main() 里的说明） */
+  template_name: '抽卡记录（自建）',
   new_template: null,
   fields: { pulls: '47', got: 'true', mood: '4' },
   role_names: ['gamer']
@@ -70,8 +71,16 @@ async function main(): Promise<void> {
   const gacha = branches.create({ roleId: gamer.id, parentId: game.id, name: '抽卡' })
   branches.create({ roleId: gamer.id, name: '严密', securityOverride: 'encrypted' })
 
+  /*
+   * 模板名刻意不叫「抽卡记录」。
+   *
+   * 迁移 v2 起空库自带 3 个预置模板，其中一个就叫「抽卡记录」。如果这里也建同名的，
+   * 「按名字对齐」会命中先插入的那个（预置），断言测的其实是插入顺序，
+   * 而不是"能不能按名字找到"——这正是已知缺陷里那条「同名模板让按名字对齐变任意」。
+   * 换个不冲突的名字，这条断言才在测它声称要测的东西。
+   */
   const template = templates.create({
-    name: '抽卡记录',
+    name: '抽卡记录（自建）',
     fields: [
       { key: 'pulls', type: 'number' },
       { key: 'got', type: 'boolean' },
