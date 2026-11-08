@@ -14,6 +14,17 @@
  */
 import { computed, onMounted, ref } from 'vue'
 import type { SearchFieldFilterPayload, SearchHitView } from '@shared/ipc'
+import SelectField, { type SelectOption } from './SelectField.vue'
+
+/** 字段筛选的比较方式（自绘下拉的选项） */
+const OP_OPTIONS: SelectOption[] = [
+  { value: 'eq', label: '=' },
+  { value: 'contains', label: '包含' },
+  { value: 'gt', label: '>' },
+  { value: 'gte', label: '≥' },
+  { value: 'lt', label: '<' },
+  { value: 'lte', label: '≤' }
+]
 import NavIcon from './NavIcon.vue'
 
 const emit = defineEmits<{
@@ -160,14 +171,7 @@ onMounted(() => {
 
       <div class="filter-row">
         <input v-model="draft.key" class="key-input" type="text" placeholder="字段 key" />
-        <select v-model="draft.op" class="op-select">
-          <option value="eq">=</option>
-          <option value="contains">包含</option>
-          <option value="gt">&gt;</option>
-          <option value="gte">≥</option>
-          <option value="lt">&lt;</option>
-          <option value="lte">≤</option>
-        </select>
+        <SelectField v-model="draft.op" :options="OP_OPTIONS" class="op-select" ariaLabel="比较方式" />
         <input v-model="draft.value" class="val-input" type="text" placeholder="值" />
         <button class="btn-ghost add-btn" @click="addFilter">添加</button>
       </div>
@@ -234,7 +238,7 @@ onMounted(() => {
 
 .head h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-lg);
   font-weight: 600;
 }
 
@@ -249,7 +253,7 @@ onMounted(() => {
 }
 
 .field > span {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   letter-spacing: 0.06em;
   color: var(--dim);
 }
@@ -260,7 +264,7 @@ onMounted(() => {
   border-radius: 4px;
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-md);
   padding: 7px 9px;
 }
 
@@ -278,7 +282,7 @@ onMounted(() => {
 }
 
 .filter-title {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   letter-spacing: 0.06em;
   color: var(--dim);
 }
@@ -294,7 +298,7 @@ onMounted(() => {
   align-items: center;
   gap: 4px;
   padding: 2px 6px;
-  font-size: 10px;
+  font-size: var(--fs-xs);
   font-family: var(--font-mono);
   color: var(--text);
   background: var(--panel-2);
@@ -308,7 +312,7 @@ onMounted(() => {
   color: var(--muted);
   cursor: pointer;
   padding: 0 2px;
-  font-size: 11px;
+  font-size: var(--fs-sm);
 }
 
 .chip-x:hover {
@@ -327,7 +331,7 @@ onMounted(() => {
   border-radius: 4px;
   color: var(--text);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   padding: 4px 6px;
 }
 
@@ -337,7 +341,8 @@ onMounted(() => {
 }
 
 .op-select {
-  width: 64px;
+  width: 84px;
+  flex: 0 0 auto;
 }
 
 .val-input {
@@ -347,12 +352,12 @@ onMounted(() => {
 
 .add-btn {
   padding: 4px 8px;
-  font-size: 11px;
+  font-size: var(--fs-sm);
 }
 
 .hint {
   margin: 0;
-  font-size: 10px;
+  font-size: var(--fs-xs);
   line-height: 1.6;
   color: var(--muted);
 }
@@ -373,7 +378,7 @@ onMounted(() => {
 .warn-box {
   margin: 0;
   padding: 8px 10px;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   line-height: 1.7;
   color: var(--warn);
   border: 1px solid rgba(217, 140, 95, 0.4);
@@ -383,13 +388,13 @@ onMounted(() => {
 
 .ok-text {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--ok);
 }
 
 .stats {
   margin: 0;
-  font-size: 10px;
+  font-size: var(--fs-xs);
   color: var(--dim);
 }
 
@@ -427,12 +432,12 @@ onMounted(() => {
 }
 
 .hit-title {
-  font-size: 12px;
+  font-size: var(--fs-md);
   font-weight: 600;
 }
 
 .hit-badge {
-  font-size: 9px;
+  font-size: var(--fs-xs);
   color: var(--warn);
   border: 1px solid rgba(217, 140, 95, 0.4);
   border-radius: 3px;
@@ -440,24 +445,24 @@ onMounted(() => {
 }
 
 .hit-path {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 
 .hit-snippet {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   line-height: 1.6;
   color: var(--dim);
 }
 
 .hit-meta {
-  font-size: 9px;
+  font-size: var(--fs-xs);
   color: var(--dim);
 }
 
 .error {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--danger);
 }
 </style>

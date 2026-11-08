@@ -164,7 +164,7 @@ function cycleSort(): void {
   gap: 6px;
   padding: 0 10px;
   border-bottom: 1px solid var(--line);
-  font-size: 12px;
+  font-size: var(--fs-md);
   color: var(--dim);
   background: var(--panel);
   overflow: hidden;
@@ -206,7 +206,7 @@ function cycleSort(): void {
 
 .sort-btn {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   color: var(--dim);
 }
 
@@ -218,17 +218,23 @@ function cycleSort(): void {
   flex: 1;
 }
 
+/*
+ * 图标按钮（排序 / 导入 / 新建）：用户说「太小太不明显，起码加个背景色突出」。
+ * 之前是 22px 无底色，hover 才有反应 —— 等于"看不见的按钮"。
+ * 现在 28px + 控件底色，和旁边的输入框同一套材质，一眼能看出是可点的。
+ */
 .icon-btn {
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
   display: grid;
   place-items: center;
-  border-radius: 3px;
+  border-radius: var(--ctl-radius);
+  background: var(--ctl-bg);
   color: var(--muted);
 }
 
 .icon-btn:hover {
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--ctl-bg-hover);
   color: var(--text);
 }
 
@@ -268,7 +274,7 @@ function cycleSort(): void {
 }
 
 .ct {
-  font-size: 13px;
+  font-size: var(--fs-lg);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -283,7 +289,7 @@ function cycleSort(): void {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--dim);
 }
 
@@ -296,7 +302,7 @@ function cycleSort(): void {
 
 .cm .sec {
   margin-left: auto;
-  font-size: 10px;
+  font-size: var(--fs-xs);
 }
 
 /* ── 四列宽表 ── */
@@ -313,7 +319,7 @@ function cycleSort(): void {
   height: 26px;
   flex: 0 0 26px;
   border-bottom: 1px solid var(--line);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   letter-spacing: 0.06em;
   color: var(--dim);
   background: var(--panel);
@@ -344,7 +350,7 @@ function cycleSort(): void {
 
 .lrow {
   height: 28px;
-  font-size: 12px;
+  font-size: var(--fs-md);
   color: var(--muted);
   cursor: pointer;
 }
@@ -367,12 +373,12 @@ function cycleSort(): void {
 .m,
 .f {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   color: var(--dim);
 }
 
 .s {
-  font-size: 9px;
+  font-size: var(--fs-xs);
 }
 
 .s-public {
@@ -393,7 +399,7 @@ function cycleSort(): void {
 
 .empty {
   padding: 16px 14px;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--dim);
 }
 
@@ -410,12 +416,12 @@ function cycleSort(): void {
 }
 
 .first-run-title {
-  font-size: 12px;
+  font-size: var(--fs-md);
   color: var(--muted);
 }
 
 .first-run-hint {
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   line-height: 1.6;
   color: var(--dim);
 }

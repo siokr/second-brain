@@ -32,6 +32,52 @@
    * 否则正文会被盖住或留出空白。只在这里定义一次，两处都引这个变量。
    */
   --inspector-w: 300px;
+
+  /*
+   * ── 控件外观令牌（S14b · 用户选的「C 卡片感」）──────────────
+   *
+   * 为什么控件样式要收进变量：用户说过两件事——
+   * ①「按钮和下拉框还是初始样式，还是这么土」：所以控件必须自绘，不能靠 Chromium 默认；
+   * ②「后续可以推出不同颜色的主题」：所以**颜色全部走变量**，
+   *   换主题 = 覆盖下面这一块，不动任何组件。
+   *
+   * C 方向的特征：控件没有边框，靠「底色比面板亮一档」区分；
+   * focus 时才出现强调色描边；圆角比过去大（8px），下拉浮起带阴影。
+   */
+  --ctl-bg: #1c212a;
+  --ctl-bg-hover: #232934;
+  --ctl-bg-focus: #20262f;
+  --ctl-line: transparent;
+  --ctl-line-focus: rgba(216, 166, 87, 0.5);
+  --ctl-fg: #e7e9ee;
+  --ctl-fg-dim: #8b93a1;
+  --ctl-radius: 8px;
+
+  --menu-bg: #1c212a;
+  --menu-line: #2b323d;
+  --menu-shadow: 0 16px 36px rgba(0, 0, 0, 0.5);
+  --menu-radius: 10px;
+  --opt-hover: #2a313c;
+  --opt-on-bg: rgba(216, 166, 87, 0.1);
+
+  /*
+   * 字号体系（用户 Q5/Q9：字号是「下拉兼输入、单位 px」，不是百分比档位）。
+   *
+   * 做法：`html` 的 font-size = 用户设的基准 px，所有文字用 rem 相对它。
+   * 于是「字号 15px」是把整套界面按比例放大，而不是只放大某一处 ——
+   * 这才叫调字号。**新写样式必须用下面的令牌，不许再写死 px**，
+   * 否则那一处不会跟着用户的选择变（上一版就是这么失效的）。
+   * 13px 是默认基准，也是设计时的原始尺寸。
+   */
+  --ui-font: 13px;
+  --fs-xs: 0.769rem; /* ≈10px @13 */
+  --fs-sm: 0.846rem; /* ≈11px */
+  --fs-md: 0.923rem; /* ≈12px */
+  --fs-lg: 1rem; /* 13px */
+  --fs-xl: 1.154rem; /* ≈15px */
+
+  /* 左栏图标大小（用户 Q9：与字号分开调） */
+  --icon-size: 17px;
 }
 
 * {
@@ -45,15 +91,175 @@ body,
   margin: 0;
 }
 
+/*
+ * 全局字号基准：改这一个值，整个界面的文字按比例变。
+ * 由设置面板「字号」写入（见 renderer/src/composables/useUiScale.ts）。
+ */
+html {
+  font-size: var(--ui-font);
+}
+
 body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: var(--fs-lg);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
   user-select: none;
+}
+
+/* ── 原生控件统一外观（S14b）─────────────────────────────
+ *
+ * 这里覆盖的是"浏览器默认长相"：文本框、数字框、密码框、文本域、复选框、日期框。
+ * 下拉（select）不在这里做，它必须换成自绘的 SelectField.vue ——
+ * 原生 select 的弹层是系统画的，CSS 改不动，这也是它一直显土的原因。
+ *
+ * 组件里如果只需要局部版式（宽度、字体族），保留局部规则即可；
+ * 颜色、圆角、边框、focus 一律由这里决定，不许在组件里再写一遍。
+ */
+/*
+ * 不加 `.bare` 的输入框 = 表单控件，统一外观。
+ *
+ * 为什么要留这个豁免：标题框、正文框、搜索框不是"表单里的字段"，
+ * 它们要贴着页面的底色，不能看起来像个待填的格子。
+ * 注意 `:not()` 里的属性选择器会计权，特异性高于组件的单类名规则 ——
+ * 所以"靠组件自己的 class 覆盖"是盖不住的，必须在这里放行。
+ */
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not(.bare),
+textarea:not(.bare) {
+  background: var(--ctl-bg);
+  border: 1px solid var(--ctl-line);
+  border-radius: var(--ctl-radius);
+  color: var(--ctl-fg);
+  font-family: inherit;
+  font-size: var(--fs-md);
+  padding: 6px 10px;
+  outline: none;
+  transition: background 120ms, border-color 120ms;
+}
+
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not(.bare):hover,
+textarea:not(.bare):hover {
+  background: var(--ctl-bg-hover);
+}
+
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not(.bare):focus,
+textarea:not(.bare):focus {
+  background: var(--ctl-bg-focus);
+  border-color: var(--ctl-line-focus);
+}
+
+/* bare：保持组件自己的样子，这里只统一占位文字颜色 */
+input.bare,
+textarea.bare {
+  background: none;
+  border: 0;
+  outline: none;
+  border-radius: 0;
+  padding: 0;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--dim);
+}
+
+/*
+ * 日期框：藏掉浏览器自带的日历图标，换成自绘的细线图标（背景 SVG）。
+ * 原生弹层保留 —— 点整块都能唤起系统日历（用户 Q8：只改外观，不自己画月历）。
+ */
+input[type='date'] {
+  position: relative;
+  padding-right: 30px;
+  cursor: pointer;
+}
+
+input[type='date']::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+input[type='date'] {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16' fill='none' stroke='%238b93a1' stroke-width='1.3'><rect x='2.5' y='3.5' width='11' height='10' rx='2'/><path d='M2.5 6.5h11M5.5 2v3M10.5 2v3'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+}
+
+input[type='date']::-webkit-datetime-edit {
+  color: var(--ctl-fg);
+}
+
+/* 复选框：系统蓝色方块换掉 */
+input[type='checkbox'] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--ctl-bg);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 120ms, border-color 120ms;
+}
+
+input[type='checkbox']:hover {
+  background: var(--ctl-bg-hover);
+}
+
+input[type='checkbox']:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+input[type='checkbox']:checked::after {
+  content: '';
+  width: 7px;
+  height: 4px;
+  border-left: 1.8px solid #0e1013;
+  border-bottom: 1.8px solid #0e1013;
+  transform: rotate(-45deg) translate(0, -1px);
+}
+
+input[type='checkbox']:focus-visible {
+  outline: 2px solid rgba(216, 166, 87, 0.35);
+  outline-offset: 1px;
+}
+
+/* 滑杆（留给将来的"界面缩放"之类；现有设置项已改成下拉兼输入） */
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 16px;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line-strong);
+}
+
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--panel);
 }
 
 button {
@@ -73,9 +279,9 @@ button {
 .btn-primary {
   background: var(--accent);
   border: 1px solid var(--accent);
-  border-radius: 3px;
+  border-radius: var(--ctl-radius);
   color: #0e1013;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   padding: 5px 14px;
 }
@@ -89,9 +295,9 @@ button {
 .btn-secondary {
   background: transparent;
   border: 1px solid var(--line-strong);
-  border-radius: 3px;
+  border-radius: var(--ctl-radius);
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   padding: 5px 12px;
 }
 
@@ -106,7 +312,7 @@ button {
   border: 0;
   border-radius: 3px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   padding: 5px 8px;
 }
 
@@ -119,9 +325,9 @@ button {
 .btn-danger {
   background: none;
   border: 0;
-  border-radius: 3px;
+  border-radius: var(--ctl-radius);
   color: var(--danger);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   padding: 5px 8px;
   text-align: left;
 }
@@ -165,7 +371,7 @@ button {
   width: 100%;
   padding: 6px 8px;
   border-radius: 3px;
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
   color: var(--muted);
   text-align: left;
 }

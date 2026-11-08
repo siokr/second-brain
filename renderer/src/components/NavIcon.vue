@@ -4,10 +4,16 @@
  *
  * 为什么不用 ⚙ ⋯ ▣ ▶ 这类字符：字符图标在不同字体下宽高、基线、粗细都不一样，
  * 而且 DPI 变化时会糊。统一 16×16 viewBox + 1.4 描边，跨平台稳定。
+ *
+ * 尺寸规则（S14b）：
+ * - **不传 `size`** → 跟随设置里的「左栏图标大小」（CSS 变量 `--icon-size`）。
+ *   左栏那几个导航图标就属于这一档：用户要把它们调大调小。
+ * - **传了 `size`** → 固定像素，用内联样式写死。这些是趴在按钮/行尾的
+ *   小图标（12、8 之类），跟着放大只会把版式撑坏。
  */
 import type { NavIconName } from '../lib/nav'
 
-defineProps<{
+const props = defineProps<{
   name: NavIconName
   size?: number
 }>()
@@ -16,8 +22,7 @@ defineProps<{
 <template>
   <svg
     class="nav-icon"
-    :width="size ?? 17"
-    :height="size ?? 17"
+    :style="props.size ? { width: `${props.size}px`, height: `${props.size}px` } : undefined"
     viewBox="0 0 16 16"
     fill="none"
     stroke="currentColor"
@@ -142,5 +147,8 @@ defineProps<{
 .nav-icon {
   flex: 0 0 auto;
   display: block;
+  /* 没传 size 时走这里：跟随「左栏图标大小」设置 */
+  width: var(--icon-size, 17px);
+  height: var(--icon-size, 17px);
 }
 </style>

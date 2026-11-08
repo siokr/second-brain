@@ -352,12 +352,12 @@ defineExpose({ reload: load })
 
 .head h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-lg);
   font-weight: 600;
 }
 
 .stat {
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--muted);
   min-width: 0;
   overflow: hidden;
@@ -384,7 +384,7 @@ defineExpose({ reload: load })
   margin: 0;
   padding: 8px 10px;
   border-radius: 5px;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   line-height: 1.55;
   border: 1px solid var(--line-strong);
 }
@@ -414,13 +414,13 @@ defineExpose({ reload: load })
 
 .empty-title {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-lg);
   color: var(--muted);
 }
 
 .empty-hint {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--dim);
   max-width: 420px;
   text-align: center;
@@ -500,14 +500,14 @@ defineExpose({ reload: load })
 
 .node text {
   fill: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-md);
   font-family: inherit;
   pointer-events: none;
 }
 
 .node .count {
   fill: var(--dim);
-  font-size: 9px;
+  font-size: var(--fs-xs);
   font-family: var(--font-mono);
 }
 
@@ -518,7 +518,7 @@ defineExpose({ reload: load })
 
 .node.is-role text {
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: var(--fs-md);
 }
 
 .node:hover rect {
@@ -567,7 +567,7 @@ defineExpose({ reload: load })
   border: 1px solid var(--line);
   border-radius: 5px;
   background: rgba(14, 16, 19, 0.82);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 

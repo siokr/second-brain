@@ -154,7 +154,7 @@ function navTitle(item: NavItem): string {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: #0e1013;
   background: var(--line-strong);

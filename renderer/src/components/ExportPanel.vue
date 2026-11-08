@@ -19,6 +19,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import type { SecurityLevel } from '@shared/domain'
 import type { ExportScopePayload, ExportResult } from '@shared/ipc'
 import NavIcon from './NavIcon.vue'
+import SelectField, { type SelectOption } from './SelectField.vue'
 
 const emit = defineEmits<{
   (event: 'changed'): void
@@ -27,6 +28,21 @@ const emit = defineEmits<{
 const scopeKind = ref<'all' | 'role' | 'minSecurity'>('all')
 const roleId = ref<string>('')
 const minLevel = ref<SecurityLevel>('encrypted')
+
+/* 三个下拉的选项（自绘，S14b）。密级用中文名，不用 shared/encrypted 这种内部词 */
+const SCOPE_OPTIONS: SelectOption[] = [
+  { value: 'all', label: '全部内容' },
+  { value: 'role', label: '某个角色' },
+  { value: 'minSecurity', label: '某个密级及以上' }
+]
+
+const MIN_LEVEL_OPTIONS: SelectOption[] = [
+  { value: 'shared', label: '可展示及以上' },
+  { value: 'encrypted', label: '加密及以上' },
+  { value: 'strict', label: '仅严密' }
+]
+
+const roleOptions = computed<SelectOption[]>(() => roles.value.map((role) => ({ value: role.id, label: role.name })))
 
 const roles = ref<{ id: string; name: string }[]>([])
 const vaultLocked = ref(false)
@@ -147,27 +163,17 @@ async function doExport(): Promise<void> {
 
     <label class="field">
       <span>导出范围</span>
-      <select v-model="scopeKind">
-        <option value="all">全部内容</option>
-        <option value="role">某个角色</option>
-        <option value="minSecurity">某个密级及以上</option>
-      </select>
+      <SelectField v-model="scopeKind" :options="SCOPE_OPTIONS" ariaLabel="导出范围" />
     </label>
 
     <label v-if="scopeKind === 'role'" class="field">
       <span>角色</span>
-      <select v-model="roleId">
-        <option v-for="r in roles" :key="r.id" :value="r.id">{{ r.name }}</option>
-      </select>
+      <SelectField v-model="roleId" :options="roleOptions" placeholder="选一个角色" ariaLabel="角色" />
     </label>
 
     <label v-if="scopeKind === 'minSecurity'" class="field">
       <span>最低密级</span>
-      <select v-model="minLevel">
-        <option value="shared">shared 及以上</option>
-        <option value="encrypted">encrypted 及以上</option>
-        <option value="strict">仅 strict</option>
-      </select>
+      <SelectField v-model="minLevel" :options="MIN_LEVEL_OPTIONS" ariaLabel="最低密级" />
     </label>
 
     <div class="field">
@@ -270,7 +276,7 @@ async function doExport(): Promise<void> {
 
 .head h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-lg);
   font-weight: 600;
 }
 
@@ -281,7 +287,7 @@ async function doExport(): Promise<void> {
 .warn-box {
   margin: 0;
   padding: 8px 10px;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   line-height: 1.7;
   color: var(--warn);
   border: 1px solid rgba(217, 140, 95, 0.4);
@@ -295,27 +301,15 @@ async function doExport(): Promise<void> {
   gap: 4px;
 }
 
+/* 输入框与下拉的外观统一由 base.css 的控件层决定（S14b），这里只管排布 */
 .field > span {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   letter-spacing: 0.06em;
   color: var(--dim);
 }
 
-.field select,
-.field input {
-  background: var(--panel-2);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
-  padding: 6px 8px;
-}
-
-.field select:focus,
-.field input:focus {
-  outline: none;
-  border-color: var(--accent);
+.field :deep(.select-wrap) {
+  width: 100%;
 }
 
 .formats {
@@ -334,7 +328,7 @@ async function doExport(): Promise<void> {
 
 .formats em {
   font-style: normal;
-  font-size: 9px;
+  font-size: var(--fs-xs);
   color: var(--dim);
 }
 
@@ -344,7 +338,7 @@ async function doExport(): Promise<void> {
 
 .lede {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   line-height: 1.7;
   color: var(--muted);
 }
@@ -361,7 +355,7 @@ async function doExport(): Promise<void> {
 
 .danger-lede {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   line-height: 1.8;
   color: var(--danger);
 }
@@ -381,28 +375,28 @@ async function doExport(): Promise<void> {
 
 .ok-text {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   line-height: 1.7;
   color: var(--ok);
 }
 
 .warn-text {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   line-height: 1.7;
   color: var(--warn);
 }
 
 .error {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   line-height: 1.7;
   color: var(--danger);
 }
 
 .hint {
   margin: 0;
-  font-size: 10px;
+  font-size: var(--fs-xs);
   line-height: 1.6;
   color: var(--muted);
   word-break: break-all;

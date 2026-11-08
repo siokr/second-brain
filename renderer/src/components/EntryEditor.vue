@@ -14,6 +14,7 @@ import { roleColor } from '../lib/colors'
 import { renderMarkdown } from '../lib/markdown'
 import FieldTable from './FieldTable.vue'
 import NavIcon from './NavIcon.vue'
+import SelectField, { type SelectOption } from './SelectField.vue'
 
 const props = defineProps<{
   title: string
@@ -62,12 +63,22 @@ function onBody(event: Event): void {
   emit('body-change', (event.target as HTMLTextAreaElement).value)
 }
 
-function onSecurity(event: Event): void {
-  emit('security-change', (event.target as HTMLSelectElement).value as SecurityLevel)
+/** 模板下拉的选项：第一项「无」= 不挂模板 */
+const templateOptions = computed<SelectOption[]>(() => [
+  { value: '', label: '无' },
+  ...props.templates.map((template) => ({ value: template.id, label: template.name }))
+])
+
+const securityOptions = computed<SelectOption[]>(() =>
+  SECURITY_LEVELS.map((level) => ({ value: level, label: SECURITY_LABEL[level] }))
+)
+
+function onSecurityValue(value: string): void {
+  emit('security-change', value as SecurityLevel)
 }
 
-function onTemplate(event: Event): void {
-  emit('template-change', (event.target as HTMLSelectElement).value)
+function onTemplateValue(value: string): void {
+  emit('template-change', value)
 }
 
 function toggleRole(roleId: string): void {
@@ -109,7 +120,7 @@ onBeforeUnmount(() => {
 <template>
   <section class="editor">
     <div class="ed-head">
-      <input class="title-input" :value="title" placeholder="标题" maxlength="200" @input="onTitle" />
+      <input class="title-input bare" :value="title" placeholder="标题" maxlength="200" @input="onTitle" />
 
       <button type="button" class="segbtn" :class="{ on: !preview }" @click="preview = false">编辑</button>
       <button type="button" class="segbtn" :class="{ on: preview }" @click="preview = true">预览</button>
@@ -185,20 +196,28 @@ onBeforeUnmount(() => {
         <NavIcon name="chevron" :size="8" class="caret" />
       </button>
 
-      <label class="pill select-pill">
-        模板
-        <select :value="templateId" @change="onTemplate">
-          <option value="">无</option>
-          <option v-for="template in templates" :key="template.id" :value="template.id">{{ template.name }}</option>
-        </select>
-      </label>
+      <!--
+        模板 / 密级：标签在左、下拉在右，**只画一层胶囊边框**。
+        之前是「外层 .pill 有描边 + 内层下拉也有描边」，看着像双重边框 ——
+        现在外层只当排版容器，边框由真正的控件（下拉自己）画一次。
+      -->
+      <span class="meta-label">模板</span>
+      <SelectField
+        :model-value="templateId"
+        :options="templateOptions"
+        variant="pill"
+        ariaLabel="模板"
+        @update:model-value="onTemplateValue"
+      />
 
-      <label class="pill select-pill">
-        密级
-        <select :value="security" @change="onSecurity">
-          <option v-for="level in SECURITY_LEVELS" :key="level" :value="level">{{ SECURITY_LABEL[level] }}</option>
-        </select>
-      </label>
+      <span class="meta-label">密级</span>
+      <SelectField
+        :model-value="security"
+        :options="securityOptions"
+        variant="pill"
+        ariaLabel="密级"
+        @update:model-value="onSecurityValue"
+      />
     </div>
 
     <textarea
@@ -251,7 +270,7 @@ onBeforeUnmount(() => {
 .title-input {
   flex: 1;
   min-width: 0;
-  font-size: 15px;
+  font-size: var(--fs-xl);
   font-weight: 600;
   color: var(--text);
   background: none;
@@ -265,32 +284,46 @@ onBeforeUnmount(() => {
   font-weight: 500;
 }
 
+/*
+ * 右上角的「编辑 / 预览」分段按钮：用户说「右上角按钮也没改」。
+ * 之前是 10px 字 + 2px 7px 内边距的细边框小按钮，比新的控件小一截。
+ * 现在 26px 高、11px 字、控件底色 —— 和面板里的按钮同一套材质。
+ */
 .segbtn {
-  font-size: 10px;
-  padding: 2px 7px;
-  border-radius: 3px;
-  border: 1px solid var(--line-strong);
-  color: var(--dim);
+  height: 28px;
+  font-size: var(--fs-md);
+  padding: 0 11px;
+  border-radius: var(--ctl-radius);
+  border: 1px solid transparent;
+  background: var(--ctl-bg);
+  color: var(--muted);
+}
+
+.segbtn:hover {
+  background: var(--ctl-bg-hover);
+  color: var(--text);
 }
 
 .segbtn.on {
-  color: var(--text);
+  color: var(--accent);
   border-color: rgba(216, 166, 87, 0.45);
-  background: rgba(216, 166, 87, 0.1);
+  background: var(--opt-on-bg);
 }
 
+/* 面板开关 / 更多：28px 带底色，与列表头图标按钮一致 */
 .head-btn {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   display: grid;
   place-items: center;
-  border-radius: 3px;
-  color: var(--dim);
-  flex: 0 0 24px;
+  border-radius: var(--ctl-radius);
+  background: var(--ctl-bg);
+  color: var(--muted);
+  flex: 0 0 28px;
 }
 
 .head-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--ctl-bg-hover);
   color: var(--text);
 }
 
@@ -304,22 +337,37 @@ onBeforeUnmount(() => {
   cursor: not-allowed;
 }
 
+/*
+ * 元信息行（S14b）：角色 / 分支 / 模板 / 密级四种 pill **必须同高同字**。
+ * 之前角色 pill 是 10px 字、下拉 pill 是 11px 字、各自 padding 也不同，
+ * 并排放着高矮不齐 —— 用户一眼就看出来了（「大小还是没统一」）。
+ * 现在统一到 24px 高、12px 字，SelectField 的 pill 也按这一组值走。
+ */
 .ed-meta {
   display: flex;
-  gap: 6px;
   flex-wrap: wrap;
   align-items: center;
+  gap: 6px;
+  padding: 8px 0 10px;
+}
+
+/* 元信息行里的纯文字标签（模板 / 密级），不画边框 */
+.meta-label {
+  font-size: var(--fs-sm);
+  color: var(--dim);
+  padding-left: 2px;
 }
 
 .pill {
-  font-size: 10px;
-  padding: 1px 7px;
+  height: 24px;
+  padding: 0 10px;
+  font-size: var(--fs-md);
   border-radius: 999px;
   border: 1px solid var(--line-strong);
   color: var(--muted);
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 
 .role-pill {
@@ -359,44 +407,28 @@ onBeforeUnmount(() => {
   opacity: 0.7;
 }
 
-.select-pill {
-  gap: 5px;
-}
+/*
+ * 模板 / 密级两个下拉：形状完全由 SelectField 的 pill 变体负责。
+ * 外层不再包一层带边框的 .pill —— 那会变成"框中框"（用户指出的边框重复）。
+ */
 
-.select-pill select {
-  background: none;
-  border: none;
-  color: var(--text);
-  font-size: 10px;
-  font-family: inherit;
-  outline: none;
-  padding: 0;
-}
-
-.select-pill select option {
-  background: var(--panel-2);
-  color: var(--text);
-}
-
+/*
+ * 正文框：外观交给 base.css 的控件层（C 方向：填充色 + 8px 圆角 + 无边框），
+ * 这里只保留"编辑区"特有的东西：等宽字体、行高、内边距、可选中。
+ * 原来自己写一套 1px 边框 + 4px 圆角，会和旁边 8px 的控件并列看着不齐。
+ */
 .body-input {
   flex: 1;
   min-height: 120px;
   width: 100%;
   resize: none;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 4px;
   padding: 10px 12px;
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-md);
   line-height: 1.7;
   outline: none;
   user-select: text;
-}
-
-.body-input:focus {
-  border-color: rgba(216, 166, 87, 0.4);
 }
 
 .preview {
@@ -407,7 +439,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--line);
   border-radius: 4px;
   padding: 10px 12px;
-  font-size: 12px;
+  font-size: var(--fs-md);
   user-select: text;
 }
 
@@ -418,14 +450,14 @@ onBeforeUnmount(() => {
 .preview :deep(h2),
 .preview :deep(h3),
 .preview :deep(h4) {
-  font-size: 14px;
+  font-size: var(--fs-lg);
   margin: 8px 0 4px;
   color: var(--text);
 }
 
 .preview :deep(code) {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   background: rgba(255, 255, 255, 0.06);
   padding: 0 4px;
   border-radius: 2px;
@@ -448,7 +480,7 @@ onBeforeUnmount(() => {
 }
 
 .hint {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   color: var(--dim);
 }
 </style>

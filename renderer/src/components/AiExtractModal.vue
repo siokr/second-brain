@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { NAME_MAX_CHARS, SECURITY_LEVELS, type Branch, type FieldValue, type Role, type Template } from '@shared/domain'
 import type { AiProposalDraft } from '@shared/ai'
 import { SECURITY_LABEL } from '../lib/format'
+import SelectField, { type SelectOption } from './SelectField.vue'
 import FieldTable from './FieldTable.vue'
 import NavIcon from './NavIcon.vue'
 
@@ -126,9 +127,8 @@ async function apply(): Promise<void> {
   }
 }
 
-function onBranchChange(event: Event): void {
+function onBranchChange(value: string): void {
   if (!draft.value) return
-  const value = (event.target as HTMLSelectElement).value
   if (value === '__new__') {
     draft.value.branchId = null
     if (!draft.value.newBranchName) draft.value.newBranchName = ''
@@ -139,9 +139,8 @@ function onBranchChange(event: Event): void {
   }
 }
 
-function onTemplateChange(event: Event): void {
+function onTemplateChange(value: string): void {
   if (!draft.value) return
-  const value = (event.target as HTMLSelectElement).value
   if (value === '__new__') {
     draft.value.templateId = null
     if (!draft.value.newTemplate) draft.value.newTemplate = { name: '', fields: [{ key: 'note', type: 'text' }] }
@@ -167,6 +166,23 @@ const templateSelectValue = computed(() => {
   if (draft.value.templateId) return draft.value.templateId
   return draft.value.newTemplate ? '__new__' : ''
 })
+
+/* 三处自绘下拉的选项。分支/模板都带一条「＋ 新建…」作为最后一项 */
+const branchSelectOptions = computed<SelectOption[]>(() => [
+  ...branchOptions.value.map((option) => ({ value: option.id, label: option.label })),
+  { value: '__new__', label: '＋ 新建分支' }
+])
+
+const templateSelectOptions = computed<SelectOption[]>(() => [
+  { value: '', label: '无模板' },
+  ...props.templates.map((template) => ({ value: template.id, label: template.name })),
+  { value: '__new__', label: '＋ 新建模板' }
+])
+
+const securityOptions: SelectOption[] = SECURITY_LEVELS.map((level) => ({
+  value: level,
+  label: SECURITY_LABEL[level]
+}))
 
 </script>
 
@@ -205,10 +221,12 @@ const templateSelectValue = computed(() => {
 
           <div class="field-line">
             <label>分支</label>
-            <select :value="branchSelectValue" @change="onBranchChange">
-              <option v-for="option in branchOptions" :key="option.id" :value="option.id">{{ option.label }}</option>
-              <option value="__new__">＋ 新建分支</option>
-            </select>
+            <SelectField
+              :model-value="branchSelectValue"
+              :options="branchSelectOptions"
+              ariaLabel="入库到哪个分支"
+              @update:model-value="onBranchChange"
+            />
           </div>
           <div v-if="!draft.branchId" class="field-line">
             <label>新分支名</label>
@@ -217,11 +235,12 @@ const templateSelectValue = computed(() => {
 
           <div class="field-line">
             <label>模板</label>
-            <select :value="templateSelectValue" @change="onTemplateChange">
-              <option value="">无模板</option>
-              <option v-for="template in templates" :key="template.id" :value="template.id">{{ template.name }}</option>
-              <option value="__new__">＋ 新建模板</option>
-            </select>
+            <SelectField
+              :model-value="templateSelectValue"
+              :options="templateSelectOptions"
+              ariaLabel="用哪个模板"
+              @update:model-value="onTemplateChange"
+            />
           </div>
           <div v-if="draft.newTemplate" class="field-line">
             <label>新模板名</label>
@@ -230,9 +249,7 @@ const templateSelectValue = computed(() => {
 
           <div class="field-line">
             <label>密级</label>
-            <select v-model="draft.security">
-              <option v-for="level in SECURITY_LEVELS" :key="level" :value="level">{{ SECURITY_LABEL[level] }}</option>
-            </select>
+            <SelectField v-model="draft.security" :options="securityOptions" ariaLabel="密级" />
           </div>
 
           <div class="field-line">
@@ -293,7 +310,7 @@ const templateSelectValue = computed(() => {
 }
 
 .modal-head h2 {
-  font-size: 12px;
+  font-size: var(--fs-md);
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--muted);
@@ -301,7 +318,7 @@ const templateSelectValue = computed(() => {
 }
 
 .hint {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   color: var(--dim);
   letter-spacing: 0;
   text-transform: none;
@@ -320,7 +337,7 @@ const templateSelectValue = computed(() => {
   border-radius: 4px;
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-md);
   line-height: 1.7;
   padding: 8px 10px;
   outline: none;
@@ -352,19 +369,14 @@ const templateSelectValue = computed(() => {
 }
 
 .field-line label {
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--dim);
 }
 
-.field-line input,
-.field-line select {
-  background: var(--panel-2);
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  color: var(--text);
-  font-size: 12px;
-  padding: 4px 7px;
-  outline: none;
+/* 输入框 / 下拉的外观由 base.css 的控件层决定（S14b），这里只管占满剩余宽度 */
+.field-line :deep(.select-wrap) {
+  flex: 1;
+  min-width: 0;
 }
 
 .actions {
@@ -376,8 +388,12 @@ const templateSelectValue = computed(() => {
 }
 
 .x {
-  color: var(--dim);
-  font-size: 11px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--ctl-radius);
+  color: var(--muted);
 }
 
 .blocked {
@@ -387,12 +403,12 @@ const templateSelectValue = computed(() => {
   border-radius: 4px;
   background: rgba(217, 140, 95, 0.1);
   color: var(--warn);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .error {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-md);
   color: #f0b3b3;
 }
 </style>

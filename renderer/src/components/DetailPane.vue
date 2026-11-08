@@ -4,6 +4,7 @@ import type { Attachment, Branch, Entry } from '@shared/domain'
 import type { RefDetail, SideEntry } from '@shared/ipc'
 import { formatSize } from '../lib/format'
 import NavIcon from './NavIcon.vue'
+import SelectField, { type SelectOption } from './SelectField.vue'
 
 const props = defineProps<{
   entryId: string | null
@@ -29,6 +30,11 @@ const refNote = ref('')
 const fileInput = ref<HTMLInputElement | null>(null)
 
 const addableBranches = computed(() => props.branches.filter((branch) => branch.id !== props.primaryBranchId))
+
+/** 引用挂载目标的下拉选项（自绘，S14b） */
+const branchOptions = computed<SelectOption[]>(() =>
+  addableBranches.value.map((branch) => ({ value: branch.id, label: branch.name }))
+)
 
 function onDrop(event: DragEvent): void {
   const files = event.dataTransfer?.files
@@ -102,10 +108,13 @@ function pct(weight: number): string {
       <p v-if="!refs.length" class="empty">{{ entryId ? '还没有挂到别的分支' : '选中条目后显示' }}</p>
 
       <div v-if="entryId" class="add-ref">
-        <select v-model="refBranchId">
-          <option value="">挂到哪个分支…</option>
-          <option v-for="branch in addableBranches" :key="branch.id" :value="branch.id">{{ branch.name }}</option>
-        </select>
+        <SelectField
+          v-model="refBranchId"
+          :options="branchOptions"
+          placeholder="挂到哪个分支…"
+          ariaLabel="挂到哪个分支"
+          class="ref-branch"
+        />
         <input v-model="refNote" placeholder="为什么挂这里（可选）" maxlength="200" />
         <button type="button" class="btn-secondary" :disabled="!refBranchId || busy" @click="submitRef">挂上</button>
       </div>
@@ -156,7 +165,7 @@ function pct(weight: number): string {
   padding: 0 6px 0 12px;
   border-bottom: 1px solid var(--line);
   background: var(--panel-2);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--dim);
@@ -187,7 +196,7 @@ function pct(weight: number): string {
   justify-content: space-between;
   padding: 0 12px;
   border-bottom: 1px solid var(--line);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--dim);
@@ -212,7 +221,7 @@ function pct(weight: number): string {
   border-radius: 4px;
   padding: 14px 10px;
   text-align: center;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--dim);
   cursor: pointer;
 }
@@ -226,7 +235,7 @@ function pct(weight: number): string {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--muted);
   padding: 3px 0;
 }
@@ -248,7 +257,7 @@ function pct(weight: number): string {
 
 .attach .sz {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--fs-xs);
   color: var(--dim);
 }
 
@@ -256,7 +265,7 @@ function pct(weight: number): string {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--muted);
   padding: 3px 0;
 }
@@ -283,7 +292,7 @@ function pct(weight: number): string {
   border-radius: 2px;
   color: var(--accent);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--fs-xs);
   padding: 0 2px;
   height: 16px;
   text-align: right;
@@ -314,16 +323,19 @@ function pct(weight: number): string {
 
 .w {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--fs-xs);
   color: var(--accent);
   width: 26px;
   text-align: right;
 }
 
 .x {
-  color: var(--dim);
-  font-size: 9px;
-  padding: 0 2px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--ctl-radius);
+  color: var(--muted);
 }
 
 .x:hover {
@@ -331,7 +343,7 @@ function pct(weight: number): string {
 }
 
 .empty {
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--dim);
 }
 
@@ -343,19 +355,13 @@ function pct(weight: number): string {
   border-top: 1px dashed var(--line);
 }
 
-.add-ref select,
-.add-ref input {
-  background: var(--panel-2);
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  color: var(--text);
-  font-size: 11px;
-  padding: 3px 6px;
-  outline: none;
+/* 输入框 / 下拉的外观由 base.css 的控件层决定（S14b），这里只让它占满宽度 */
+.add-ref :deep(.select-wrap) {
+  width: 100%;
 }
 
 .btn-secondary {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   padding: 3px 10px;
   align-self: flex-start;
 }

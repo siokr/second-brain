@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { NAME_MAX_CHARS, TEMPLATE_FIELD_LABEL, type Template, type TemplateFieldType } from '@shared/domain'
 import type { TemplateFieldPayload } from '@shared/ipc'
+import SelectField, { type SelectOption } from './SelectField.vue'
 
 interface FieldRow {
   key: string
@@ -90,6 +91,17 @@ function merge(): void {
 }
 
 const others = (): Template[] => props.templates.filter((item) => item.id !== props.template?.id)
+
+/** 字段类型下拉（自绘）：把类型表转成选项 */
+const typeOptions: SelectOption[] = (Object.entries(TEMPLATE_FIELD_LABEL) as [TemplateFieldType, string][]).map(
+  ([value, label]) => ({ value, label })
+)
+
+/** 合并目标下拉：第一项为空 = 还没选 */
+const mergeOptions = computed<SelectOption[]>(() => [
+  { value: '', label: '合并到…' },
+  ...others().map((item) => ({ value: item.id, label: item.name }))
+])
 </script>
 
 <template>
@@ -106,9 +118,7 @@ const others = (): Template[] => props.templates.filter((item) => item.id !== pr
         <div v-for="(row, index) in rows" :key="index" class="field-row">
           <input v-model="row.key" class="k" placeholder="key（英文）" maxlength="40" />
           <input v-model="row.label" class="lab" placeholder="显示名（可选）" maxlength="40" />
-          <select v-model="row.type" class="ty">
-            <option v-for="(label, type) in TEMPLATE_FIELD_LABEL" :key="type" :value="type">{{ label }}</option>
-          </select>
+          <SelectField v-model="row.type" :options="typeOptions" class="ty" ariaLabel="字段类型" />
           <input v-if="row.type === 'select'" v-model="row.optionsText" class="opt" placeholder="选项，逗号分隔" />
           <input
             v-if="row.type === 'rating'"
@@ -126,10 +136,7 @@ const others = (): Template[] => props.templates.filter((item) => item.id !== pr
       <button type="button" class="btn-secondary" @click="addRow">+ 加字段</button>
 
       <div v-if="template && templates.length > 1" class="merge-row">
-        <select v-model="mergeTargetId">
-          <option value="">合并到…</option>
-          <option v-for="item in others()" :key="item.id" :value="item.id">{{ item.name }}</option>
-        </select>
+        <SelectField v-model="mergeTargetId" :options="mergeOptions" ariaLabel="合并到哪个模板" />
         <button type="button" class="btn-secondary" :disabled="!mergeTargetId" @click="merge">合并</button>
       </div>
 
@@ -173,7 +180,7 @@ const others = (): Template[] => props.templates.filter((item) => item.id !== pr
 }
 
 .modal-head h2 {
-  font-size: 12px;
+  font-size: var(--fs-md);
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--muted);
@@ -181,22 +188,22 @@ const others = (): Template[] => props.templates.filter((item) => item.id !== pr
 }
 
 .hint {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   color: var(--dim);
   letter-spacing: 0;
   text-transform: none;
   font-weight: 400;
 }
 
+/*
+ * 输入框与下拉的外观统一由 base.css 的控件层决定（S14b）。
+ * 这里只保留版式：弹窗标题要更大更粗，字段行由 grid 排布。
+ * 下拉的 class="ty" 只负责占住那一列宽度，不再设颜色/边框。
+ */
 .modal-title {
-  background: var(--panel-2);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-lg);
   font-weight: 600;
   padding: 7px 9px;
-  outline: none;
 }
 
 .field-rows {
@@ -216,15 +223,8 @@ const others = (): Template[] => props.templates.filter((item) => item.id !== pr
   grid-column: 4;
 }
 
-.field-row input,
-.merge-row select {
-  background: var(--panel-2);
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  color: var(--text);
-  font-size: 12px;
-  padding: 4px 7px;
-  outline: none;
+.field-row .ty {
+  width: 100%;
 }
 
 .merge-row {
@@ -234,7 +234,7 @@ const others = (): Template[] => props.templates.filter((item) => item.id !== pr
   padding-top: 10px;
 }
 
-.merge-row select {
+.merge-row :deep(.select-wrap) {
   flex: 1;
 }
 
@@ -246,7 +246,11 @@ const others = (): Template[] => props.templates.filter((item) => item.id !== pr
 }
 
 .x {
-  color: var(--dim);
-  font-size: 11px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--ctl-radius);
+  color: var(--muted);
 }
 </style>

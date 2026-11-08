@@ -266,7 +266,7 @@ async function discard(): Promise<void> {
 }
 
 .modal-head h2 {
-  font-size: 12px;
+  font-size: var(--fs-md);
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--muted);
@@ -274,7 +274,7 @@ async function discard(): Promise<void> {
 }
 
 .hint {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   color: var(--dim);
   letter-spacing: 0;
   text-transform: none;
@@ -317,7 +317,7 @@ async function discard(): Promise<void> {
   grid-template-columns: 16px 20px minmax(0, 170px) minmax(0, 1fr) 56px;
   align-items: center;
   gap: 8px;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--muted);
   padding: 4px 2px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.03);
@@ -332,7 +332,7 @@ async function discard(): Promise<void> {
 }
 
 .kind {
-  font-size: 9px;
+  font-size: var(--fs-xs);
   text-align: center;
   border: 1px solid var(--line-strong);
   border-radius: 2px;
@@ -368,7 +368,7 @@ async function discard(): Promise<void> {
 
 .status {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--fs-xs);
   text-align: right;
   color: var(--dim);
 }
@@ -386,19 +386,23 @@ async function discard(): Promise<void> {
 }
 
 .x {
-  color: var(--dim);
-  font-size: 11px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--ctl-radius);
+  color: var(--muted);
 }
 
 .notice {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--ok);
 }
 
 .error {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: #f0b3b3;
 }
 </style>

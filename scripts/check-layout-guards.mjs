@@ -198,6 +198,47 @@ if (statsOffenders.length === 0) {
   }
 }
 
+/* ── 规则 5：不许再用原生 <select> ──────────────────────────
+ * 禁止：任何组件里出现 `<select`（SelectField.vue 自己的文档注释除外）
+ * 理由：用户吐槽「按钮和下拉框还是初始样式，还是这么土」（两次，都是三星）。
+ * 原生 select 的**弹层由系统绘制，CSS 改不动** —— 只要有人图省事再写一个，
+ * 界面上就会重新出现一块"系统默认长相"。这条规则就是拦住它。
+ */
+const nativeSelects = []
+for (const file of files) {
+  if (rel(file).endsWith('SelectField.vue')) continue
+  const text = stripComments(readFileSync(file, 'utf8'))
+  if (/<select[\s>]/.test(text)) nativeSelects.push(rel(file))
+}
+if (nativeSelects.length === 0) {
+  pass('下拉一律用 SelectField', '未发现原生 <select>')
+} else {
+  for (const f of nativeSelects) {
+    fail('下拉一律用 SelectField', f, '换成 <SelectField :options="…" />（原生弹层 CSS 改不动，一定显土）')
+  }
+}
+
+/* ── 规则 6：字号不许写死 px ────────────────────────────────
+ * 禁止：样式里出现 `font-size: NNpx`
+ * 理由：设置里的「字号」是写 `html { font-size }`、靠 rem 等比缩放的。
+ * 只要有一处写死 px，那一处就不会跟着用户的选择变 ——
+ * 上一版「字号三档」失效正是因为只有少数几处跟着变。
+ * 允许：base.css 里的令牌定义（--fs-*: Nrem）与注释。
+ */
+const hardFontSizes = []
+for (const file of files) {
+  const text = stripComments(readFileSync(file, 'utf8'))
+  const hit = text.match(/font-size:\s*[\d.]+px/)
+  if (hit) hardFontSizes.push(`${rel(file)} → ${hit[0]}`)
+}
+if (hardFontSizes.length === 0) {
+  pass('字号一律走 --fs-* 令牌', '未发现写死的 px 字号')
+} else {
+  for (const f of hardFontSizes) {
+    fail('字号一律走 --fs-* 令牌', f, '改成 var(--fs-xs|sm|md|lg|xl)，否则调字号时这一处不会变')
+  }
+}
+
 /* ── 输出 ──────────────────────────────────────────────── */
 console.log(`检查文件：${files.length} 个\n`)
 for (const c of checks) console.log(`✓ ${c.rule} — ${c.detail}`)

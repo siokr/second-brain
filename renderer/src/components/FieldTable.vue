@@ -1,5 +1,14 @@
 <script setup lang="ts">
 import type { FieldValue, TemplateField } from '@shared/domain'
+import SelectField, { type SelectOption } from './SelectField.vue'
+
+/** 下拉字段的选项：第一项「未选」对应 null，其余来自模板定义 */
+function selectOptions(field: TemplateField): SelectOption[] {
+  return [
+    { value: '', label: '未选' },
+    ...(field.options ?? []).map((option) => ({ value: option, label: option }))
+  ]
+}
 
 const props = defineProps<{
   fields: TemplateField[]
@@ -88,15 +97,14 @@ function onRating(field: TemplateField, score: number): void {
       </template>
 
       <template v-else-if="field.type === 'select'">
-        <select
+        <SelectField
           :id="`f-${field.key}`"
           class="control"
-          :value="(valueOf(field) as string) ?? ''"
-          @change="(e) => emit('update', field.key, ((e.target as HTMLSelectElement).value || null))"
-        >
-          <option value="">未选</option>
-          <option v-for="option in field.options ?? []" :key="option" :value="option">{{ option }}</option>
-        </select>
+          :model-value="(valueOf(field) as string) ?? ''"
+          :options="selectOptions(field)"
+          :ariaLabel="field.label"
+          @update:model-value="(value) => emit('update', field.key, value || null)"
+        />
       </template>
 
       <template v-else-if="field.type === 'rating'">
@@ -139,7 +147,7 @@ function onRating(field: TemplateField, score: number): void {
 }
 
 .label {
-  font-size: 12px;
+  font-size: var(--fs-md);
   color: var(--muted);
   display: flex;
   align-items: baseline;
@@ -148,31 +156,21 @@ function onRating(field: TemplateField, score: number): void {
 
 .type {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--fs-xs);
   color: var(--dim);
   text-transform: uppercase;
 }
 
+/* 输入框 / 下拉的外观统一由 base.css 的控件层决定（S14b）；这里只管占位宽度 */
 .control {
-  background: #12161b;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  color: var(--text);
-  font-size: 13px;
-  padding: 5px 8px;
-  font-family: inherit;
-  outline: none;
-}
-
-.control:focus {
-  border-color: rgba(216, 166, 87, 0.45);
+  width: 100%;
 }
 
 .check {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--fs-md);
   color: var(--muted);
   cursor: pointer;
 }
@@ -187,7 +185,7 @@ function onRating(field: TemplateField, score: number): void {
   background: none;
   border: none;
   color: var(--line-strong);
-  font-size: 16px;
+  font-size: var(--fs-xl);
   cursor: pointer;
   padding: 0 1px;
   line-height: 1;
@@ -199,12 +197,12 @@ function onRating(field: TemplateField, score: number): void {
 
 .dim {
   color: var(--dim);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   font-family: var(--font-mono);
 }
 
 .hint {
-  font-size: 12px;
+  font-size: var(--fs-md);
   color: var(--dim);
 }
 </style>

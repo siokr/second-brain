@@ -8,7 +8,7 @@
  *
  * 内部样式可切换（竖排 / 拉宽），选择持久化到 localStorage。
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Branch } from '@shared/domain'
 import type { BranchNode } from '../lib/tree'
 import { FLOAT_TREE_STYLE_KEY, type FloatTreeStyle } from '../lib/nav'
@@ -37,18 +37,92 @@ const pos = ref({ left: 24, top: 20 })
 const shellEl = ref<HTMLElement | null>(null)
 const drag = { active: false, offsetX: 0, offsetY: 0 }
 
-const width = computed(() => (style.value === 'wide' ? 340 : 280))
+/*
+ * 尺寸可拖（用户反馈：「分支块为什么要定死大小」）。
+ *
+ * 原来：宽度只有 280 / 340 两档按钮，高度写死 `max-height: 460px`。
+ * 结果同一个界面里，记忆栏的内容能拖、分支树不能，用户没法把长分支名拉宽看全。
+ * 现在宽高都能拖，落 localStorage；两档按钮保留当"快捷尺寸"。
+ */
+const SIZE_KEY = 'second-brain:float-tree-size'
+const MIN_W = 240
+const MAX_W = 560
+const MIN_H = 220
+const MAX_H = 720
+
+const size = ref({ width: 280, height: 380 })
+const resize = { active: false, axis: 'se' as 'e' | 's' | 'se', startX: 0, startY: 0, w: 0, h: 0 }
+
+function clampSize(width: number, height: number): { width: number; height: number } {
+  return {
+    width: Math.min(MAX_W, Math.max(MIN_W, Math.round(width))),
+    height: Math.min(MAX_H, Math.max(MIN_H, Math.round(height)))
+  }
+}
+
+function persistSize(): void {
+  try {
+    window.localStorage.setItem(SIZE_KEY, JSON.stringify(size.value))
+  } catch {
+    /* 存储不可用就只在本次会话生效 */
+  }
+}
 
 onMounted(() => {
-  const saved = window.localStorage.getItem(FLOAT_TREE_STYLE_KEY)
-  if (saved === 'vertical' || saved === 'wide') style.value = saved
+  const savedStyle = window.localStorage.getItem(FLOAT_TREE_STYLE_KEY)
+  if (savedStyle === 'vertical' || savedStyle === 'wide') style.value = savedStyle
+
+  try {
+    const raw = window.localStorage.getItem(SIZE_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw) as { width?: number; height?: number }
+      if (Number.isFinite(parsed.width) && Number.isFinite(parsed.height)) {
+        size.value = clampSize(Number(parsed.width), Number(parsed.height))
+        return
+      }
+    }
+  } catch {
+    /* 脏数据就当没存过 */
+  }
+  size.value = { width: style.value === 'wide' ? 340 : 280, height: 380 }
 })
 
 function setStyle(next: FloatTreeStyle): void {
   style.value = next
   window.localStorage.setItem(FLOAT_TREE_STYLE_KEY, next)
+  /* 快捷尺寸只改宽度，高度保留用户拖过的值 */
+  size.value = clampSize(next === 'wide' ? 340 : 280, size.value.height)
+  persistSize()
   // 拉宽后可能超出编辑器右边界，夹回来
   clampIntoParent()
+}
+
+function startResize(event: MouseEvent, axis: 'e' | 's' | 'se'): void {
+  resize.active = true
+  resize.axis = axis
+  resize.startX = event.clientX
+  resize.startY = event.clientY
+  resize.w = size.value.width
+  resize.h = size.value.height
+  event.preventDefault()
+  event.stopPropagation()
+}
+
+function onResizeMove(event: MouseEvent): void {
+  if (!resize.active) return
+  const dx = event.clientX - resize.startX
+  const dy = event.clientY - resize.startY
+  size.value = clampSize(
+    resize.axis === 's' ? resize.w : resize.w + dx,
+    resize.axis === 'e' ? resize.h : resize.h + dy
+  )
+  clampIntoParent()
+}
+
+function endResize(): void {
+  if (!resize.active) return
+  resize.active = false
+  persistSize()
 }
 
 /** 拖动范围限制在编辑器内，避免拖出视口再也点不到 */
@@ -105,11 +179,15 @@ watch(
 onMounted(() => {
   window.addEventListener('mousemove', onMove)
   window.addEventListener('mouseup', onUp)
+  window.addEventListener('mousemove', onResizeMove)
+  window.addEventListener('mouseup', endResize)
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('mousemove', onMove)
   window.removeEventListener('mouseup', onUp)
+  window.removeEventListener('mousemove', onResizeMove)
+  window.removeEventListener('mouseup', endResize)
 })
 </script>
 
@@ -118,7 +196,12 @@ onBeforeUnmount(() => {
     v-if="open"
     ref="shellEl"
     class="float-tree"
-    :style="{ left: pos.left + 'px', top: pos.top + 'px', width: width + 'px' }"
+    :style="{
+      left: pos.left + 'px',
+      top: pos.top + 'px',
+      width: size.width + 'px',
+      height: size.height + 'px'
+    }"
     role="dialog"
     aria-label="选择分支"
   >
@@ -172,13 +255,18 @@ onBeforeUnmount(() => {
         @update:new-name="() => {}"
       />
     </div>
+
+    <!-- 三条拖拽边：右 / 下 / 右下角。尺寸落 localStorage，下次打开还是这么大 -->
+    <span class="rz rz-e" data-test="float-resize-e" @mousedown="startResize($event, 'e')" />
+    <span class="rz rz-s" data-test="float-resize-s" @mousedown="startResize($event, 's')" />
+    <span class="rz rz-se" data-test="float-resize-se" @mousedown="startResize($event, 'se')" />
   </div>
 </template>
 
 <style scoped>
 .float-tree {
   position: absolute;
-  max-height: 460px;
+  /* 尺寸由 size 决定（可拖），不再写死 max-height: 460px */
   display: flex;
   flex-direction: column;
   background: var(--panel);
@@ -187,6 +275,45 @@ onBeforeUnmount(() => {
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
   z-index: 70;
   overflow: hidden;
+}
+
+/*
+ * 拖拽把手：视觉上几乎不可见，但鼠标移上去能看出来 ——
+ * 完全看不见的话用户不知道这里能拖，画一条常驻边框又太吵。
+ */
+.rz {
+  position: absolute;
+  z-index: 2;
+}
+
+.rz-e {
+  top: 32px;
+  right: 0;
+  bottom: 10px;
+  width: 5px;
+  cursor: ew-resize;
+}
+
+.rz-s {
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 5px;
+  cursor: ns-resize;
+}
+
+.rz-se {
+  right: 0;
+  bottom: 0;
+  width: 12px;
+  height: 12px;
+  cursor: nwse-resize;
+}
+
+.rz-e:hover,
+.rz-s:hover,
+.rz-se:hover {
+  background: rgba(216, 166, 87, 0.35);
 }
 
 .fh {
@@ -203,14 +330,14 @@ onBeforeUnmount(() => {
 }
 
 .grip {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   letter-spacing: -2px;
   color: var(--dim);
 }
 
 .t {
   flex: 1;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -220,11 +347,12 @@ onBeforeUnmount(() => {
 }
 
 .sbtn {
-  font-size: 9.5px;
-  padding: 1px 6px;
-  border-radius: 3px;
-  border: 1px solid var(--line-strong);
-  color: var(--dim);
+  font-size: var(--fs-xs);
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: var(--ctl-bg);
+  color: var(--muted);
 }
 
 .sbtn:hover {
@@ -238,12 +366,12 @@ onBeforeUnmount(() => {
 }
 
 .close {
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   display: grid;
   place-items: center;
-  border-radius: 3px;
-  color: var(--dim);
+  border-radius: var(--ctl-radius);
+  color: var(--muted);
   cursor: pointer;
 }
 

@@ -997,14 +997,14 @@ onBeforeUnmount(() => {
 }
 
 .brand h1 {
-  font-size: 13px;
+font-size: var(--fs-lg);
   font-weight: 600;
   letter-spacing: 0.01em;
 }
 
 .stage {
   font-family: var(--font-mono);
-  font-size: 10px;
+font-size: var(--fs-xs);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--accent);
@@ -1021,7 +1021,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 11px;
+font-size: var(--fs-sm);
   color: var(--dim);
 }
 
@@ -1033,7 +1033,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 11px;
+font-size: var(--fs-sm);
   color: var(--muted);
   border: 1px solid var(--line-strong);
   border-radius: 3px;
@@ -1072,7 +1072,7 @@ onBeforeUnmount(() => {
 }
 
 .side-head .label {
-  font-size: 10px;
+font-size: var(--fs-xs);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--dim);
@@ -1113,7 +1113,7 @@ onBeforeUnmount(() => {
   background: rgba(214, 96, 96, 0.16);
   border-top: 1px solid rgba(214, 96, 96, 0.4);
   color: #f0b3b3;
-  font-size: 12px;
+font-size: var(--fs-md);
   cursor: pointer;
   z-index: 50;
 }

@@ -1,18 +1,11 @@
 <script setup lang="ts">
 /**
- * 保险库面板（S8.3）。
+ * 保险库面板（S8.3）。三种状态共用一个组件，因为是同一流程的三个阶段：
+ * 未初始化（设主密码 + **强制抄写并重输恢复码**）→ 锁定（输密码或恢复码）→ 已解锁（剩余天数 / 立即锁定 / 改密码）。
  *
- * 三种状态共用一个组件，因为它们之间是同一个流程的不同阶段：
- *   1. 未初始化 → 设置主密码 → **必须抄下恢复码并重新输入一遍**
- *   2. 已初始化但锁定 → 输入主密码，或走恢复码
- *   3. 已解锁 → 显示会话剩余天数、立即锁定、改密码
- *
- * ## 为什么「重新输入恢复码」是强制的，不是可跳过
- *
- * 用户原话：「恢复码一辈子可能只抄一次，抄错一次就永久丢数据」。
- * 如果只是把 12 个词显示出来让用户「记得抄」，绝大多数人会点「我已抄好」
- * 然后直接过——而他们可能抄错了一个词，且永远不会知道。
- * 强制重输一遍是唯一能当场发现抄错的办法（校验位会立刻指出来）。
+ * 「重输恢复码」是强制的：用户原话「一辈子可能只抄一次，抄错一次就永久丢数据」。
+ * 只把 12 个词显示出来让人「记得抄」，绝大多数人会直接过，而抄错永远不会知道。
+ * 强制重输是唯一能当场发现抄错的办法。
  *
  * ## 主密钥永不过桥
  *
@@ -560,7 +553,7 @@ async function copyRecovery(): Promise<void> {
 
 .head h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-lg);
   font-weight: 600;
 }
 
@@ -574,7 +567,7 @@ async function copyRecovery(): Promise<void> {
 
 .lede {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   line-height: 1.7;
   color: var(--muted);
 }
@@ -590,7 +583,7 @@ async function copyRecovery(): Promise<void> {
 }
 
 .field > span {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   letter-spacing: 0.06em;
   color: var(--dim);
 }
@@ -602,7 +595,7 @@ async function copyRecovery(): Promise<void> {
   border-radius: 4px;
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-md);
   padding: 6px 8px;
   resize: vertical;
 }
@@ -620,7 +613,7 @@ async function copyRecovery(): Promise<void> {
   border: 1px solid var(--line-strong);
   border-radius: 4px;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-md);
   line-height: 1.9;
   color: var(--text);
   user-select: text;
@@ -635,7 +628,7 @@ async function copyRecovery(): Promise<void> {
 }
 
 .facts dt {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   color: var(--dim);
   margin-bottom: 2px;
 }
@@ -643,7 +636,7 @@ async function copyRecovery(): Promise<void> {
 .facts dd {
   margin: 0;
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: var(--fs-lg);
   color: var(--text);
 }
 
@@ -666,19 +659,19 @@ async function copyRecovery(): Promise<void> {
 
 .warn {
   margin: 0;
-  font-size: 10px;
+  font-size: var(--fs-xs);
   color: var(--warn);
 }
 
 .error {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--danger);
 }
 
 .hint {
   margin: 0;
-  font-size: 10px;
+  font-size: var(--fs-xs);
   line-height: 1.6;
   color: var(--muted);
 }
@@ -693,7 +686,7 @@ async function copyRecovery(): Promise<void> {
 
 .migrate h4 {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--text);
 }
@@ -710,7 +703,7 @@ async function copyRecovery(): Promise<void> {
 
 .ok-text {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   line-height: 1.7;
   color: var(--ok);
 }

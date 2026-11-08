@@ -5,6 +5,17 @@ import type { AppInfo } from '@shared/app-info'
 import type { AiProvider, AiStatus, SaveAiConfigPayload } from '@shared/ai'
 import type { MirrorStatus } from '@shared/ipc'
 import NavIcon from './NavIcon.vue'
+import NumberCombo from './NumberCombo.vue'
+import SelectField, { type SelectOption } from './SelectField.vue'
+import {
+  FONT_MAX,
+  FONT_MIN,
+  FONT_PRESETS,
+  ICON_MAX,
+  ICON_MIN,
+  ICON_PRESETS,
+  useUiScale
+} from '../composables/useUiScale'
 
 const props = defineProps<{
   open: boolean
@@ -32,6 +43,14 @@ const ai = reactive({
   apiKey: ''
 })
 const keySavedHint = ref(false)
+
+/* 外观设置是全局的（useUiScale 里是模块级状态），设置面板只是一处入口 */
+const { fontPx, iconPx, setFont, setIcon, reset: resetUiScale } = useUiScale()
+
+const PROVIDER_OPTIONS: SelectOption[] = [
+  { value: 'deepseek', label: 'DeepSeek' },
+  { value: 'openai', label: 'OpenAI 兼容' }
+]
 
 watch(
   [() => props.open, () => props.aiStatus],
@@ -65,6 +84,39 @@ function submit(): void {
         <h2>设置</h2>
         <button type="button" class="x" title="关闭" aria-label="关闭" @click="emit('close')"><NavIcon name="close" :size="13" /></button>
       </header>
+
+      <div class="group">
+        <div class="label">外观</div>
+        <div class="ai-row">
+          <label class="ai-field">
+            <span>字号</span>
+            <NumberCombo
+              :model-value="fontPx"
+              :min="FONT_MIN"
+              :max="FONT_MAX"
+              :presets="FONT_PRESETS"
+              ariaLabel="字号"
+              @update:model-value="setFont"
+            />
+          </label>
+          <label class="ai-field">
+            <span>左栏图标</span>
+            <NumberCombo
+              :model-value="iconPx"
+              :min="ICON_MIN"
+              :max="ICON_MAX"
+              :presets="ICON_PRESETS"
+              ariaLabel="左栏图标大小"
+              @update:model-value="setIcon"
+            />
+          </label>
+          <button type="button" class="mini" @click="resetUiScale">恢复默认</button>
+        </div>
+        <div class="note">
+          字号是基准值，整套界面的文字按它等比缩放；左栏图标单独调，两者互不影响。
+          设置为 {{ fontPx }}px 时，正文约 {{ fontPx }}px、注释约 {{ Math.round(fontPx * 0.846) }}px。
+        </div>
+      </div>
 
       <div class="group">
         <div class="label">保险库</div>
@@ -121,10 +173,7 @@ function submit(): void {
         <div class="ai-row">
           <label class="ai-field">
             <span>供应商</span>
-            <select v-model="ai.provider">
-              <option value="deepseek">DeepSeek</option>
-              <option value="openai">OpenAI 兼容</option>
-            </select>
+            <SelectField v-model="ai.provider" :options="PROVIDER_OPTIONS" ariaLabel="AI 供应商" />
           </label>
           <label class="ai-field grow">
             <span>模型</span>
@@ -192,7 +241,7 @@ function submit(): void {
 }
 
 .sheet-head h2 {
-  font-size: 12px;
+  font-size: var(--fs-md);
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--muted);
@@ -200,8 +249,12 @@ function submit(): void {
 }
 
 .x {
-  color: var(--dim);
-  font-size: 12px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--ctl-radius);
+  color: var(--muted);
 }
 
 .x:hover {
@@ -216,14 +269,14 @@ function submit(): void {
 }
 
 .label {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--dim);
 }
 
 .value {
-  font-size: 12px;
+  font-size: var(--fs-md);
   color: var(--text);
   word-break: break-all;
 }
@@ -233,14 +286,14 @@ function submit(): void {
 }
 
 .note {
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--dim);
   line-height: 1.6;
 }
 
 .kv {
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .kv td {
@@ -254,7 +307,7 @@ function submit(): void {
 }
 
 .about {
-  font-size: 12px;
+  font-size: var(--fs-md);
   color: var(--muted);
   line-height: 1.7;
 }
@@ -264,7 +317,7 @@ function submit(): void {
   border: 1px solid var(--line);
   border-radius: 4px;
   color: var(--dim);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   padding: 6px 8px;
   outline: none;
 }
@@ -272,13 +325,20 @@ function submit(): void {
 .ai-row {
   display: flex;
   gap: 8px;
+  /*
+   * 默认的 stretch 会把旁边的按钮拉到和"标签+控件"一样高，
+   * 于是「恢复默认」看起来是个很高的方块（用户指出的问题）。
+   * 让按钮自己贴到底边、和控件同高。
+   */
+  align-items: flex-end;
 }
 
+/* 输入框 / 下拉 / 数字框的外观统一由 base.css 的控件层决定（S14b），这里只管排布 */
 .ai-field {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  font-size: 10px;
+  font-size: var(--fs-xs);
   color: var(--dim);
 }
 
@@ -286,20 +346,8 @@ function submit(): void {
   flex: 1;
 }
 
-.ai-field input,
-.ai-field select {
-  background: var(--panel-2);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  color: var(--text);
-  font-size: 12px;
-  padding: 5px 7px;
-  outline: none;
-}
-
-.ai-field input:focus,
-.ai-field select:focus {
-  border-color: rgba(216, 166, 87, 0.45);
+.ai-field :deep(.select-wrap) {
+  width: 100%;
 }
 
 .ai-actions {
@@ -308,10 +356,14 @@ function submit(): void {
   gap: 10px;
 }
 
+/* 与控件同高（输入框 6px padding + 12px 字 ≈ 30px），否则按钮会显得又高又空 */
 .mini {
-  font-size: 11px;
-  padding: 3px 12px;
-  border-radius: 3px;
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  font-size: var(--fs-sm);
+  padding: 0 12px;
+  border-radius: var(--ctl-radius);
   border: 1px solid var(--line-strong);
   color: var(--muted);
 }

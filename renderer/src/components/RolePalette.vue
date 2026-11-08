@@ -224,7 +224,7 @@ function onInput(event: Event): void {
   border: 0;
   border-bottom: 1px solid var(--line);
   padding: 11px 14px;
-  font-size: 13px;
+  font-size: var(--fs-lg);
   font-family: inherit;
   color: var(--text);
   outline: none;
@@ -249,7 +249,7 @@ function onInput(event: Event): void {
   width: 100%;
   padding: 7px 10px;
   border-radius: 4px;
-  font-size: 12.5px;
+  font-size: var(--fs-md);
   color: var(--muted);
   text-align: left;
 }
@@ -267,7 +267,7 @@ function onInput(event: Event): void {
   flex: 0 0 16px;
   display: grid;
   place-items: center;
-  font-size: 9px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: #0e1013;
 }
@@ -282,7 +282,7 @@ function onInput(event: Event): void {
 
 .tag {
   flex: 0 0 auto;
-  font-size: 9.5px;
+  font-size: var(--fs-xs);
   color: var(--accent);
   border: 1px solid rgba(216, 166, 87, 0.4);
   border-radius: 2px;
@@ -292,7 +292,7 @@ function onInput(event: Event): void {
 .stat {
   flex: 0 0 auto;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   color: var(--dim);
 }
 
@@ -303,7 +303,7 @@ function onInput(event: Event): void {
 .kbd {
   flex: 0 0 auto;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   color: var(--dim);
   border: 1px solid var(--line-strong);
   border-radius: 2px;
@@ -312,7 +312,7 @@ function onInput(event: Event): void {
 
 .empty {
   padding: 16px 12px;
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
   line-height: 1.8;
   color: var(--dim);
   text-align: center;
@@ -320,7 +320,7 @@ function onInput(event: Event): void {
 
 .err {
   padding: 6px 14px;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--danger);
   border-top: 1px solid var(--line);
 }
@@ -330,7 +330,7 @@ function onInput(event: Event): void {
   gap: 12px;
   padding: 5px 12px;
   border-top: 1px solid var(--line);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   color: var(--dim);
 }
 </style>

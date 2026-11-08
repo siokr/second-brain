@@ -81,7 +81,7 @@ function submitCreate(event: Event): void {
 /**
  * 新建分支时把焦点真的放进输入框。
  *
- * 只写 utofocus 不可靠：元素是 v-if 动态插入的，Chromium 只在解析文档时
+ * 只写 `autofocus` 不可靠：元素是 v-if 动态插入的，Chromium 只在解析文档时
  * 处理 autofocus，后插入的会被忽略。而**失焦提交的前提是先有焦点** ——
  * 没焦点时点别处不触发 blur，用户输完名字点别处，分支根本不会被创建。
  */
@@ -109,7 +109,8 @@ function cancelCreate(): void {
 
 /**
  * 失焦时的规矩：有名字就建，没名字就收起（用户反馈 #14）。
- * 和改名（commitRename）刻意保持一致 —— 同一棵树上的两个输入框，
+ *
+ * 和改名（`commitRename`）刻意保持一致 —— 同一棵树上的两个输入框，
  * 一个"点别处提交"、另一个"点别处丢掉"，用户没法形成肌肉记忆。
  */
 function commitOrCancel(): void {
@@ -220,9 +221,15 @@ function commitOrCancel(): void {
 </template>
 
 <style scoped>
+/*
+ * 面板里的分支树填满侧栏，**不再写死 240px**（用户反馈：分支块为什么定死大小）。
+ * 原来写 `width: 240px; flex: 0 0 240px` 的后果是：侧栏一旦变宽，
+ * 下面的条目列表跟着变宽，树却停在 240px，右边留一条空白 ——
+ * 同一个栏里两个东西尺寸规则不一致，看着就是"没对齐"。
+ */
 .tree {
-  width: 240px;
-  flex: 0 0 240px;
+  width: 100%;
+  flex: 1;
   border-right: 1px solid var(--line);
   display: flex;
   flex-direction: column;
@@ -246,7 +253,7 @@ function commitOrCancel(): void {
   justify-content: space-between;
   padding: 0 10px;
   border-bottom: 1px solid var(--line);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--dim);
@@ -263,22 +270,25 @@ function commitOrCancel(): void {
   letter-spacing: 0;
   text-transform: none;
   color: var(--dim);
-  font-size: 10px;
+  font-size: var(--fs-xs);
 }
 
+/* 新建分支按钮：用户说「太小太不明显」。18px 描边 → 24px 带底色，和列表头的按钮同一套 */
 .add {
-  width: 18px;
-  height: 18px;
+  width: 24px;
+  height: 24px;
   display: grid;
   place-items: center;
-  border: 1px solid var(--line-strong);
-  border-radius: 3px;
+  border: 1px solid transparent;
+  border-radius: var(--ctl-radius);
+  background: var(--ctl-bg);
   color: var(--muted);
 }
 
 .add:hover {
+  background: var(--ctl-bg-hover);
   color: var(--accent);
-  border-color: rgba(216, 166, 87, 0.5);
+  border-color: rgba(216, 166, 87, 0.45);
 }
 
 .new-row {
@@ -292,7 +302,7 @@ function commitOrCancel(): void {
   border: 1px solid var(--line-strong);
   border-radius: 3px;
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-md);
   padding: 4px 6px;
   outline: none;
 }
@@ -309,7 +319,7 @@ function commitOrCancel(): void {
   align-items: center;
   gap: 5px;
   padding-right: 10px;
-  font-size: 12.5px;
+  font-size: var(--fs-md);
   color: var(--muted);
   cursor: pointer;
   position: relative;
@@ -396,7 +406,7 @@ function commitOrCancel(): void {
 .chev.leaf::after {
   content: '·';
   color: var(--dim);
-  font-size: 13px;
+  font-size: var(--fs-lg);
 }
 
 .name {
@@ -404,7 +414,7 @@ function commitOrCancel(): void {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
+  font-size: var(--fs-md);
 }
 
 .row.on .name {
@@ -419,13 +429,13 @@ function commitOrCancel(): void {
   border: 1px solid var(--line-strong);
   border-radius: 3px;
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-md);
   padding: 1px 4px;
   outline: none;
 }
 
 .lock {
-  font-size: 9px;
+  font-size: var(--fs-xs);
   color: var(--warn);
   flex: 0 0 auto;
 }
@@ -466,14 +476,19 @@ function commitOrCancel(): void {
   display: none;
 }
 
+/* 行内动作（改名 / 删除）：只在 hover 时出现，但要有能点的面积和 hover 底色 */
 .tools button {
   display: grid;
   place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
   color: var(--dim);
-  padding: 0 2px;
+  padding: 0;
 }
 
 .tools button:hover {
+  background: var(--ctl-bg-hover);
   color: var(--accent);
 }
 
@@ -483,7 +498,7 @@ function commitOrCancel(): void {
   border: 1px dashed var(--line-strong);
   border-radius: 3px;
   justify-content: center;
-  font-size: 10px;
+  font-size: var(--fs-xs);
   color: var(--dim);
 }
 
@@ -493,6 +508,6 @@ function commitOrCancel(): void {
 }
 
 .root-label {
-  font-size: 10px;
+  font-size: var(--fs-xs);
 }
 </style>

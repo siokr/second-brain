@@ -380,7 +380,7 @@ watch(
 
 .head h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-lg);
   font-weight: 600;
   color: var(--text);
 }
@@ -391,7 +391,7 @@ watch(
 
 .lede {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-md);
   line-height: 1.65;
   color: var(--muted);
 }
@@ -411,7 +411,7 @@ watch(
   background: var(--panel-2);
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .hint:focus {
@@ -421,7 +421,7 @@ watch(
 
 .privacy {
   margin: 0;
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   color: var(--dim);
 }
 
@@ -436,7 +436,7 @@ watch(
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -445,7 +445,7 @@ watch(
   border: 1px solid var(--line-strong);
   border-radius: 3px;
   color: var(--dim);
-  font-size: 10px;
+  font-size: var(--fs-xs);
 }
 
 .tree {
@@ -480,7 +480,7 @@ watch(
   background: var(--panel-2);
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .name:focus {
@@ -505,7 +505,7 @@ watch(
   padding: 18px 14px;
   border: 1px dashed var(--line-strong);
   border-radius: 6px;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   line-height: 1.6;
   color: var(--dim);
   text-align: center;
@@ -515,7 +515,7 @@ watch(
   align-items: center;
   gap: 6px;
   margin: 0;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -532,7 +532,7 @@ watch(
 }
 
 .hint-text {
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   color: var(--dim);
 }
 
@@ -540,7 +540,7 @@ watch(
   margin: 0;
   padding: 8px 10px;
   border-radius: 5px;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   line-height: 1.6;
   border: 1px solid var(--line-strong);
 }
