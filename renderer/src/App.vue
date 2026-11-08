@@ -12,17 +12,15 @@ import { prefillDates } from './lib/fields'
 import { useLastEntry, rememberLastEntry } from './composables/useLastEntry'
 import { useVaultStatus } from './composables/useVaultStatus'
 import AiExtractModal from './components/AiExtractModal.vue'
-import BranchTree from './components/BranchTree.vue'
 import DetailPane from './components/DetailPane.vue'
 import EntryEditor from './components/EntryEditor.vue'
 import EntryList from './components/EntryList.vue'
+import MemorySidebar from './components/MemorySidebar.vue'
+import OtherPanels from './components/OtherPanels.vue'
 import FloatingTree from './components/FloatingTree.vue'
 import IconRail from './components/IconRail.vue'
 import ImportModal from './components/ImportModal.vue'
 import NavIcon from './components/NavIcon.vue'
-import VaultPanel from './components/VaultPanel.vue'
-import ExportPanel from './components/ExportPanel.vue'
-import SearchPanel from './components/SearchPanel.vue'
 import GraphPanel from './components/GraphPanel.vue'
 import TreeSuggester from './components/TreeSuggester.vue'
 import RolePalette from './components/RolePalette.vue'
@@ -104,10 +102,12 @@ const paletteTrigger = ref<HTMLElement | null>(null)
 
 /** 侧栏宽度（记忆 280 / 树 240） */
 const sidebarWidth = computed(() => NAV_WIDTH[activeNav.value])
-const isTreeNav = computed(() => activeNav.value === 'tree')
+/** 记忆栏的分支树是否展开（默认折叠，点分支自动收起） */
+const treeOpen = ref(false)
 const isVaultNav = computed(() => activeNav.value === 'vault')
 const isExportNav = computed(() => activeNav.value === 'export')
 const isSearchNav = computed(() => activeNav.value === 'search')
+const isMemoryNav = computed(() => activeNav.value === 'memory')
 const isGraphNav = computed(() => activeNav.value === 'graph')
 
 const activeRole = computed(() => roles.value.find((role) => role.id === activeRoleId.value) ?? null)
@@ -232,6 +232,17 @@ async function selectBranch(branchId: string): Promise<void> {
     /* 反馈 #4：切回来时把上次看的条目打开；没看过就保持空白编辑器 */
     await restoreLastEntry(branchId)
   })
+}
+
+/**
+ * 在树里选了一个分支（#9 合并后）：先收起树再切 —— 用户点分支下一步一定是看条目。
+ * 点的就是当前分支时只收起树、不切：`selectBranch` 会 `cancelEdit` 清空草稿，
+ * 用户只是想"看一眼结构"就会把正在写的东西丢掉。
+ */
+async function pickBranch(branchId: string): Promise<void> {
+  treeOpen.value = false
+  if (branchId === activeBranchId.value) return
+  await selectBranch(branchId)
 }
 
 /* ── S4.6 结构行为（U14–U20）────────────────────────────── */
@@ -701,7 +712,7 @@ async function onTreeApplied(firstBranchId: string | null): Promise<void> {
 
 /** 空状态里的「手动建第一个」：切到分支树并直接进入新建状态 */
 function startManualBranch(): void {
-  activeNav.value = 'tree'
+  treeOpen.value = true
   creatingBranch.value = true
 }
 
@@ -762,36 +773,24 @@ onBeforeUnmount(() => {
 
       <!-- 切换式侧栏：同时只显示一个面板（U14）。关系视图例外：它占满整行（S12） -->
       <aside v-if="!isGraphNav" class="side" :style="{ width: sidebarWidth + 'px' }">
-        <template v-if="isSearchNav">
-          <div class="side-head">
-            <span class="label">搜索</span>
-          </div>
-          <SearchPanel @open-entry="openFromSearch" />
-        </template>
+        <!-- 搜索 / 导出 / 保险库：三个单一面板（拆到 OtherPanels.vue） -->
+        <OtherPanels
+          v-if="isSearchNav || isExportNav || isVaultNav"
+          :nav="activeNav"
+          @open-entry="openFromSearch"
+          @changed="refreshVault"
+        />
 
-        <template v-else-if="isExportNav">
-          <div class="side-head">
-            <span class="label">导出</span>
-          </div>
-          <ExportPanel @changed="refreshVault" />
-        </template>
-
-        <template v-else-if="isVaultNav">
-          <div class="side-head">
-            <span class="label">保险库</span>
-          </div>
-          <VaultPanel @changed="refreshVault" />
-        </template>
-
-        <BranchTree
-          v-else-if="isTreeNav"
+        <MemorySidebar
+          v-else-if="isMemoryNav"
           :nodes="treeNodes"
           :active-branch-id="activeBranchId"
           :weights="branchWeights"
           :accent="accent"
+          :expanded="treeOpen"
           :creating="creatingBranch"
           :new-name="newBranchName"
-          @select="selectBranch"
+          @select="pickBranch"
           @toggle="toggleCollapse"
           @move="moveBranch"
           @rename="renameBranch"
@@ -800,26 +799,27 @@ onBeforeUnmount(() => {
           @cancel-create="creatingBranch = false"
           @update:new-name="newBranchName = $event"
           @create="createBranch"
-        />
-
-        <EntryList
-          v-else
-          :entries="sortedEntries"
-          :active-entry-id="editingEntryId"
-          :path="branchPath"
-          :sort-key="sortKey"
-          :sort-dir="sortDir"
-          :accent="accent"
-          :branch-count="branches.length"
-          @select="editEntry"
-          @sort="toggleSort"
-          @new="newEntry"
-          @ai="aiOpen = true"
-          @import="importOpen = true"
-          @select-branch="selectBranch"
-          @suggest-tree="treeSuggesterOpen = true"
-          @create-branch="startManualBranch"
-        />
+        >
+          <EntryList
+            :entries="sortedEntries"
+            :active-entry-id="editingEntryId"
+            :path="branchPath"
+            :sort-key="sortKey"
+            :sort-dir="sortDir"
+            :accent="accent"
+            :branch-count="branches.length"
+            :tree-open="treeOpen"
+            @select="editEntry"
+            @sort="toggleSort"
+            @new="newEntry"
+            @ai="aiOpen = true"
+            @import="importOpen = true"
+            @select-branch="selectBranch"
+            @suggest-tree="treeSuggesterOpen = true"
+            @create-branch="startManualBranch"
+            @toggle-tree="treeOpen = !treeOpen"
+          />
+        </MemorySidebar>
       </aside>
 
       <!-- 编辑器：inspector 打开时用 padding-right 让出 300px（U19：让出，不是盖上） -->
@@ -1061,22 +1061,7 @@ font-size: var(--fs-sm);
   overflow: hidden;
 }
 
-.side-head {
-  height: 30px;
-  flex: 0 0 30px;
-  display: flex;
-  align-items: center;
-  padding: 0 10px;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel);
-}
 
-.side-head .label {
-font-size: var(--fs-xs);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--dim);
-}
 
 .center {
   flex: 1;

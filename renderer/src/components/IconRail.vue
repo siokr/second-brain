@@ -32,7 +32,11 @@ const roleTitle = computed(() =>
 )
 
 /** 分组：记忆 / 树 ｜ 搜索 / 关系视图 ｜ 保险库 / 导出（U14 的分隔线位置） */
-const groups = computed(() => [NAV_ITEMS.slice(0, 2), NAV_ITEMS.slice(2, 4), NAV_ITEMS.slice(4)])
+/**
+ * 分组：记忆 ｜ 搜索 / 关系视图 ｜ 保险库 / 导出
+ * （合并后只剩 5 项：记忆自带树，不再单列「分支树」）
+ */
+const groups = computed(() => [NAV_ITEMS.slice(0, 1), NAV_ITEMS.slice(1, 3), NAV_ITEMS.slice(3)])
 
 /** tooltip 就是功能名。S4.6 时这里会拼「（切片名）」，全部落地后已无意义 */
 function navTitle(item: NavItem): string {

@@ -18,6 +18,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { runTreeFoldChecks } from './verify-s46-tree.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const ELECTRON = join(ROOT, 'node_modules/electron/dist/electron.exe')
@@ -292,42 +293,25 @@ const geo1280mem = await ev(`(() => {
 })()`)
 
 check('1280：导航 56px', geo1280mem.rail?.w === 56, `${geo1280mem.rail?.w}`)
+check('1280 记忆面板：侧栏 320px（合并后要放下树）', geo1280mem.side?.w === 320, `${geo1280mem.side?.w}`)
 check(
-  '1280 记忆面板：侧栏 280px',
-  geo1280mem.side?.w === 280,
-  `${geo1280mem.side?.w}`
-)
-check(
-  'inspector 关闭：1280 下编辑器 ≥940px',
-  (geo1280mem.editor?.w ?? 0) >= 940,
+  'inspector 关闭：1280 下编辑器 ≥880px',
+  (geo1280mem.editor?.w ?? 0) >= 880,
   `${geo1280mem.editor?.w}px`
 )
 check('无横向滚动', geo1280mem.scrollW <= geo1280mem.innerW, `${geo1280mem.scrollW} / ${geo1280mem.innerW}`)
 
-/* ── 2. 树面板：240px，编辑器 ≥980px ───────────────────── */
-await ev(`document.querySelectorAll(".rail .nav-btn[data-nav]")[1]?.click()`)
-await sleep(260)
-const geo1280tree = await ev(`(() => {
-  const R = (s) => { const el = document.querySelector(s); if (!el) return null; const b = el.getBoundingClientRect(); return { w: Math.round(b.width) } }
-  return { side: R('.side'), editor: R('.editor'), treeRows: document.querySelectorAll('.tree .row').length }
-})()`)
-check('1280 树面板：侧栏 240px', geo1280tree.side?.w === 240, `${geo1280tree.side?.w}`)
-check(
-  'inspector 关闭：1280 树面板编辑器 ≥980px',
-  (geo1280tree.editor?.w ?? 0) >= 980,
-  `${geo1280tree.editor?.w}px`
-)
-check('树面板渲染出分支行', (geo1280tree.treeRows ?? 0) >= 4, `${geo1280tree.treeRows} 行`)
+/* ── 2. 分支树折叠在记忆栏里（拆到 verify-s46-tree.mjs）── */
+await runTreeFoldChecks({ ev, sleep, check })
 
 /* ── 3. 960 下 ──────────────────────────────────────────── */
-await ev(`document.querySelectorAll(".rail .nav-btn[data-nav]")[0]?.click()`)
 await viewport(960, 700)
 await sleep(320)
 const geo960 = await ev(`(() => {
   const R = (s) => { const el = document.querySelector(s); if (!el) return null; const b = el.getBoundingClientRect(); return { w: Math.round(b.width) } }
   return { editor: R('.editor'), side: R('.side'), scrollW: document.documentElement.scrollWidth, innerW: innerWidth }
 })()`)
-check('960：编辑器 ≥620px', (geo960.editor?.w ?? 0) >= 620, `${geo960.editor?.w}px`)
+check('960：编辑器 ≥560px', (geo960.editor?.w ?? 0) >= 560, `${geo960.editor?.w}px`)
 check('960：无横向滚动', geo960.scrollW <= geo960.innerW, `${geo960.scrollW} / ${geo960.innerW}`)
 
 /* ── 4. inspector 打开：让出 300px ─────────────────────── */
@@ -382,8 +366,8 @@ check('正文没有被 inspector 盖住（gap ≥ 0）', insp.gap !== null && in
 check('让出后没有留白（gap ≤ 1px）', insp.gap !== null && insp.gap <= 1, `gap=${insp.gap}px`)
 check('让出宽度在合理区间（200–360px）', insp.inspWidth >= 200 && insp.inspWidth <= 360, `${insp.inspWidth}px`)
 check(
-  'inspector 打开：1280 下编辑器 ≥640px',
-  (insp.editor?.w ?? 0) >= 640,
+  'inspector 打开：1280 下编辑器 ≥600px',
+  (insp.editor?.w ?? 0) >= 600,
   `${insp.editor?.w}px`
 )
 
@@ -611,7 +595,7 @@ check('选完分支后编辑器分支名变了', afterPick.branchPill === picked
  * 历史：S4.6 时只有记忆/树是真的，S8/S9/S11/S12 点了打开 `.planned` 说明面板。
  * 2026-11-06 全部落地，这里改成验「点开就是真面板」，
  * 并守住「已经没有计划中图标」——否则导航会一直灰着、tooltip 一直是「搜索（null）」。 */
-await ev(`document.querySelectorAll(".rail .nav-btn[data-nav]")[2]?.click()`)
+await ev(`document.querySelectorAll(".rail .nav-btn[data-nav]")[1]?.click()`)
 await sleep(400)
 const searchPanel = await ev(`(() => {
   const panel = document.querySelector('.search')
@@ -625,13 +609,13 @@ check('点搜索图标打开真实搜索面板（不是计划中面板）', sear
 check('搜索面板有输入框', searchPanel.hasInput === true)
 
 const plannedIcons = await ev(`(() => {
-  // 只数带 data-nav 的功能键：.nav-btn 里还有设置齿轮，是 6 个功能 + 1 个设置
+  // 只数带 data-nav 的功能键：.nav-btn 里还有设置齿轮，是 5 个功能 + 1 个设置
   const funcs = document.querySelectorAll('.rail .nav-btn[data-nav]').length
   const plan = document.querySelectorAll('.rail .nav-btn.plan').length
   const titles = [...document.querySelectorAll('.rail .nav-btn[data-nav]')].map((b) => b.title)
   return { plan, funcs, titles }
 })()`)
-check('功能图标 6 个', plannedIcons.funcs === 6, `${plannedIcons.funcs} 个功能键`)
+check('功能图标 5 个（记忆已合并分支树）', plannedIcons.funcs === 5, `${plannedIcons.funcs} 个功能键`)
 check(
   'M1 的导航面板全部落地，没有「计划中」图标了',
   plannedIcons.plan === 0,
@@ -644,17 +628,17 @@ check(
 )
 
 /* 保险库 / 导出也各有一块 */
-await ev(`document.querySelectorAll(".rail .nav-btn[data-nav]")[4]?.click()`)
+await ev(`document.querySelectorAll(".rail .nav-btn[data-nav]")[3]?.click()`)
 await sleep(420)
 const vaultPanel = await ev(`document.querySelector('.vault')?.innerText ?? ''`)
 check('保险库面板是真面板', /保险库|主密码/.test(vaultPanel), vaultPanel.split('\\n')[0] ?? '')
-await ev(`document.querySelectorAll(".rail .nav-btn[data-nav]")[5]?.click()`)
+await ev(`document.querySelectorAll(".rail .nav-btn[data-nav]")[4]?.click()`)
 await sleep(420)
 const exportPanel = await ev(`document.querySelector('.export')?.innerText ?? ''`)
 check('导出面板是真面板且给出三种格式', exportPanel.includes('Markdown') && exportPanel.includes('JSON') && exportPanel.includes('加密包'), exportPanel.split('\\n')[0] ?? '')
 
 /* 关系视图：占满整行（不显示侧栏），因为 280px 里画不出能读的树（S12 / D32） */
-await ev(`document.querySelectorAll(".rail .nav-btn[data-nav]")[3]?.click()`)
+await ev(`document.querySelectorAll(".rail .nav-btn[data-nav]")[2]?.click()`)
 await sleep(800)
 const graphPanel = await ev(`(() => {
   const panel = document.querySelector('.graph')
@@ -721,7 +705,7 @@ const unicodeIcons = await ev(`(() => {
 })()`)
 check(
   '左栏每个功能键都是内联 SVG',
-  unicodeIcons.navSvgs === unicodeIcons.navBtns && unicodeIcons.navBtns >= 7,
+  unicodeIcons.navSvgs === unicodeIcons.navBtns && unicodeIcons.navBtns >= 6,
   `${unicodeIcons.navSvgs} svg / ${unicodeIcons.navBtns} 键`
 )
 check('左栏没有 ⚙ ⋯ ▣ ▶ ✕ ✎ 字符图标', unicodeIcons.bad.length === 0, unicodeIcons.bad.join(' ') || '无')

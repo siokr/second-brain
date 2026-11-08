@@ -28,6 +28,8 @@ const props = defineProps<{
    * 得给他两个能点的下一步：用 AI 起一棵树 / 手动建第一个。
    */
   branchCount?: number
+  /** 分支树是否展开（#9：合并后由这里控制折叠态） */
+  treeOpen?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -39,6 +41,7 @@ const emit = defineEmits<{
   (event: 'select-branch', branchId: string): void
   (event: 'suggest-tree'): void
   (event: 'create-branch'): void
+  (event: 'toggle-tree'): void
 }>()
 
 const SORT_LABEL: Record<'title' | 'updated' | 'fields', string> = {
@@ -60,7 +63,10 @@ function cycleSort(): void {
 
 <template>
   <div class="list-area" :class="variant ?? 'panel'">
-    <!-- 面包屑 + 计数 + 操作（两行卡片只留计数，按钮收进 ⋯ 菜单） -->
+    <!--
+      面包屑 + 条数 + 展开分支树的箭头（#9 合并后）。
+      路径本身可点：点任意上级直接跳过去，不用展开树 —— 这是"少点两下"的关键。
+    -->
     <nav class="crumbs" :style="{ '--role-accent': accent }">
       <template v-for="(crumb, index) in path" :key="crumb.id">
         <a v-if="index < path.length - 1" href="#" @click.prevent="emit('select-branch', crumb.id)">
@@ -69,11 +75,24 @@ function cycleSort(): void {
         <span v-if="index < path.length - 1" class="sep">/</span>
       </template>
       <span class="cur">{{ path[path.length - 1]?.name ?? '未选分支' }}</span>
+      <span class="spacer" />
+      <span class="count">{{ entries.length }} 条</span>
+      <button
+        type="button"
+        class="ctl-btn tree-toggle"
+        :class="{ on: treeOpen }"
+        data-test="tree-toggle"
+        :title="treeOpen ? '收起分支树' : '展开分支树（整理结构）'"
+        :aria-expanded="treeOpen"
+        @click="emit('toggle-tree')"
+      >
+        <NavIcon name="chevron" :size="10" class="chev" />
+      </button>
     </nav>
 
     <div class="tools-row">
       <button type="button" class="sort-btn" :title="`当前按${SORT_LABEL[sortKey]}，点击切换`" @click="cycleSort">
-        {{ entries.length }} 条 · 按{{ SORT_LABEL[sortKey] }}{{ sortDir === 'desc' ? '↓' : '↑' }}
+        按{{ SORT_LABEL[sortKey] }}{{ sortDir === 'desc' ? '↓' : '↑' }}
       </button>
       <span class="spacer" />
       <button type="button" class="ctl-btn icon-btn" title="AI 提取" @click="emit('ai')">
@@ -191,6 +210,34 @@ function cycleSort(): void {
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 条数：面包屑行右端，比分支名暗一档 */
+.crumbs .count {
+  flex: 0 0 auto;
+  font-size: var(--fs-sm);
+  color: var(--dim);
+}
+
+/* 展开/收起分支树：默认指向上方（展开 = 树从上面下来），展开后翻转 */
+.crumbs .tree-toggle {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+}
+
+.crumbs .tree-toggle .chev {
+  transform: rotate(-90deg);
+  transition: transform 140ms;
+}
+
+.crumbs .tree-toggle.on .chev {
+  transform: rotate(90deg);
+}
+
+.crumbs .tree-toggle.on {
+  color: var(--accent);
+  background: var(--opt-on-bg);
 }
 
 .tools-row {

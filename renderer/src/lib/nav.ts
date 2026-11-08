@@ -25,7 +25,7 @@ export type NavIconName =
   | 'unlocked'
   | 'grip'
 
-export type NavKey = 'memory' | 'tree' | 'search' | 'graph' | 'vault' | 'export'
+export type NavKey = 'memory' | 'search' | 'graph' | 'vault' | 'export'
 
 export interface NavItem {
   key: NavKey
@@ -35,19 +35,20 @@ export interface NavItem {
   detail: string
 }
 
-/** 左栏从上到下的顺序：记忆 / 分支树 / 搜索 / 关系视图 ─分隔─ 保险库 / 导出 */
+/**
+ * 左栏从上到下的顺序：记忆 / 搜索 / 关系视图 ─分隔─ 保险库 / 导出
+ *
+ * **「分支树」不再是独立导航项**（#9，与用户讨论后合并）：
+ * 它和「记忆」是同一个轴上的两种视图，拆成两个互斥面板的代价是
+ * "换个分支看条目"要点三次、切两次面板。现在树折叠进记忆栏顶部，
+ * 点面包屑右侧的箭头展开。
+ */
 export const NAV_ITEMS: readonly NavItem[] = [
   {
     key: 'memory',
     icon: 'memory',
     label: '记忆',
-    detail: '按分支列出条目的两行卡片，点开在右侧编辑器里看'
-  },
-  {
-    key: 'tree',
-    icon: 'tree',
-    label: '分支树',
-    detail: '竖排折叠树，拖拽移动、改名、删除、挂旁支引用'
+    detail: '分支树（可折叠）+ 当前分支的条目卡片，点开在右侧编辑器里看'
   },
   {
     key: 'search',
@@ -79,10 +80,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
   }
 ]
 
-/** 侧栏宽度：记忆 = 280px，分支树 = 240px（U14） */
+/**
+ * 侧栏宽度（U14）。
+ *
+ * 记忆栏提到 **320**：合并后要同时放下树和列表，240px 里树的缩进到第三层
+ * 就只剩半个字宽。320 是"能放下两层缩进 + 条目标题"的下限。
+ */
 export const NAV_WIDTH: Record<NavKey, number> = {
-  memory: 280,
-  tree: 240,
+  memory: 320,
   search: 280,
   graph: 280,
   vault: 280,

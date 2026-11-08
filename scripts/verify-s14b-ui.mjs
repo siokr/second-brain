@@ -178,14 +178,14 @@ async function main() {
   await waitFor(`document.querySelectorAll('.card').length >= 1`)
   await sleep(600)
 
-  await evaluate(`document.querySelectorAll('.rail .nav-btn[data-nav]')[1]?.click()`)
+  /* 树现在折叠在记忆栏里（#9）：先展开、选分支、它会自动收起 */
+  await evaluate(`document.querySelector('.side [data-test="tree-toggle"]')?.click()`)
   await sleep(350)
   await evaluate(`(() => {
     const rows = [...document.querySelectorAll('.side .tree .row')]
     rows.find((r) => (r.querySelector('.name')?.textContent ?? '').includes('抽卡'))?.click()
   })()`)
   await sleep(450)
-  await evaluate(`document.querySelectorAll('.rail .nav-btn[data-nav]')[0]?.click()`)
   await waitFor(`document.querySelectorAll('.side .card').length >= 2`)
   await sleep(350)
   await evaluate(`(() => {
@@ -348,7 +348,7 @@ async function main() {
 
   /* ── 7. 分支块尺寸 ─────────────────────────────────── */
   await waitFor(`document.querySelectorAll('.card').length >= 1`)
-  await evaluate(`document.querySelectorAll('.rail .nav-btn[data-nav]')[1]?.click()`)
+  await evaluate(`document.querySelector('.side [data-test="tree-toggle"]')?.click()`)
   await sleep(500)
   const treeWidth = await evaluate(`(() => {
     const tree = document.querySelector('.side .tree')
