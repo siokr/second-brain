@@ -82,7 +82,7 @@ function cycleSort(): void {
       <button type="button" class="ctl-btn icon-btn" title="批量导入" @click="emit('import')">
         <NavIcon name="import" :size="14" />
       </button>
-      <button type="button" class="icon-btn accent" title="新建条目" @click="emit('new')">
+      <button type="button" class="ctl-btn icon-btn accent" title="新建条目" @click="emit('new')">
         <NavIcon name="plus" :size="14" />
       </button>
     </div>

@@ -274,6 +274,24 @@ async function main() {
   const labels = await evaluate(`[...document.querySelectorAll('.sheet .group .label')].map((el) => el.textContent.trim())`)
   check('第一组是「外观」', labels[0] === '外观', labels.slice(0, 3).join(' / '))
 
+  /*
+   * 按钮材质不能漏：`.ctl-btn` 提供底色，组件类只给尺寸。
+   * 漏写 ctl-btn 的按钮会变成一个"看不见的框"（宽度还在、底色没了），
+   * 这类漏网是真实发生过的 —— tidy 时我改了三个图标按钮里的两个，
+   * 第三个（新建条目）因为 class 里多了个 accent 就没被替换到。
+   */
+  const BARE_BUTTONS = `(() => {
+    const picked = document.querySelectorAll('.icon-btn, .segbtn, .head-btn, .sbtn, .mini')
+    return [...picked]
+      .filter((el) => {
+        const bg = getComputedStyle(el).backgroundColor
+        return bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent'
+      })
+      .map((el) => el.className)
+  })()`
+  const bareButtons = await evaluate(BARE_BUTTONS)
+  check('按钮没有漏掉材质（.ctl-btn 齐全）', bareButtons.length === 0, bareButtons.join(' / ') || '无')
+
   const before = await evaluate(FONT_PROBE)
   check('基准字号是 13px', before.html === 13, `${before.html}px`)
 
@@ -350,6 +368,8 @@ async function main() {
   await evaluate(`document.querySelector('.ed-meta .branch-pill')?.click()`)
   const floatOpen = await waitFor(`document.querySelector('.float-tree') !== null`, 5000)
   check('浮层树能打开', floatOpen === true)
+  const bareFloat = await evaluate(BARE_BUTTONS)
+  check('浮层里的按钮也有材质', bareFloat.length === 0, bareFloat.join(' / ') || '无')
   const handles = await evaluate(`document.querySelectorAll('.float-tree .rz').length`)
   check('浮层树有三个拖拽把手（右/下/右下角）', handles === 3, `${handles} 个`)
   const floatSize = await evaluate(`(() => {

@@ -194,7 +194,7 @@ function submit(): void {
           />
         </label>
         <div class="ai-actions">
-          <button type="button" class="mini primary" :disabled="aiBusy" @click="submit">保存</button>
+          <button type="button" class="ctl-btn mini primary" :disabled="aiBusy" @click="submit">保存</button>
           <span class="note">
             {{
               aiStatus?.encryptionAvailable === false
