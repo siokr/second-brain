@@ -35,10 +35,12 @@
 | S11 | 关键词检索 + 字段筛选 | ✅ 完成 | `npm run verify:s11` → 66 项（明文走 SQL / 加密分支解锁后在内存里搜，共用同一个判定） |
 | S12 | 关系视图（分支树 + 引用连线） | ✅ 完成 | `npm run verify:s12` → 99 项（确定性布局：同库同图、节点不重叠、父子居中） |
 | S13 | 首次启动 AI 建议树 | ✅ 完成 | `npm run verify:s13` → 62 项；**真实 DeepSeek 返回 10 个节点、1.6 秒**；确认前库里一条分支都不建 |
+| S14b | 体验收尾（第二次重做） | ✅ 完成 | `npm run verify:s14b:ui` → **26/26**（自绘控件 / 字号等比 / 图标独立 / 分支块尺寸） |
 
 切片顺序与验收标准见 [`docs/m1-plan.md`](docs/m1-plan.md)；已定结论见
 [`docs/decisions-memory-system.md`](docs/decisions-memory-system.md)（**动手前必读**）。
-每个切片都有 git tag（`s0` / `s1` / … / `s13`），可以直接 checkout 出来看当时的样子。
+每个切片都有 git tag（`s0` / … / `s13` / `s14b`），可以 checkout 出来看当时的样子。
+S14 两版被否的原因与 S14b 的结论见 [`docs/decisions-ux-s14b.md`](docs/decisions-ux-s14b.md)。
 
 ### 实测记录
 
@@ -370,10 +372,10 @@ docs/             决策记录、架构草案、M1 切片计划、协作者画�
 
 ## 文档
 
-- [`docs/decisions-memory-system.md`](docs/decisions-memory-system.md) — 决策记录（D1–D33，会继续长）
+- [`docs/decisions-memory-system.md`](docs/decisions-memory-system.md) — 决策记录（D1–D33）
 - [`docs/architecture-draft.md`](docs/architecture-draft.md) — 架构 v0.2（已定稿，结论以决策记录为准）
-- [`docs/m1-plan.md`](docs/m1-plan.md) — M1 实施切片与验收标准（S0–S13 全部完成）
-- [`docs/collaborator-profile.md`](docs/collaborator-profile.md) — 跟这个项目一起工作的人是什么水平、习惯、哪些事别默认他会
+- [`docs/m1-plan.md`](docs/m1-plan.md) — M1 实施切片与验收标准（S0–S14b 完成）
+- [`docs/collaborator-profile.md`](docs/collaborator-profile.md) — 协作方式与偏好
 - [`AGENTS.md`](AGENTS.md) — 与 AI 协作的硬性约定（含「规则 → 由什么拦住」对照表）
 
 ---
@@ -392,10 +394,9 @@ docs/             决策记录、架构草案、M1 切片计划、协作者画�
 | 字段重排 / 必填校验 | 未实现 | 字段表目前只做值的编辑；M1 不要求必填校验 |
 | 模板合并的预览 | 只有系统 `confirm()` 二次确认，没有逐字段对比预览 | 合并逻辑（同名对齐 + 独有字段追加）已有断言覆盖 |
 | 备份包的真实灾难恢复 | 只在小规模测试目录验证过「打包含 vault.json → 还原 → 逐表比对」；没在真实记忆库上做一次「删库 → 从 .sbbak 还原」的演练 | 演练会动真实数据，建议你自己择机做一次（`npm run verify:s10` 已覆盖同一套代码路径） |
-| 关系图在大库下的可读性 | 只测到 3 角色 / 8 分支 / 205 条计数；几十个分支时的排布与滚动没实测 | 布局本身有「不重叠 / 同一根图」断言，但"好不好看"没人看过多分支的图 |
-| S13 界面上限与后端上限是两份数字 | 面板里写 3 层 / 12 节点，`main/ai/tree.ts` 里也写一份，改的时候要改两处 | 后端仍会重新校验，不会写坏数据；只是已知重复（D33 记了） |
-| 建议树没有「在现有树上扩一枝」 | 只看角色名 + 一句描述，不读已有分支 | 首次使用的场景够用；扩展属 M2 |
+| 关系图在大库下的可读性 | 只测到 3 角色 / 8 分支；几十个分支时的排布没实测 | 有「不重叠 / 同一根图」断言，但没看过真实大图 |
+| S13 界面上限与后端上限是两份数字 | 面板里写 3 层 / 12 节点，`main/ai/tree.ts` 里也写一份 | 后端会重新校验，不会写坏数据；已知重复（D33） |
+| 建议树没有「在现有树上扩一枝」 | 只看角色名 + 一句描述，不读已有分支 | 首次使用够用；扩展属 M2 |
 
 > 原「真实 DeepSeek 调用」一项已在 2026-11-07 补上证据（S13 建议树 1.6 秒返回 10 个节点，
 > 截图 `docs/assets/s13-6-ai-real.png`），已移出本表。
-> 原「加密（S8）、导出（S9）未实现」与「条目编辑/删除未实现」三项也已过时，一并移除。

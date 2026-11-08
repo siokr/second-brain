@@ -23,6 +23,7 @@
     "verify:s7": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s7.js",
     "verify:s5": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s5.js",
     "verify:s46:ui": "node scripts/verify-s46-ui.mjs",
+    "verify:s14b:ui": "node scripts/verify-s14b-ui.mjs",
     "check:layout": "node scripts/check-layout-guards.mjs",
     "verify:s80": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s80.js",
     "verify:s81": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s81.js",
