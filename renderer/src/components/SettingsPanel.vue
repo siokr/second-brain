@@ -82,7 +82,7 @@ function submit(): void {
     <section class="sheet">
       <header class="sheet-head">
         <h2>设置</h2>
-        <button type="button" class="x" title="关闭" aria-label="关闭" @click="emit('close')"><NavIcon name="close" :size="13" /></button>
+        <button type="button" class="ctl-btn x" title="关闭" aria-label="关闭" @click="emit('close')"><NavIcon name="close" :size="13" /></button>
       </header>
 
       <div class="group">
@@ -110,7 +110,7 @@ function submit(): void {
               @update:model-value="setIcon"
             />
           </label>
-          <button type="button" class="mini" @click="resetUiScale">恢复默认</button>
+          <button type="button" class="ctl-btn mini" @click="resetUiScale">恢复默认</button>
         </div>
         <div class="note">
           字号是基准值，整套界面的文字按它等比缩放；左栏图标单独调，两者互不影响。
@@ -152,10 +152,10 @@ function submit(): void {
           删除镜像不影响真源，下次同步会重建。
         </div>
         <div class="ai-actions">
-          <button type="button" class="mini" :disabled="mirrorBusy" @click="emit('mirror-sync')">
+          <button type="button" class="ctl-btn mini" :disabled="mirrorBusy" @click="emit('mirror-sync')">
             {{ mirrorBusy ? '同步中…' : '立即同步' }}
           </button>
-          <button type="button" class="mini" :disabled="mirrorBusy" @click="emit('mirror-choose-root')">
+          <button type="button" class="ctl-btn mini" :disabled="mirrorBusy" @click="emit('mirror-choose-root')">
             更换目录
           </button>
           <span class="note">
@@ -248,14 +248,6 @@ function submit(): void {
   font-weight: 600;
 }
 
-.x {
-  width: 26px;
-  height: 26px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--ctl-radius);
-  color: var(--muted);
-}
 
 .x:hover {
   color: var(--text);
@@ -357,15 +349,12 @@ function submit(): void {
 }
 
 /* 与控件同高（输入框 6px padding + 12px 字 ≈ 30px），否则按钮会显得又高又空 */
+/* 材质来自 .ctl-btn；这里只留尺寸（与控件同高）和 primary 变体 */
 .mini {
-  display: inline-flex;
-  align-items: center;
   height: 30px;
   font-size: var(--fs-sm);
   padding: 0 12px;
-  border-radius: var(--ctl-radius);
-  border: 1px solid var(--line-strong);
-  color: var(--muted);
+  border-color: var(--line-strong);
 }
 
 .mini.primary {

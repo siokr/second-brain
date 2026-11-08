@@ -12,6 +12,8 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Branch } from '@shared/domain'
 import type { BranchNode } from '../lib/tree'
 import { FLOAT_TREE_STYLE_KEY, type FloatTreeStyle } from '../lib/nav'
+import { clamp } from '../lib/number'
+import { readEnum, readJson, writeEnum, writeJson } from '../lib/storage'
 import BranchTree from './BranchTree.vue'
 import NavIcon from './NavIcon.vue'
 
@@ -54,42 +56,28 @@ const size = ref({ width: 280, height: 380 })
 const resize = { active: false, axis: 'se' as 'e' | 's' | 'se', startX: 0, startY: 0, w: 0, h: 0 }
 
 function clampSize(width: number, height: number): { width: number; height: number } {
-  return {
-    width: Math.min(MAX_W, Math.max(MIN_W, Math.round(width))),
-    height: Math.min(MAX_H, Math.max(MIN_H, Math.round(height)))
-  }
+  return { height: clamp(height, MIN_H, MAX_H), width: clamp(width, MIN_W, MAX_W) }
 }
 
 function persistSize(): void {
-  try {
-    window.localStorage.setItem(SIZE_KEY, JSON.stringify(size.value))
-  } catch {
-    /* 存储不可用就只在本次会话生效 */
-  }
+  writeJson(SIZE_KEY, size.value)
 }
 
 onMounted(() => {
-  const savedStyle = window.localStorage.getItem(FLOAT_TREE_STYLE_KEY)
-  if (savedStyle === 'vertical' || savedStyle === 'wide') style.value = savedStyle
+  style.value = readEnum<FloatTreeStyle>(FLOAT_TREE_STYLE_KEY, ['vertical', 'wide'], 'vertical')
 
-  try {
-    const raw = window.localStorage.getItem(SIZE_KEY)
-    if (raw) {
-      const parsed = JSON.parse(raw) as { width?: number; height?: number }
-      if (Number.isFinite(parsed.width) && Number.isFinite(parsed.height)) {
-        size.value = clampSize(Number(parsed.width), Number(parsed.height))
-        return
-      }
-    }
-  } catch {
-    /* 脏数据就当没存过 */
-  }
-  size.value = { width: style.value === 'wide' ? 340 : 280, height: 380 }
+  const saved = readJson(SIZE_KEY, (value) => {
+    if (!value || typeof value !== 'object') return null
+    const parsed = value as { width?: unknown; height?: unknown }
+    if (!Number.isFinite(parsed.width) || !Number.isFinite(parsed.height)) return null
+    return { width: Number(parsed.width), height: Number(parsed.height) }
+  })
+  size.value = saved ? clampSize(saved.width, saved.height) : { width: style.value === 'wide' ? 340 : 280, height: 380 }
 })
 
 function setStyle(next: FloatTreeStyle): void {
   style.value = next
-  window.localStorage.setItem(FLOAT_TREE_STYLE_KEY, next)
+  writeEnum(FLOAT_TREE_STYLE_KEY, next)
   /* 快捷尺寸只改宽度，高度保留用户拖过的值 */
   size.value = clampSize(next === 'wide' ? 340 : 280, size.value.height)
   persistSize()
@@ -212,7 +200,7 @@ onBeforeUnmount(() => {
       <div class="styles" role="group" aria-label="浮层树显示样式">
         <button
           type="button"
-          class="sbtn"
+          class="ctl-btn sbtn"
           :class="{ on: style === 'vertical' }"
           title="竖排（280px）"
           @click="setStyle('vertical')"
@@ -221,7 +209,7 @@ onBeforeUnmount(() => {
         </button>
         <button
           type="button"
-          class="sbtn"
+          class="ctl-btn sbtn"
           :class="{ on: style === 'wide' }"
           title="拉宽（340px，长分支名完整显示）"
           @click="setStyle('wide')"
@@ -346,17 +334,10 @@ onBeforeUnmount(() => {
   gap: 2px;
 }
 
+/* 材质来自 .ctl-btn；这里只留尺寸与选中态 */
 .sbtn {
   font-size: var(--fs-xs);
   padding: 3px 9px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  background: var(--ctl-bg);
-  color: var(--muted);
-}
-
-.sbtn:hover {
-  color: var(--text);
 }
 
 .sbtn.on {

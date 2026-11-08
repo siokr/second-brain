@@ -18,6 +18,8 @@
  * 再小看不清，再大 280px 的侧栏放不下"抽卡记录"这种四字分支名。
  */
 import { ref, watch } from 'vue'
+import { clamp } from '../lib/number'
+import { readNumber, writeNumber } from '../lib/storage'
 
 const FONT_KEY = 'second-brain:ui-font'
 const ICON_KEY = 'second-brain:icon-size'
@@ -32,25 +34,8 @@ export const ICON_MAX = 28
 export const ICON_DEFAULT = 17
 export const ICON_PRESETS = [14, 16, 17, 18, 20, 22]
 
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, Math.round(value)))
-}
-
-/** 读本地设置。存的值可能是旧版本留下的脏数据，所以要夹取一次 */
-function read(key: string, fallback: number, min: number, max: number): number {
-  try {
-    const raw = window.localStorage.getItem(key)
-    if (!raw) return fallback
-    const parsed = Number(raw)
-    if (!Number.isFinite(parsed)) return fallback
-    return clamp(parsed, min, max)
-  } catch {
-    return fallback
-  }
-}
-
-const fontPx = ref(read(FONT_KEY, FONT_DEFAULT, FONT_MIN, FONT_MAX))
-const iconPx = ref(read(ICON_KEY, ICON_DEFAULT, ICON_MIN, ICON_MAX))
+const fontPx = ref(readNumber(FONT_KEY, FONT_DEFAULT, FONT_MIN, FONT_MAX))
+const iconPx = ref(readNumber(ICON_KEY, ICON_DEFAULT, ICON_MIN, ICON_MAX))
 
 function apply(): void {
   const root = document.documentElement
@@ -63,20 +48,12 @@ if (typeof document !== 'undefined') apply()
 
 watch(fontPx, (value) => {
   apply()
-  try {
-    window.localStorage.setItem(FONT_KEY, String(value))
-  } catch {
-    /* 存储不可用就只在本次会话生效，不打断操作 */
-  }
+  writeNumber(FONT_KEY, value)
 })
 
 watch(iconPx, (value) => {
   apply()
-  try {
-    window.localStorage.setItem(ICON_KEY, String(value))
-  } catch {
-    /* 同上 */
-  }
+  writeNumber(ICON_KEY, value)
 })
 
 export function useUiScale() {

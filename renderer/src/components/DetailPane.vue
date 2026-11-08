@@ -103,7 +103,7 @@ function pct(weight: number): string {
           :title="`自动 ${ref.autoWeight.toFixed(2)}；填 0–1 覆盖，清空回到自动`"
           @change="changeWeight(ref, $event)"
         />
-        <button type="button" class="x" title="移除" aria-label="移除" @click="emit('remove-ref', ref.id)"><NavIcon name="close" :size="10" /></button>
+        <button type="button" class="ctl-btn x" title="移除" aria-label="移除" @click="emit('remove-ref', ref.id)"><NavIcon name="close" :size="10" /></button>
       </div>
       <p v-if="!refs.length" class="empty">{{ entryId ? '还没有挂到别的分支' : '选中条目后显示' }}</p>
 
@@ -329,14 +329,6 @@ function pct(weight: number): string {
   text-align: right;
 }
 
-.x {
-  width: 26px;
-  height: 26px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--ctl-radius);
-  color: var(--muted);
-}
 
 .x:hover {
   color: #e08585;

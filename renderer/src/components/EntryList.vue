@@ -76,10 +76,10 @@ function cycleSort(): void {
         {{ entries.length }} 条 · 按{{ SORT_LABEL[sortKey] }}{{ sortDir === 'desc' ? '↓' : '↑' }}
       </button>
       <span class="spacer" />
-      <button type="button" class="icon-btn" title="AI 提取" @click="emit('ai')">
+      <button type="button" class="ctl-btn icon-btn" title="AI 提取" @click="emit('ai')">
         <NavIcon name="ai" :size="14" />
       </button>
-      <button type="button" class="icon-btn" title="批量导入" @click="emit('import')">
+      <button type="button" class="ctl-btn icon-btn" title="批量导入" @click="emit('import')">
         <NavIcon name="import" :size="14" />
       </button>
       <button type="button" class="icon-btn accent" title="新建条目" @click="emit('new')">
@@ -223,19 +223,10 @@ function cycleSort(): void {
  * 之前是 22px 无底色，hover 才有反应 —— 等于"看不见的按钮"。
  * 现在 28px + 控件底色，和旁边的输入框同一套材质，一眼能看出是可点的。
  */
+/* 材质（底色/圆角/hover）来自 base.css 的 .ctl-btn，这里只留尺寸 */
 .icon-btn {
   width: 28px;
   height: 28px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--ctl-radius);
-  background: var(--ctl-bg);
-  color: var(--muted);
-}
-
-.icon-btn:hover {
-  background: var(--ctl-bg-hover);
-  color: var(--text);
 }
 
 .icon-btn.accent {

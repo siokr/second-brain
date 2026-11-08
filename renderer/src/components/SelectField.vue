@@ -145,12 +145,12 @@ defineExpose({ reposition, triggerEl })
     </button>
 
     <Teleport to="body">
-      <div v-if="open" class="menu" data-popover :style="menuStyle" role="listbox">
+      <div v-if="open" class="ctl-menu menu" data-popover :style="menuStyle" role="listbox">
         <button
           v-for="(option, index) in options"
           :key="option.value"
           type="button"
-          class="option"
+          class="ctl-menu-item option"
           :class="{ 'is-on': option.value === modelValue, 'is-active': index === activeIndex }"
           role="option"
           :aria-selected="option.value === modelValue"
@@ -159,9 +159,9 @@ defineExpose({ reposition, triggerEl })
         >
           <span class="label">{{ option.label }}</span>
           <span v-if="option.hint" class="hint">{{ option.hint }}</span>
-          <span v-if="option.value === modelValue" class="tick" aria-hidden="true">✓</span>
+          <span v-if="option.value === modelValue" class="ctl-menu-tick" aria-hidden="true">✓</span>
         </button>
-        <p v-if="!options.length" class="empty">没有可选项</p>
+        <p v-if="!options.length" class="ctl-menu-empty">没有可选项</p>
       </div>
     </Teleport>
   </div>
@@ -264,52 +264,18 @@ defineExpose({ reposition, triggerEl })
   border-top-color: currentColor;
 }
 
+/*
+ * 弹层的容器 / 选项 / 勾 / 空态由 base.css 的 .ctl-menu 家族统一画
+ * （和 NumberCombo 共用一套，避免两个下拉长得不一样）。
+ * 这里只留下拉特有的差异：最宽 340px —— 再宽就该换控件了。
+ * 宽度还用 max-content：fixed + 只给 left 时若不定宽，浏览器会按剩余空间撑满，
+ * 一个 60px 的胶囊下拉能弹出 700px 宽的面板。
+ */
 .menu {
-  position: fixed;
-  z-index: 90;
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  /*
-   * 宽度：至少和触发器一样宽（行内 min-width 由 usePopover 算），
-   * 但按内容收窄、最多 340px。
-   * 不这么写的话，fixed + 只给 left 时浏览器会按"剩余空间"撑满，
-   * 一个 60px 的胶囊下拉能弹出 700px 宽的面板。
-   */
-  width: max-content;
   max-width: 340px;
-  padding: 5px;
-  background: var(--menu-bg);
-  border: 1px solid var(--menu-line);
-  border-radius: var(--menu-radius);
-  box-shadow: var(--menu-shadow);
 }
 
-.option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 6px 9px;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  font-family: inherit;
-  font-size: var(--fs-md);
-  text-align: left;
-  cursor: pointer;
-}
-
-.menu .option.is-active {
-  background: var(--opt-hover);
-  color: var(--text);
-}
-
-.menu .option.is-on {
-  background: var(--opt-on-bg);
-  color: var(--accent);
-}
-
+/* 选项内部：标签吃掉剩余宽度并省略，右侧提示与勾固定 */
 .label {
   flex: 1;
   overflow: hidden;
@@ -322,19 +288,8 @@ defineExpose({ reposition, triggerEl })
   color: var(--dim);
 }
 
-.menu .option.is-on .hint {
+.option.is-on .hint {
   color: var(--accent);
   opacity: 0.75;
-}
-
-.tick {
-  font-size: var(--fs-sm);
-  color: var(--accent);
-}
-
-.empty {
-  padding: 8px 9px;
-  font-size: var(--fs-sm);
-  color: var(--dim);
 }
 </style>

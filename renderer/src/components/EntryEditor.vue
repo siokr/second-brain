@@ -122,12 +122,12 @@ onBeforeUnmount(() => {
     <div class="ed-head">
       <input class="title-input bare" :value="title" placeholder="标题" maxlength="200" @input="onTitle" />
 
-      <button type="button" class="segbtn" :class="{ on: !preview }" @click="preview = false">编辑</button>
-      <button type="button" class="segbtn" :class="{ on: preview }" @click="preview = true">预览</button>
+      <button type="button" class="ctl-btn segbtn" :class="{ on: !preview }" @click="preview = false">编辑</button>
+      <button type="button" class="ctl-btn segbtn" :class="{ on: preview }" @click="preview = true">预览</button>
 
       <button
         type="button"
-        class="head-btn"
+        class="ctl-btn head-btn"
         :class="{ on: inspectorOpen }"
         :disabled="!canInspect"
         :title="canInspect ? (inspectorOpen ? '收起附件与引用（Esc）' : '展开附件与引用') : '先保存或选中一条条目'"
@@ -141,7 +141,7 @@ onBeforeUnmount(() => {
       <div ref="menuWrap" class="menu-wrap">
         <button
           type="button"
-          class="head-btn"
+          class="ctl-btn head-btn"
           title="更多"
           aria-haspopup="menu"
           :aria-expanded="menuOpen"
@@ -287,21 +287,12 @@ onBeforeUnmount(() => {
 /*
  * 右上角的「编辑 / 预览」分段按钮：用户说「右上角按钮也没改」。
  * 之前是 10px 字 + 2px 7px 内边距的细边框小按钮，比新的控件小一截。
- * 现在 26px 高、11px 字、控件底色 —— 和面板里的按钮同一套材质。
+ * 材质（底色 / 圆角 / hover）来自 base.css 的 .ctl-btn，这里只留尺寸与选中态。
  */
 .segbtn {
   height: 28px;
   font-size: var(--fs-md);
   padding: 0 11px;
-  border-radius: var(--ctl-radius);
-  border: 1px solid transparent;
-  background: var(--ctl-bg);
-  color: var(--muted);
-}
-
-.segbtn:hover {
-  background: var(--ctl-bg-hover);
-  color: var(--text);
 }
 
 .segbtn.on {
@@ -310,21 +301,11 @@ onBeforeUnmount(() => {
   background: var(--opt-on-bg);
 }
 
-/* 面板开关 / 更多：28px 带底色，与列表头图标按钮一致 */
+/* 面板开关 / 更多：28px，与列表头图标按钮一致 */
 .head-btn {
   width: 28px;
   height: 28px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--ctl-radius);
-  background: var(--ctl-bg);
-  color: var(--muted);
   flex: 0 0 28px;
-}
-
-.head-btn:hover:not(:disabled) {
-  background: var(--ctl-bg-hover);
-  color: var(--text);
 }
 
 .head-btn.on {

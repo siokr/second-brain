@@ -270,6 +270,91 @@ button {
   cursor: pointer;
 }
 
+/* ── 控件材质（按钮共用）──────────────────────────────────
+ * 图标按钮 / 分段按钮 / 工具按钮 / 关闭按钮：底色、圆角、悬停是**同一套**，
+ * 只有尺寸和字号不同。之前六个类各写一遍这四行，改一次要改六处 ——
+ * 用户就抓到过"右上角没改"（因为我只改了列表头那一套）。
+ * 组件只需在 class 里带上 ctl-btn，再写自己的宽高。
+ */
+.ctl-btn {
+  display: inline-grid;
+  place-items: center;
+  background: var(--ctl-bg);
+  border: 1px solid transparent;
+  border-radius: var(--ctl-radius);
+  color: var(--muted);
+  transition: background 120ms, color 120ms, border-color 120ms;
+}
+
+.ctl-btn:hover:not(:disabled) {
+  background: var(--ctl-bg-hover);
+  color: var(--text);
+}
+
+/* 弹窗右上角的关闭按钮：五个弹窗共用同一种，不再各写一遍 */
+.x {
+  width: 26px;
+  height: 26px;
+}
+
+/* ── 浮动菜单（下拉 / 数字组合框共用）──────────────────────
+ * SelectField 和 NumberCombo 是两种控件，但弹出的那张列表长得必须一样：
+ * 同样的容器、同样的悬停态、同样的选中态。所以外观放这里，
+ * 组件只留自己的差异（宽度、是否两端对齐）。
+ * 为什么是 position: fixed —— 弹层被 Teleport 到 body，避免被
+ * 侧栏 / 弹窗的 overflow: hidden 裁掉一半。
+ */
+.ctl-menu {
+  position: fixed;
+  z-index: 90;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  /* 只给 left 时 fixed 元素会按"剩余空间"撑满，必须按内容收窄 */
+  width: max-content;
+  padding: 5px;
+  background: var(--menu-bg);
+  border: 1px solid var(--menu-line);
+  border-radius: var(--menu-radius);
+  box-shadow: var(--menu-shadow);
+}
+
+.ctl-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: var(--fs-md);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ctl-menu-item.is-active {
+  background: var(--opt-hover);
+  color: var(--text);
+}
+
+.ctl-menu-item.is-on {
+  background: var(--opt-on-bg);
+  color: var(--accent);
+}
+
+.ctl-menu-tick {
+  color: var(--accent);
+  font-size: var(--fs-sm);
+}
+
+.ctl-menu-empty {
+  padding: 8px 9px;
+  font-size: var(--fs-sm);
+  color: var(--dim);
+}
+
 /* ── 按钮四层分级（S4.6 · U14 配套）─────────────────────────
    原则：同一屏里「主要」最多 2 个，其余降到次要 / 三级；
    危险动作只在菜单里出现，不做常驻红按钮。

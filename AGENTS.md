@@ -59,7 +59,7 @@
 | 断言必须真的会红 | `npm run mutate:s6` / `s12` / `s13` / `s81` …（把 bug 放回去） |
 | 判据按 prove-it 口径 | AGENTS §2 + `docs/collaborator-profile.md` §六 |
 | 不用推断替代用户原话 | `docs/collaborator-profile.md` §六规则 1 + 修订记录 |
-| 图标用 NavIcon / 按钮四层 / inspector 宽度单一来源 / 角色统计走 `roles:stats` | `npm run check:layout`（4 条静态规则） |
+| 图标用 NavIcon / 按钮四层 / inspector 宽度单一来源 / 角色统计走 `roles:stats` / 下拉必须用 SelectField / 字号不许写死 px | `npm run check:layout`（6 条静态规则） |
 | KDF 异步、参数冻结、密文前缀单一、恢复码词表冻结 | `npm run check:crypto`（12 条静态规则） |
 | 单文件不许超过 20KB | `.githooks/pre-commit` → `scripts/check-file-size.mjs` |
 
@@ -84,6 +84,10 @@
 （`s0 s1 s2 s3 s4 s4.5 s4.6 s5 s6 s7 s8.0 s8.1 s8.2 s8.3 s8.4 s9 s10 s11 s12 s13`）。
 逐切片内容与验收数字见 [`README.md`](README.md) 的状态表和 [`docs/m1-plan.md`](docs/m1-plan.md)。
 
+- **S14（体验收尾）做失败过两版，都已 stash 留档**；现在落地的叫 **S14b**（未打 tag）：
+  4 条点名 bug + 控件层重做（自绘下拉/复选框/日期框、字号与图标可调）。
+  结论与三次误读见 [`docs/decisions-ux-s14b.md`](docs/decisions-ux-s14b.md)
+- **界面验收目前只有一条**：`verify:s46:ui`（64 项）。控件层的新行为**没有永久断言**
 - **下一步**：M2 清单在 `docs/m1-plan.md`；`entry_history`（条目版本历史，D2 的补课）要新表 + 迁移
 - **已冻结**：M1 功能清单。新需求一律进 M2，不插队
 - **本机环境注意**：工作区文件的 Low 完整性标签会让 Electron GPU 进程起不来，修法见 D26

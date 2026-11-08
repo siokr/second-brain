@@ -15,7 +15,7 @@ const pad = (value: number): string => String(value).padStart(2, '0')
  * **不能用 `toISOString().slice(0,10)`**：那是 UTC，东八区下午 4 点之后
  * 会算成"明天"，日期字段就悄悄错一天——而且不报错，用户看不出来。
  */
-export function todayLocal(now = new Date()): string {
+function todayLocal(now = new Date()): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 }
 

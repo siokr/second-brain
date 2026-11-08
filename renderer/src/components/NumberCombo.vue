@@ -16,6 +16,7 @@
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import { usePopover } from '../composables/usePopover'
+import { clamp as clampValue } from '../lib/number'
 
 const props = withDefaults(
   defineProps<{
@@ -52,12 +53,9 @@ watch(
 const activeIndex = ref(-1)
 const current = computed(() => props.modelValue)
 
-function clamp(value: number): number {
-  return Math.min(props.max, Math.max(props.min, Math.round(value)))
-}
-
+/** 夹到 [min, max] 后抛出去。夹取规则在 lib/number.ts，这里只给边界 */
 function apply(value: number): void {
-  emit('update:modelValue', clamp(value))
+  emit('update:modelValue', clampValue(value, props.min, props.max))
 }
 
 /** 边打边应用：只在能解析出合法数字时生效，避免把输入框里的中间态吃掉 */
@@ -69,7 +67,10 @@ function onInput(event: Event): void {
 
 function commit(): void {
   const parsed = Number(text.value)
-  const next = Number.isFinite(parsed) && text.value.trim() !== '' ? clamp(parsed) : props.modelValue
+  const next =
+    Number.isFinite(parsed) && text.value.trim() !== ''
+      ? clampValue(parsed, props.min, props.max)
+      : props.modelValue
   emit('update:modelValue', next)
   text.value = String(next)
 }
@@ -146,12 +147,12 @@ defineExpose({ triggerEl })
     </button>
 
     <Teleport to="body">
-      <div v-if="open" class="presets" data-popover :style="menuStyle" role="listbox">
+      <div v-if="open" class="ctl-menu presets" data-popover :style="menuStyle" role="listbox">
         <button
           v-for="(value, index) in presets"
           :key="value"
           type="button"
-          class="preset"
+          class="ctl-menu-item preset"
           :class="{ 'is-on': value === current, 'is-active': index === activeIndex }"
           role="option"
           :aria-selected="value === current"
@@ -159,7 +160,7 @@ defineExpose({ triggerEl })
           @mouseenter="activeIndex = index"
         >
           <span>{{ value }} {{ unit }}</span>
-          <span v-if="value === current" class="tick">✓</span>
+          <span v-if="value === current" class="ctl-menu-tick">✓</span>
         </button>
       </div>
     </Teleport>
@@ -240,48 +241,18 @@ defineExpose({ triggerEl })
   transform: rotate(180deg);
 }
 
+/*
+ * 弹层由 base.css 的 .ctl-menu 家族统一画（和 SelectField 共用）。
+ * 这里只留数字预设特有的两件事：最宽 200px（就几个数字）、以及
+ * 「数值 … 勾」两端对齐不换行。
+ */
 .presets {
-  position: fixed;
-  z-index: 90;
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  /* 同 SelectField：按内容收窄，否则 fixed 元素会撑满剩余宽度 */
-  width: max-content;
   max-width: 200px;
-  padding: 5px;
-  background: var(--menu-bg);
-  border: 1px solid var(--menu-line);
-  border-radius: var(--menu-radius);
-  box-shadow: var(--menu-shadow);
 }
 
 .preset {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 6px 9px;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  font-family: inherit;
-  font-size: var(--fs-md);
-  cursor: pointer;
   white-space: nowrap;
-}
-
-.presets .preset.is-active {
-  background: var(--opt-hover);
-  color: var(--text);
-}
-
-.presets .preset.is-on {
-  background: var(--opt-on-bg);
-  color: var(--accent);
-}
-
-.tick {
-  font-size: var(--fs-sm);
 }
 </style>

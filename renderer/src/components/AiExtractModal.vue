@@ -191,7 +191,7 @@ const securityOptions: SelectOption[] = SECURITY_LEVELS.map((level) => ({
     <section class="modal">
       <header class="modal-head">
         <h2>AI 提取 <span class="hint">草稿必须你确认后才入库</span></h2>
-        <button type="button" class="x" title="关闭" aria-label="关闭" @click="emit('close')"><NavIcon name="close" :size="13" /></button>
+        <button type="button" class="ctl-btn x" title="关闭" aria-label="关闭" @click="emit('close')"><NavIcon name="close" :size="13" /></button>
       </header>
 
       <p v-if="state.blocked" class="blocked">⚠ {{ state.blocked }}</p>
@@ -387,14 +387,6 @@ const securityOptions: SelectOption[] = SECURITY_LEVELS.map((level) => ({
   padding-top: 10px;
 }
 
-.x {
-  width: 26px;
-  height: 26px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--ctl-radius);
-  color: var(--muted);
-}
 
 .blocked {
   margin: 0;

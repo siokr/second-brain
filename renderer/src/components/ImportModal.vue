@@ -154,7 +154,7 @@ async function discard(): Promise<void> {
     <section class="modal">
       <header class="modal-head">
         <h2>批量导入 <span class="hint">文本走 AI 预归类；图片不解析，直接作附件</span></h2>
-        <button type="button" class="x" title="关闭" aria-label="关闭" @click="emit('close')"><NavIcon name="close" :size="13" /></button>
+        <button type="button" class="ctl-btn x" title="关闭" aria-label="关闭" @click="emit('close')"><NavIcon name="close" :size="13" /></button>
       </header>
 
       <p v-if="!keyConfigured" class="hint warn">还没配 API key：设置 → AI。图片导入不需要 key。</p>
@@ -385,14 +385,6 @@ async function discard(): Promise<void> {
   color: #e08585;
 }
 
-.x {
-  width: 26px;
-  height: 26px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--ctl-radius);
-  color: var(--muted);
-}
 
 .notice {
   margin: 0;

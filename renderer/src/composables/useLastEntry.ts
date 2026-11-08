@@ -17,23 +17,22 @@
  * 查不到结果的流程。所以查不到就顺手清掉。
  */
 import { ref } from 'vue'
+import { readJson, writeJson } from '../lib/storage'
 
 const KEY = 'second-brain:last-entry-by-branch'
 
-export function readLastEntryMap(): Record<string, string> {
-  try {
-    const raw = window.localStorage.getItem(KEY)
-    const parsed = raw ? (JSON.parse(raw) as unknown) : null
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
-    const out: Record<string, string> = {}
-    for (const [branchId, entryId] of Object.entries(parsed as Record<string, unknown>)) {
-      if (typeof branchId === 'string' && typeof entryId === 'string') out[branchId] = entryId
-    }
-    return out
-  } catch {
-    /* 存坏了就当作没记过，不影响使用 */
-    return {}
+/** 只接受"字符串 → 字符串"的扁平对象，其它一律当没记过 */
+function asEntryMap(value: unknown): Record<string, string> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const out: Record<string, string> = {}
+  for (const [branchId, entryId] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof branchId === 'string' && typeof entryId === 'string') out[branchId] = entryId
   }
+  return out
+}
+
+function readLastEntryMap(): Record<string, string> {
+  return readJson(KEY, asEntryMap) ?? {}
 }
 
 export function rememberLastEntry(branchId: string, entryId: string | null): void {
@@ -41,11 +40,7 @@ export function rememberLastEntry(branchId: string, entryId: string | null): voi
   const map = readLastEntryMap()
   if (entryId) map[branchId] = entryId
   else delete map[branchId]
-  try {
-    window.localStorage.setItem(KEY, JSON.stringify(map))
-  } catch {
-    /* 存不下只影响「切回来能不能自动打开」，不影响数据 */
-  }
+  writeJson(KEY, map)
 }
 
 /** 取了就清掉：一次性读取，避免组件里到处直接读 localStorage */
