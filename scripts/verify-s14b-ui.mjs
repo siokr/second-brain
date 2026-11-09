@@ -17,6 +17,7 @@
  * 用法：npm run build && npm run verify:s14b:ui
  */
 import { spawn } from 'node:child_process'
+import { runActionButtonChecks } from './verify-s14b-actions.mjs'
 import { createRequire } from 'node:module'
 import { mkdirSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -265,7 +266,10 @@ async function main() {
   await evaluate(`document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`)
   await sleep(250)
 
-  /* ── 4. 字号可调且等比 ─────────────────────────────── */
+  /* ── 4. 操作按钮显形（#6，拆到 verify-s14b-actions.mjs）── */
+  await runActionButtonChecks({ ev: evaluate, sleep, check, waitFor })
+
+  /* ── 5. 字号可调且等比 ─────────────────────────────── */
   /* 字号输入框在设置面板里，先打开它 —— 这也顺带验了「设置里有外观组」 */
   await evaluate(`document.querySelector('.rail .nav-btn[title="设置"]')?.click()`)
   const settingsOpen = await waitFor(`document.querySelector('.num-combo .num') !== null`, 5000)

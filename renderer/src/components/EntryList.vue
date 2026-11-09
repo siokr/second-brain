@@ -90,19 +90,31 @@ function cycleSort(): void {
       </button>
     </nav>
 
+    <!--
+      工具条（#6）：用户说导入和 AI 提取「不明显」——
+      原来三个 icon-only 按钮挤在排序后面，只能靠 tooltip 分辨谁是谁。
+      现在分两行：第一行只剩排序，第二行三个带文字的按钮各占一份宽度。
+      （展开分支树的入口只在面包屑行那个箭头上，不要在这里再放一个——
+      两个入口会让人不知道该点哪个。）
+    -->
     <div class="tools-row">
       <button type="button" class="sort-btn" :title="`当前按${SORT_LABEL[sortKey]}，点击切换`" @click="cycleSort">
         按{{ SORT_LABEL[sortKey] }}{{ sortDir === 'desc' ? '↓' : '↑' }}
       </button>
-      <span class="spacer" />
-      <button type="button" class="ctl-btn icon-btn" title="AI 提取" @click="emit('ai')">
-        <NavIcon name="ai" :size="14" />
+    </div>
+
+    <div class="action-row">
+      <button type="button" class="ctl-btn action-btn" data-test="act-import" @click="emit('import')">
+        <NavIcon name="import" :size="13" />
+        <span>导入</span>
       </button>
-      <button type="button" class="ctl-btn icon-btn" title="批量导入" @click="emit('import')">
-        <NavIcon name="import" :size="14" />
+      <button type="button" class="ctl-btn action-btn" data-test="act-ai" @click="emit('ai')">
+        <NavIcon name="ai" :size="13" />
+        <span>AI 提取</span>
       </button>
-      <button type="button" class="ctl-btn icon-btn accent" title="新建条目" @click="emit('new')">
-        <NavIcon name="plus" :size="14" />
+      <button type="button" class="ctl-btn action-btn accent" data-test="act-new" @click="emit('new')">
+        <NavIcon name="plus" :size="13" />
+        <span>新建</span>
       </button>
     </div>
 
@@ -135,7 +147,14 @@ function cycleSort(): void {
           手动建第一个
         </button>
       </p>
-      <p v-else-if="!entries.length" class="empty">这个分支还没有条目</p>
+      <p v-else-if="!entries.length" class="empty empty-branch">
+        <span class="first-run-title">这个分支还没有条目</span>
+        <span class="first-run-hint">可以直接写一条，也可以把现有的东西导进来。</span>
+        <button type="button" class="btn-primary" @click="emit('new')">写第一条</button>
+        <button type="button" class="btn-secondary" data-test="empty-import" @click="emit('import')">
+          从别处导入
+        </button>
+      </p>
     </div>
 
     <!-- 四列宽表 -->
@@ -266,25 +285,44 @@ function cycleSort(): void {
 }
 
 /*
- * 图标按钮（排序 / 导入 / 新建）：用户说「太小太不明显，起码加个背景色突出」。
- * 之前是 22px 无底色，hover 才有反应 —— 等于"看不见的按钮"。
- * 现在 28px + 控件底色，和旁边的输入框同一套材质，一眼能看出是可点的。
+/*
+ * 操作行（#6）：三个带文字的按钮平分宽度。
+ * 之前是 28px 纯图标，用户原话「太小太不明显」——
+ * 图标本身没问题，问题是没有任何文字，只能靠 tooltip 才知道是什么。
  */
-/* 材质（底色/圆角/hover）来自 base.css 的 .ctl-btn，这里只留尺寸 */
-.icon-btn {
-  width: 28px;
+.action-row {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 5px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.action-btn {
+  flex: 1;
+  min-width: 0;
   height: 28px;
+  gap: 4px;
+  font-size: var(--fs-sm);
+  border-color: var(--line-strong);
 }
 
-.icon-btn.accent {
+.action-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.action-btn.accent {
   color: var(--accent);
+  border-color: rgba(216, 166, 87, 0.5);
+  background: var(--opt-on-bg);
 }
 
-.icon-btn.accent:hover {
-  background: rgba(216, 166, 87, 0.14);
+.action-btn.accent:hover:not(:disabled) {
+  background: rgba(216, 166, 87, 0.18);
 }
-
-/* ── 两行卡片 ── */
 .cards {
   flex: 1;
   min-height: 0;
@@ -442,7 +480,8 @@ function cycleSort(): void {
 }
 
 /* 首次使用的空状态（S13）：不是一句话，是两个能点的下一步 */
-.empty.first-run {
+.empty.first-run,
+.empty.empty-branch {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
