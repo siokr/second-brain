@@ -18,6 +18,7 @@
  */
 import { spawn } from 'node:child_process'
 import { runActionButtonChecks } from './verify-s14b-actions.mjs'
+import { runSettingsCategoryChecks } from './verify-s14b-settings.mjs'
 import { createRequire } from 'node:module'
 import { mkdirSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -270,13 +271,13 @@ async function main() {
   await runActionButtonChecks({ ev: evaluate, sleep, check, waitFor })
 
   /* ── 5. 字号可调且等比 ─────────────────────────────── */
-  /* 字号输入框在设置面板里，先打开它 —— 这也顺带验了「设置里有外观组」 */
+  /* 字号输入框在设置面板的「外观」分类里，先打开它 */
   await evaluate(`document.querySelector('.rail .nav-btn[title="设置"]')?.click()`)
   const settingsOpen = await waitFor(`document.querySelector('.num-combo .num') !== null`, 5000)
   check('设置面板里有字号 / 图标两个数字框', settingsOpen === true)
 
-  const labels = await evaluate(`[...document.querySelectorAll('.sheet .group .label')].map((el) => el.textContent.trim())`)
-  check('第一组是「外观」', labels[0] === '外观', labels.slice(0, 3).join(' / '))
+  /* 分类切换（#10）单独一模块验；它最后会重新打开面板并停在外观分类 */
+  await runSettingsCategoryChecks({ ev: evaluate, sleep, check, waitFor })
 
   /*
    * 按钮材质不能漏：`.ctl-btn` 提供底色，组件类只给尺寸。

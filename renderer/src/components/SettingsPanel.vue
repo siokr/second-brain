@@ -5,6 +5,7 @@ import type { AppInfo } from '@shared/app-info'
 import type { AiProvider, AiStatus, SaveAiConfigPayload } from '@shared/ai'
 import type { MirrorStatus } from '@shared/ipc'
 import NavIcon from './NavIcon.vue'
+import type { NavIconName } from '../lib/nav'
 import NumberCombo from './NumberCombo.vue'
 import SelectField, { type SelectOption } from './SelectField.vue'
 import {
@@ -52,6 +53,35 @@ const PROVIDER_OPTIONS: SelectOption[] = [
   { value: 'openai', label: 'OpenAI 兼容' }
 ]
 
+/**
+ * 设置分类（#10）。
+ *
+ * 用户原话：「建议现在就做好模块的分类，不然以后功能多了就十分乱」。
+ * 所以这里不是简单分三块，而是留好"以后往哪儿加"的位置：
+ * - 外观：字号、图标，将来加主题色也放这里
+ * - AI：供应商 / 模型 / key
+ * - 数据：真源库、只读镜像，将来加备份策略也放这里
+ * - 关于：版本信息，不会长
+ */
+type CatKey = 'look' | 'ai' | 'data' | 'about'
+
+const CATEGORIES: { key: CatKey; label: string; icon: NavIconName }[] = [
+  { key: 'look', label: '外观', icon: 'memory' },
+  { key: 'ai', label: 'AI', icon: 'ai' },
+  { key: 'data', label: '数据', icon: 'vault' },
+  { key: 'about', label: '关于', icon: 'panel' }
+]
+
+const activeCat = ref<CatKey>('look')
+
+/* 每次打开都回到「外观」：设置面板最常被打开就是为了调字号 */
+watch(
+  () => props.open,
+  (open) => {
+    if (open) activeCat.value = 'look'
+  }
+)
+
 watch(
   [() => props.open, () => props.aiStatus],
   ([open, status]) => {
@@ -79,133 +109,152 @@ function submit(): void {
 
 <template>
   <div v-if="open" class="overlay" @click.self="emit('close')">
-    <section class="sheet">
+    <section class="sheet" data-test="settings-sheet">
       <header class="sheet-head">
         <h2>设置</h2>
         <button type="button" class="ctl-btn x" title="关闭" aria-label="关闭" @click="emit('close')"><NavIcon name="close" :size="13" /></button>
       </header>
 
-      <div class="group">
-        <div class="label">外观</div>
-        <div class="ai-row">
-          <label class="ai-field">
-            <span>字号</span>
-            <NumberCombo
-              :model-value="fontPx"
-              :min="FONT_MIN"
-              :max="FONT_MAX"
-              :presets="FONT_PRESETS"
-              ariaLabel="字号"
-              @update:model-value="setFont"
-            />
-          </label>
-          <label class="ai-field">
-            <span>左栏图标</span>
-            <NumberCombo
-              :model-value="iconPx"
-              :min="ICON_MIN"
-              :max="ICON_MAX"
-              :presets="ICON_PRESETS"
-              ariaLabel="左栏图标大小"
-              @update:model-value="setIcon"
-            />
-          </label>
-          <button type="button" class="ctl-btn mini" @click="resetUiScale">恢复默认</button>
-        </div>
-        <div class="note">
-          字号是基准值，整套界面的文字按它等比缩放；左栏图标单独调，两者互不影响。
-          设置为 {{ fontPx }}px 时，正文约 {{ fontPx }}px、注释约 {{ Math.round(fontPx * 0.846) }}px。
-        </div>
-      </div>
-
-      <div class="group">
-        <div class="label">保险库</div>
-        <div class="value mono">{{ info?.databasePath ?? '数据库未连接' }}</div>
-        <div class="note">真源库位置。加密在 S8 接上后，这里会显示保险库的锁定状态。</div>
-      </div>
-
-      <div class="group">
-        <div class="label">版本</div>
-        <table class="kv">
-          <tr><td>应用</td><td class="mono">v{{ info?.version ?? '—' }}</td></tr>
-          <tr><td>阶段</td><td class="mono">{{ info?.stage ?? '—' }}</td></tr>
-          <tr><td>Electron</td><td class="mono">{{ info?.electron ?? '—' }}</td></tr>
-          <tr><td>Chromium</td><td class="mono">{{ info?.chrome ?? '—' }}</td></tr>
-          <tr><td>Node</td><td class="mono">{{ info?.node ?? '—' }}</td></tr>
-          <tr><td>平台</td><td class="mono">{{ info?.platform ?? '—' }}</td></tr>
-        </table>
-      </div>
-
-      <div class="group">
-        <div class="label">关于</div>
-        <p class="about">
-          {{ APP_NAME }} · 个人记忆管理系统。记忆随时间演化，结构化上下文可导出给 AI，
-          敏感分支不上传云端。当前库：{{ roleCount }} 个角色 / {{ branchCount }} 个分支；当前分支 {{ entryCount }} 条。
-        </p>
-      </div>
-
-      <div class="group">
-        <div class="label">只读镜像（S5）</div>
-        <div class="value mono">{{ mirrorStatus?.root ?? '尚未初始化' }}</div>
-        <div class="note">
-          明文分支导出为 Markdown + 附件；加密 / 严密分支只留占位说明，不写明文。
-          删除镜像不影响真源，下次同步会重建。
-        </div>
-        <div class="ai-actions">
-          <button type="button" class="ctl-btn mini" :disabled="mirrorBusy" @click="emit('mirror-sync')">
-            {{ mirrorBusy ? '同步中…' : '立即同步' }}
+      <div class="sheet-body">
+        <!--
+          分类导航（#10）。原来 6 个分组平铺在一条长滚动里，功能一多就没法找。
+          现在左边一列分类、右边只显示当前分类，加东西时只需要往对应分类里塞。
+        -->
+        <nav class="cats" role="tablist" aria-label="设置分类">
+          <button
+            v-for="cat in CATEGORIES"
+            :key="cat.key"
+            type="button"
+            role="tab"
+            class="cat"
+            :class="{ on: activeCat === cat.key }"
+            :aria-selected="activeCat === cat.key"
+            :data-test="`cat-${cat.key}`"
+            @click="activeCat = cat.key"
+          >
+            <NavIcon :name="cat.icon" :size="13" />
+            <span>{{ cat.label }}</span>
           </button>
-          <button type="button" class="ctl-btn mini" :disabled="mirrorBusy" @click="emit('mirror-choose-root')">
-            更换目录
-          </button>
-          <span class="note">
-            {{
-              mirrorStatus?.lastSyncAt
-                ? `上次同步 ${new Date(mirrorStatus.lastSyncAt).toLocaleString('zh-CN', { hour12: false })} · ${mirrorStatus.result?.entries ?? 0} 条 / ${mirrorStatus.result?.filesWritten ?? 0} 个文件`
-                : '还没同步过'
-            }}
-          </span>
-        </div>
-      </div>
+        </nav>
 
-      <div class="group">
-        <div class="label">AI（S6）</div>
-        <div class="ai-row">
-          <label class="ai-field">
-            <span>供应商</span>
-            <SelectField v-model="ai.provider" :options="PROVIDER_OPTIONS" ariaLabel="AI 供应商" />
-          </label>
-          <label class="ai-field grow">
-            <span>模型</span>
-            <input v-model="ai.model" placeholder="deepseek-chat" />
-          </label>
+        <div class="pane">
+          <!-- 外观 -->
+          <template v-if="activeCat === 'look'">
+            <div class="ai-row">
+              <label class="ai-field">
+                <span>字号</span>
+                <NumberCombo
+                  :model-value="fontPx"
+                  :min="FONT_MIN"
+                  :max="FONT_MAX"
+                  :presets="FONT_PRESETS"
+                  ariaLabel="字号"
+                  @update:model-value="setFont"
+                />
+              </label>
+              <label class="ai-field">
+                <span>左栏图标</span>
+                <NumberCombo
+                  :model-value="iconPx"
+                  :min="ICON_MIN"
+                  :max="ICON_MAX"
+                  :presets="ICON_PRESETS"
+                  ariaLabel="左栏图标大小"
+                  @update:model-value="setIcon"
+                />
+              </label>
+              <button type="button" class="ctl-btn mini" @click="resetUiScale">恢复默认</button>
+            </div>
+            <div class="note">
+              字号是基准值，整套界面的文字按它等比缩放；左栏图标单独调，两者互不影响。
+              设置为 {{ fontPx }}px 时，正文约 {{ fontPx }}px、注释约 {{ Math.round(fontPx * 0.846) }}px。
+            </div>
+          </template>
+
+          <!-- AI -->
+          <template v-else-if="activeCat === 'ai'">
+            <div class="ai-row">
+              <label class="ai-field">
+                <span>供应商</span>
+                <SelectField v-model="ai.provider" :options="PROVIDER_OPTIONS" ariaLabel="AI 供应商" />
+              </label>
+              <label class="ai-field grow">
+                <span>模型</span>
+                <input v-model="ai.model" placeholder="deepseek-chat" />
+              </label>
+            </div>
+            <label class="ai-field">
+              <span>接口地址</span>
+              <input v-model="ai.baseUrl" placeholder="https://api.deepseek.com" />
+            </label>
+            <label class="ai-field">
+              <span>API key</span>
+              <input
+                v-model="ai.apiKey"
+                type="password"
+                autocomplete="off"
+                :placeholder="aiStatus?.keyConfigured ? '已保存（留空表示不修改）' : '粘贴你的 key'"
+              />
+            </label>
+            <div class="ai-actions">
+              <button type="button" class="ctl-btn mini primary" :disabled="aiBusy" @click="submit">保存</button>
+              <span class="note">
+                {{
+                  aiStatus?.encryptionAvailable === false
+                    ? '本机安全存储不可用，无法保存 key'
+                    : aiStatus?.keyConfigured
+                      ? 'key 已加密保存在本地'
+                      : 'key 只存在本机加密配置里，不进数据库、不进日志'
+                }}
+              </span>
+            </div>
+          </template>
+
+          <!-- 数据：库位置 + 保险库 + 只读镜像 -->
+          <template v-else-if="activeCat === 'data'">
+            <div class="sub-label">真源库</div>
+            <div class="value mono">{{ info?.databasePath ?? '数据库未连接' }}</div>
+            <div class="note">所有记忆都存在这里，加密分支的密文也在同一个库。</div>
+
+            <div class="sub-label">只读镜像</div>
+            <div class="value mono">{{ mirrorStatus?.root ?? '尚未初始化' }}</div>
+            <div class="note">
+              明文分支导出为 Markdown + 附件；加密 / 严密分支只留占位说明，不写明文。
+              删除镜像不影响真源，下次同步会重建。
+            </div>
+            <div class="ai-actions">
+              <button type="button" class="ctl-btn mini" :disabled="mirrorBusy" @click="emit('mirror-sync')">
+                {{ mirrorBusy ? '同步中…' : '立即同步' }}
+              </button>
+              <button type="button" class="ctl-btn mini" :disabled="mirrorBusy" @click="emit('mirror-choose-root')">
+                更换目录
+              </button>
+              <span class="note">
+                {{
+                  mirrorStatus?.lastSyncAt
+                    ? `上次同步 ${new Date(mirrorStatus.lastSyncAt).toLocaleString('zh-CN', { hour12: false })} · ${mirrorStatus.result?.entries ?? 0} 条 / ${mirrorStatus.result?.filesWritten ?? 0} 个文件`
+                    : '还没同步过'
+                }}
+              </span>
+            </div>
+          </template>
+
+          <!-- 关于 -->
+          <template v-else>
+            <p class="about">
+              {{ APP_NAME }} · 个人记忆管理系统。记忆随时间演化，结构化上下文可导出给 AI，
+              敏感分支不上传云端。当前库：{{ roleCount }} 个角色 / {{ branchCount }} 个分支；当前分支 {{ entryCount }} 条。
+            </p>
+            <table class="kv">
+              <tr><td>应用</td><td class="mono">v{{ info?.version ?? '—' }}</td></tr>
+              <tr><td>阶段</td><td class="mono">{{ info?.stage ?? '—' }}</td></tr>
+              <tr><td>Electron</td><td class="mono">{{ info?.electron ?? '—' }}</td></tr>
+              <tr><td>Chromium</td><td class="mono">{{ info?.chrome ?? '—' }}</td></tr>
+              <tr><td>Node</td><td class="mono">{{ info?.node ?? '—' }}</td></tr>
+              <tr><td>平台</td><td class="mono">{{ info?.platform ?? '—' }}</td></tr>
+            </table>
+          </template>
         </div>
-        <label class="ai-field">
-          <span>接口地址</span>
-          <input v-model="ai.baseUrl" placeholder="https://api.deepseek.com" />
-        </label>
-        <label class="ai-field">
-          <span>API key</span>
-          <input
-            v-model="ai.apiKey"
-            type="password"
-            autocomplete="off"
-            :placeholder="aiStatus?.keyConfigured ? '已保存（留空表示不修改）' : '粘贴你的 key'"
-          />
-        </label>
-        <div class="ai-actions">
-          <button type="button" class="ctl-btn mini primary" :disabled="aiBusy" @click="submit">保存</button>
-          <span class="note">
-            {{
-              aiStatus?.encryptionAvailable === false
-                ? '本机安全存储不可用，无法保存 key'
-                : aiStatus?.keyConfigured
-                  ? 'key 已加密保存在本地'
-                  : 'key 只存在本机加密配置里，不进数据库、不进日志'
-            }}
-          </span>
-        </div>
-        <div v-if="keySavedHint" class="note ok">已保存</div>
       </div>
     </section>
   </div>
@@ -223,13 +272,81 @@ function submit(): void {
 }
 
 .sheet {
-  width: min(560px, 92vw);
+  width: min(720px, 94vw);
   max-height: 86vh;
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
   background: var(--panel);
   border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  padding: 0 0 18px;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+/*
+ * 分类导航 + 内容两栏（#10）。
+ * 左边固定 132px、右边自适应：分类名都很短，给再宽也是浪费；
+ * 右边要放表单，宽度得跟着窗口走。
+ */
+.sheet-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.cats {
+  flex: 0 0 132px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 8px;
+  border-right: 1px solid var(--line);
+  background: var(--panel-2);
+}
+
+.cat {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--ctl-radius);
+  color: var(--muted);
+  font-size: var(--fs-md);
+  text-align: left;
+  transition: background 120ms, color 120ms;
+}
+
+.cat:hover {
+  background: var(--ctl-bg-hover);
+  color: var(--text);
+}
+
+.cat.on {
+  color: var(--accent);
+  background: var(--opt-on-bg);
+}
+
+.pane {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 18px 20px;
+}
+
+/* 数据分类里的小标题（真源库 / 只读镜像） */
+.sub-label {
+  font-size: var(--fs-xs);
+  letter-spacing: 0.08em;
+  color: var(--dim);
+  margin-top: 4px;
+}
+
+.sub-label:first-child {
+  margin-top: 0;
 }
 
 .sheet-head {
