@@ -32,6 +32,7 @@ const bridge: BridgeApi = {
 
   addAttachment: (input) => ipcRenderer.invoke(IPC.ATTACHMENTS_ADD, input),
   listAttachments: (entryId) => ipcRenderer.invoke(IPC.ATTACHMENTS_LIST, entryId),
+  readAttachment: (sha256) => ipcRenderer.invoke(IPC.ATTACHMENTS_BYTES, sha256),
 
   addRef: (input) => ipcRenderer.invoke(IPC.REFS_ADD, input),
   listRefs: (entryId) => ipcRenderer.invoke(IPC.REFS_LIST, entryId),

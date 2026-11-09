@@ -60,6 +60,11 @@ export const IPC = {
   TEMPLATES_REMOVE: 'data:templates:remove',
   ATTACHMENTS_ADD: 'data:attachments:add',
   ATTACHMENTS_LIST: 'data:attachments:list',
+  /**
+   * 读回附件字节（#12 粘贴图片的内联渲染）。
+   * 只按 sha256 读，不按任意路径 —— 见 main/storage/content-store.ts 里的注释。
+   */
+  ATTACHMENTS_BYTES: 'data:attachments:bytes',
   WEIGHTS_TOUCH: 'data:weights:touch',
   REFS_ADD: 'data:refs:add',
   REFS_LIST: 'data:refs:list-by-entry',
@@ -275,6 +280,8 @@ export interface BridgeApi {
 
   addAttachment(input: AddAttachmentPayload): Promise<AddAttachmentResult>
   listAttachments(entryId: string): Promise<Attachment[]>
+  /** 按 sha256 读附件字节，返回 Uint8Array（渲染器转成 data: URL 内联显示） */
+  readAttachment(sha256: string): Promise<Uint8Array>
 
   addRef(input: AddRefPayload): Promise<RefDetail>
   listRefs(entryId: string): Promise<RefDetail[]>

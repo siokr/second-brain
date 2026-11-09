@@ -12,6 +12,7 @@ import { SECURITY_LEVELS, type FieldValue, type Role, type SecurityLevel, type T
 import { SECURITY_LABEL } from '../lib/format'
 import { roleColor } from '../lib/colors'
 import { renderMarkdown } from '../lib/markdown'
+import { attachmentCacheVersion, imageFilesFrom } from '../lib/clipboard-images'
 import FieldTable from './FieldTable.vue'
 import NavIcon from './NavIcon.vue'
 import SelectField, { type SelectOption } from './SelectField.vue'
@@ -34,11 +35,14 @@ const props = defineProps<{
   /** 有选中条目时才允许开 inspector（没条目就没有附件/引用可看） */
   canInspect: boolean
   inspectorOpen: boolean
+  /** 把附件 sha256 换成 data URL（#12 内嵌图片）；父组件持有缓存 */
+  resolveAttachment?: (sha256: string) => string | null
 }>()
 
 const emit = defineEmits<{
   (event: 'title-change', value: string): void
   (event: 'body-change', value: string): void
+  (event: 'paste-images', payload: { files: File[]; at: number }): void
   (event: 'security-change', value: SecurityLevel): void
   (event: 'template-change', value: string): void
   (event: 'role-toggle', payload: { roleId: string; on: boolean }): void
@@ -52,8 +56,20 @@ const emit = defineEmits<{
 }>()
 
 const preview = ref(false)
+const bodyEl = ref<HTMLTextAreaElement | null>(null)
 const menuOpen = ref(false)
-const rendered = computed(() => renderMarkdown(props.bodyMd))
+/*
+ * 渲染时把 attachment:// 换成 data URL（#12）。
+ * 解析函数由父组件注入 —— 它才知道附件缓存里有什么；这里不能自己去读盘，
+ * 渲染是同步的，而读附件是异步 IPC。
+ *
+ * 读一次缓存版本号：缓存是普通 Map，不读这个 ref 的话，
+ * 图片读进来了 computed 也不会重算，预览会一直空白。
+ */
+const rendered = computed(() => {
+  void attachmentCacheVersion.value
+  return renderMarkdown(props.bodyMd, (sha) => props.resolveAttachment?.(sha) ?? null)
+})
 
 function onTitle(event: Event): void {
   emit('title-change', (event.target as HTMLInputElement).value)
@@ -61,6 +77,24 @@ function onTitle(event: Event): void {
 
 function onBody(event: Event): void {
   emit('body-change', (event.target as HTMLTextAreaElement).value)
+}
+
+/**
+ * 粘贴图片（#12）。
+ *
+ * 只在剪贴板里**有图片**时拦截：否则会抢走纯文字粘贴的默认行为。
+ * 图片交给父组件处理（存附件 + 回填标记），这里只负责
+ * ① 阻止默认（不然浏览器会把图片塞成一段奇怪的 HTML）
+ * ② 给出光标位置，让父组件能把标记插在光标处。
+ */
+function onPaste(event: ClipboardEvent): void {
+  const images = imageFilesFrom(event.clipboardData)
+  if (!images.length) return
+  event.preventDefault()
+  const el = bodyEl.value
+  /* 光标位置；拿不到就追加到末尾 */
+  const at = el?.selectionStart ?? props.bodyMd.length
+  emit('paste-images', { files: images, at })
 }
 
 /** 模板下拉的选项：第一项「无」= 不挂模板 */
@@ -222,10 +256,12 @@ onBeforeUnmount(() => {
 
     <textarea
       v-if="!preview"
+      ref="bodyEl"
       class="body-input"
       :value="bodyMd"
       placeholder="正文（Markdown）：写了什么、当时什么感觉、为什么重要"
       @input="onBody"
+      @paste="onPaste"
     />
     <div v-else class="preview" v-html="rendered" />
 

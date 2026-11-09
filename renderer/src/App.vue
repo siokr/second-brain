@@ -9,6 +9,8 @@ import { roleColor } from './lib/colors'
 import { buildTreeNodes } from './lib/tree'
 import { NAV_WIDTH, type NavKey } from './lib/nav'
 import { prefillDates } from './lib/fields'
+import { lookupAttachment } from './lib/clipboard-images'
+import { usePasteImages } from './composables/usePasteImages'
 import { useLastEntry, rememberLastEntry } from './composables/useLastEntry'
 import { useVaultStatus } from './composables/useVaultStatus'
 import AiExtractModal from './components/AiExtractModal.vue'
@@ -88,21 +90,21 @@ const floatTreeOpen = ref(false)
 /** 覆盖式 inspector（U19）：默认关闭，打开时让出 300px */
 const inspectorOpen = ref(false)
 
-/** 保险库状态 + 锁定徽标（拆到 useVaultStatus.ts） */
+/** 保险库状态与徽标（useVaultStatus.ts） */
 const { vaultStatus, refreshVault, vaultLabel, vaultLocked, vaultLockTitle } = useVaultStatus()
 
 /** 每个角色的 分支数 / 条目数，命令面板用；一次往返拿全（U20） */
 const roleStats = ref<RoleStats[]>([])
 const paletteError = ref<string | null>(null)
 
-/** 反馈 #4：每个分支记住上次看的条目 */
+/** 反馈 #4：记每个分支上次看的条目 */
 const { recall: recallLastEntry, forget: forgetLastEntry } = useLastEntry()
 
 const paletteTrigger = ref<HTMLElement | null>(null)
 
-/** 侧栏宽度（记忆 280 / 树 240） */
+/** 侧栏宽度（U14） */
 const sidebarWidth = computed(() => NAV_WIDTH[activeNav.value])
-/** 记忆栏的分支树是否展开（默认折叠，点分支自动收起） */
+/** 分支树是否展开（默认折叠，点分支自动收起） */
 const treeOpen = ref(false)
 const isVaultNav = computed(() => activeNav.value === 'vault')
 const isExportNav = computed(() => activeNav.value === 'export')
@@ -229,7 +231,7 @@ async function selectBranch(branchId: string): Promise<void> {
   await run(async () => {
     await Promise.all([loadEntries(), loadSide()])
     await window.bridge.touchVisit('branch', branchId)
-    /* 反馈 #4：切回来时把上次看的条目打开；没看过就保持空白编辑器 */
+    
     await restoreLastEntry(branchId)
   })
 }
@@ -264,13 +266,11 @@ async function openFromSearch(entryId: string, branchId: string): Promise<void> 
   }
 }
 
-
-/** 从关系视图点一个分支（S12）：只切分支不切导航，用户会觉得"点了没反应" */
+/** 从关系视图点分支（S12） */
 async function openFromGraph(branchId: string): Promise<void> {
   await selectBranch(branchId)
   activeNav.value = 'memory'
 }
-
 
 /** 切换左栏功能 = 换侧栏内容（同时只显示一个，U14） */
 function selectNav(key: NavKey): void {
@@ -475,6 +475,7 @@ async function editEntry(entry: Entry): Promise<void> {
   /* 记住「这个分支上次看的是哪一条」（反馈 #4） */
   rememberLastEntry(entry.primaryBranchId, entry.id)
   await run(() => loadEntryDetails(entry.id))
+  await prefetchBodyAttachments(entry.bodyMd)
 }
 
 async function saveEntry(): Promise<void> {
@@ -543,25 +544,21 @@ function onFieldUpdate(payload: { key: string; value: FieldValue }): void {
   draftFields.value = { ...draftFields.value, [payload.key]: payload.value }
 }
 
-async function addFiles(files: FileList): Promise<void> {
-  const target = currentEntryId.value
-  if (!target) {
-    error.value = '先把条目保存下来，附件才有地方挂'
-    return
-  }
-  await run(async () => {
-    for (const file of Array.from(files)) {
-      const bytes = new Uint8Array(await file.arrayBuffer())
-      await window.bridge.addAttachment({
-        entryId: target,
-        filename: file.name,
-        mime: file.type || null,
-        bytes
-      })
-    }
-    attachments.value = await window.bridge.listAttachments(target)
-  })
-}
+/**
+ * 从文件选择器 / 拖拽加附件（#12 一起收进 usePasteImages）。
+ * 和粘贴的区别只是"文件从哪来"，落盘那步完全一样。
+ */
+const { paste: pasteImages, attach, prefetch: prefetchBodyAttachments } = usePasteImages({
+  currentEntryId: () => currentEntryId.value,
+  bodyMd: () => draft.bodyMd,
+  setBodyMd: (v) => (draft.bodyMd = v),
+  attachments: () => attachments.value,
+  reloadAttachments: async (id) => {
+    attachments.value = await window.bridge.listAttachments(id)
+  },
+  run,
+  setError: (m) => (error.value = m)
+})
 
 async function addRef(payload: { branchId: string; note: string | null }): Promise<void> {
   const entryId = currentEntryId.value
@@ -830,7 +827,7 @@ onBeforeUnmount(() => {
         <template v-else>
         <EntryEditor
           :title="draft.title"
-          :body-md="draft.bodyMd"
+          :body-md="draft.bodyMd"`n          :resolve-attachment="lookupAttachment"
           :security="draft.security"
           :role-ids="draft.roleIds"
           :template-id="draftTemplateId"
@@ -870,7 +867,8 @@ onBeforeUnmount(() => {
           :side-entries="sideEntries"
           :branches="branches"
           :busy="busy"
-          @add-files="addFiles"
+          @add-files="attach"
+          @paste-images="pasteImages"
           @add-ref="addRef"
           @remove-ref="removeRef"
           @set-weight="setRefWeight"
@@ -1061,8 +1059,6 @@ font-size: var(--fs-sm);
   background: var(--bg);
   overflow: hidden;
 }
-
-
 
 .center {
   flex: 1;

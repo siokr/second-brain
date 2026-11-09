@@ -26,7 +26,7 @@ import {
 import type { WeightTarget } from '../../shared/domain'
 import { NAME_MAX_CHARS, TEMPLATE_FIELD_TYPES, type TemplateField } from '../../shared/domain'
 import type { RefWithWeight, Repositories } from '../repos'
-import { saveContent } from '../storage/content-store'
+import { readContent, saveContent } from '../storage/content-store'
 
 const MAX_ATTACHMENT_BYTES = 64 * 1024 * 1024
 
@@ -127,6 +127,17 @@ export function registerDataIpc(options: DataIpcOptions): void {
 
   ipcMain.handle(IPC.ATTACHMENTS_LIST, (_event, entryId: string) => {
     return repos().attachments.listByEntry(text(entryId, 'entryId', 64))
+  })
+
+  /*
+   * 读回附件字节（#12）。只接受 64 位小写十六进制的 sha256 ——
+   * 路径由它拼出来，不校验就等于给渲染进程一个任意文件读取接口。
+   * readContent 内部还会再校验一次（双保险）。
+   */
+  ipcMain.handle(IPC.ATTACHMENTS_BYTES, async (_event, sha256: string) => {
+    const value = text(sha256, 'sha256', 64)
+    const bytes = await readContent(attachmentsRoot, value)
+    return bytes
   })
 
   ipcMain.handle(IPC.ATTACHMENTS_ADD, async (_event, payload: AddAttachmentPayload) => {

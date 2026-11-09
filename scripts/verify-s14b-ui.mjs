@@ -20,6 +20,8 @@ import { spawn } from 'node:child_process'
 import { runActionButtonChecks } from './verify-s14b-actions.mjs'
 import { runSettingsCategoryChecks } from './verify-s14b-settings.mjs'
 import { runThemeChecks } from './verify-s14b-theme.mjs'
+import { runPasteImageChecks } from './verify-s14b-paste.mjs'
+import { BARE_BUTTONS_PROBE, runButtonMaterialChecks } from './verify-s14b-buttons.mjs'
 import { createRequire } from 'node:module'
 import { mkdirSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -281,23 +283,8 @@ async function main() {
   await runSettingsCategoryChecks({ ev: evaluate, sleep, check, waitFor })
   await runThemeChecks({ ev: evaluate, sleep, check, waitFor })
 
-  /*
-   * 按钮材质不能漏：`.ctl-btn` 提供底色，组件类只给尺寸。
-   * 漏写 ctl-btn 的按钮会变成一个"看不见的框"（宽度还在、底色没了），
-   * 这类漏网是真实发生过的 —— tidy 时我改了三个图标按钮里的两个，
-   * 第三个（新建条目）因为 class 里多了个 accent 就没被替换到。
-   */
-  const BARE_BUTTONS = `(() => {
-    const picked = document.querySelectorAll('.icon-btn, .segbtn, .head-btn, .sbtn, .mini')
-    return [...picked]
-      .filter((el) => {
-        const bg = getComputedStyle(el).backgroundColor
-        return bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent'
-      })
-      .map((el) => el.className)
-  })()`
-  const bareButtons = await evaluate(BARE_BUTTONS)
-  check('按钮没有漏掉材质（.ctl-btn 齐全）', bareButtons.length === 0, bareButtons.join(' / ') || '无')
+  await runButtonMaterialChecks({ ev: evaluate, check })
+
 
   const before = await evaluate(FONT_PROBE)
   check('基准字号是 13px', before.html === 13, `${before.html}px`)
@@ -375,7 +362,7 @@ async function main() {
   await evaluate(`document.querySelector('.ed-meta .branch-pill')?.click()`)
   const floatOpen = await waitFor(`document.querySelector('.float-tree') !== null`, 5000)
   check('浮层树能打开', floatOpen === true)
-  const bareFloat = await evaluate(BARE_BUTTONS)
+  const bareFloat = await evaluate(BARE_BUTTONS_PROBE)
   check('浮层里的按钮也有材质', bareFloat.length === 0, bareFloat.join(' / ') || '无')
   const handles = await evaluate(`document.querySelectorAll('.float-tree .rz').length`)
   check('浮层树有三个拖拽把手（右/下/右下角）', handles === 3, `${handles} 个`)
@@ -429,6 +416,23 @@ async function main() {
     Boolean(floatSize) && floatSize.width !== '240px' && floatSize.height !== '460px',
     `${floatSize?.width} × ${floatSize?.height}`
   )
+
+  /*
+   * 粘贴图片（#12）放最后跑：它中途会整页刷新（不刷新界面感知不到库里刚写的正文），
+   * 刷新会把"当前打开哪条条目、设置面板开没开"这些状态清掉 ——
+   * 放在中间会把它后面的断言全搞坏（踩过一次）。
+   */
+  await runPasteImageChecks({
+    ev: evaluate,
+    sleep,
+    check,
+    waitFor,
+    reload: async () => {
+      await send('Page.reload')
+      await waitFor(`document.querySelector('.rail') !== null`, 12000)
+      await sleep(900)
+    }
+  })
 
   /* ── 9. 控制台零错误 ───────────────────────────────── */
   check('控制台没有报错', consoleErrors.length === 0, consoleErrors.slice(0, 2).join(' | ') || '无')
