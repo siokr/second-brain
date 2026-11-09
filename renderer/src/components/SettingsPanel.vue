@@ -17,6 +17,8 @@ import {
   ICON_PRESETS,
   useUiScale
 } from '../composables/useUiScale'
+import { useTheme } from '../composables/useTheme'
+import { THEMES } from '../lib/themes'
 
 const props = defineProps<{
   open: boolean
@@ -47,6 +49,7 @@ const keySavedHint = ref(false)
 
 /* 外观设置是全局的（useUiScale 里是模块级状态），设置面板只是一处入口 */
 const { fontPx, iconPx, setFont, setIcon, reset: resetUiScale } = useUiScale()
+const { theme, setTheme } = useTheme()
 
 const PROVIDER_OPTIONS: SelectOption[] = [
   { value: 'deepseek', label: 'DeepSeek' },
@@ -140,6 +143,30 @@ function submit(): void {
         <div class="pane">
           <!-- 外观 -->
           <template v-if="activeCat === 'look'">
+            <div class="sub-label">主题</div>
+            <div class="themes" role="radiogroup" aria-label="配色方案">
+              <button
+                v-for="item in THEMES"
+                :key="item.key"
+                type="button"
+                role="radio"
+                class="theme-card"
+                :class="{ on: theme === item.key }"
+                :aria-checked="theme === item.key"
+                :data-test="`theme-${item.key}`"
+                :title="item.label"
+                @click="setTheme(item.key)"
+              >
+                <span class="dots">
+                  <i :style="{ background: item.swatch.base }" />
+                  <i :style="{ background: item.swatch.surface }" />
+                  <i :style="{ background: item.swatch.accent }" />
+                </span>
+                <span class="theme-name">{{ item.label }}</span>
+              </button>
+            </div>
+
+            <div class="sub-label">字号与图标</div>
             <div class="ai-row">
               <label class="ai-field">
                 <span>字号</span>
@@ -345,6 +372,55 @@ function submit(): void {
   margin-top: 4px;
 }
 
+/* 主题选择（#3）：四张卡片，每张三个色块代表 base / surface / accent */
+.themes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.theme-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--ctl-radius);
+  background: var(--ctl-bg);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  transition: border-color 120ms, background 120ms;
+}
+
+.theme-card:hover {
+  background: var(--ctl-bg-hover);
+  color: var(--text);
+}
+
+.theme-card.on {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--opt-on-bg);
+}
+
+.dots {
+  display: flex;
+  gap: 3px;
+}
+
+.dots i {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1px solid var(--line-strong);
+  display: block;
+}
+
+.theme-name {
+  white-space: nowrap;
+}
+
 .sub-label:first-child {
   margin-top: 0;
 }
@@ -475,8 +551,8 @@ function submit(): void {
 }
 
 .mini.primary {
-  background: rgba(216, 166, 87, 0.14);
-  border-color: rgba(216, 166, 87, 0.5);
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
   color: var(--accent);
 }
 

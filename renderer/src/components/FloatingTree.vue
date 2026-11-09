@@ -339,7 +339,7 @@ onBeforeUnmount(() => {
 .rz-e:hover,
 .rz-s:hover,
 .rz-se:hover {
-  background: rgba(216, 166, 87, 0.35);
+  background: var(--accent-ring);
 }
 
 .fh {
@@ -380,8 +380,8 @@ onBeforeUnmount(() => {
 
 .sbtn.on {
   color: var(--accent);
-  border-color: rgba(216, 166, 87, 0.45);
-  background: rgba(216, 166, 87, 0.1);
+  border-color: var(--accent-line);
+  background: var(--accent-faint);
 }
 
 .close {

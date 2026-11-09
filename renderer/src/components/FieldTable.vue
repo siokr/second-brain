@@ -136,7 +136,7 @@ function onRating(field: TemplateField, score: number): void {
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 10px 12px;
-  background: #0f1216;
+  background: var(--ctl-box);
 }
 
 .row {

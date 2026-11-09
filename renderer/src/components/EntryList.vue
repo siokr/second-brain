@@ -316,12 +316,12 @@ function cycleSort(): void {
 
 .action-btn.accent {
   color: var(--accent);
-  border-color: rgba(216, 166, 87, 0.5);
+  border-color: var(--accent-line);
   background: var(--opt-on-bg);
 }
 
 .action-btn.accent:hover:not(:disabled) {
-  background: rgba(216, 166, 87, 0.18);
+  background: var(--accent-soft);
 }
 .cards {
   flex: 1;

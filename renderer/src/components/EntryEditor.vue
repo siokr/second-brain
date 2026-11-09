@@ -297,7 +297,7 @@ onBeforeUnmount(() => {
 
 .segbtn.on {
   color: var(--accent);
-  border-color: rgba(216, 166, 87, 0.45);
+  border-color: var(--accent-line);
   background: var(--opt-on-bg);
 }
 
@@ -310,7 +310,7 @@ onBeforeUnmount(() => {
 
 .head-btn.on {
   color: var(--accent);
-  background: rgba(216, 166, 87, 0.12);
+  background: var(--accent-soft);
 }
 
 .head-btn:disabled {
@@ -374,7 +374,7 @@ onBeforeUnmount(() => {
 
 .branch-pill:hover {
   color: var(--accent);
-  border-color: rgba(216, 166, 87, 0.45);
+  border-color: var(--accent-line);
 }
 
 .bname {

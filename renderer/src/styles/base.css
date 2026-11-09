@@ -10,9 +10,32 @@
   --muted: #8b93a1;
   --dim: #5d6470;
   --accent: #d8a657;
+  /*
+   * accent 的透明变体（#3）。
+   *
+   * 换主题时只改 --accent 是**不够的**：全仓曾有 22 处写死 rgba(216,166,87,α)
+   * （金色 + 不同透明度），它们不跟着变，换主题会留下满屏金色残影。
+   * 现在按语义收成四档：faint=选中底色 / soft=悬停 / ring=焦点环 / line=描边。
+   */
+  --accent-faint: rgba(216, 166, 87, 0.1);
+  --accent-soft: rgba(216, 166, 87, 0.18);
+  --accent-ring: rgba(216, 166, 87, 0.35);
+  --accent-line: rgba(216, 166, 87, 0.5);
   --ok: #6fbf8f;
   --warn: #d98c5f;
   --danger: #d97a7a;
+  /*
+   * 语义提示条的底色与文字（#3）。
+   * 之前 GraphPanel 和 TreeSuggester 各写一遍 #241c10 / #2a1414 / #e2c08a / #e5a3a3，
+   * 一共 8 处写死的深色 —— 亮色主题下它们会变成一块块黑斑。
+   * 现在按语义收成令牌，主题推导时从 --warn / --danger 混出来。
+   */
+  --warn-bg: #241c10;
+  --warn-line: #6a5330;
+  --warn-fg: #e2c08a;
+  --danger-bg: #2a1414;
+  --danger-line: #6a3535;
+  --danger-fg: #e5a3a3;
 
   /* 角色 hash 色板（U4） */
   --r1: #5b8dd6;
@@ -48,7 +71,9 @@
   --ctl-bg-hover: #232934;
   --ctl-bg-focus: #20262f;
   --ctl-line: transparent;
-  --ctl-line-focus: rgba(216, 166, 87, 0.5);
+  --ctl-line-focus: var(--accent-line);
+  /* 大块文本域（正文编辑区）的底色，比普通控件沉一档；亮色主题下要压得更深 */
+  --ctl-box: #171b21;
   --ctl-fg: #e7e9ee;
   --ctl-fg-dim: #8b93a1;
   --ctl-radius: 8px;
@@ -58,7 +83,7 @@
   --menu-shadow: 0 16px 36px rgba(0, 0, 0, 0.5);
   --menu-radius: 10px;
   --opt-hover: #2a313c;
-  --opt-on-bg: rgba(216, 166, 87, 0.1);
+  --opt-on-bg: var(--accent-faint);
 
   /*
    * 字号体系（用户 Q5/Q9：字号是「下拉兼输入、单位 px」，不是百分比档位）。
@@ -138,6 +163,15 @@ textarea:not(.bare) {
   padding: 6px 10px;
   outline: none;
   transition: background 120ms, border-color 120ms;
+}
+
+/*
+ * 大块文本域（正文编辑区）用更沉一点的底色（#3）。
+ * 亮色主题下如果和普通控件同色，就是一整片白 —— 边界彻底消失，
+ * 用户看不出"这里可以打字"。--ctl-box 在亮色主题里混得更深。
+ */
+textarea:not(.bare) {
+  background: var(--ctl-box);
 }
 
 input:not([type='checkbox']):not([type='radio']):not([type='range']):not(.bare):hover,
@@ -232,7 +266,7 @@ input[type='checkbox']:checked::after {
 }
 
 input[type='checkbox']:focus-visible {
-  outline: 2px solid rgba(216, 166, 87, 0.35);
+  outline: 2px solid var(--accent-ring);
   outline-offset: 1px;
 }
 
@@ -387,7 +421,7 @@ button {
 }
 
 .btn-secondary:hover:not(:disabled) {
-  border-color: rgba(216, 166, 87, 0.45);
+  border-color: var(--accent-line);
   color: var(--accent);
 }
 
@@ -499,7 +533,7 @@ button {
 }
 
 ::selection {
-  background: rgba(216, 166, 87, 0.22);
+  background: var(--accent-ring);
 }
 
 h1,

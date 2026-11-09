@@ -341,7 +341,7 @@ async function discard(): Promise<void> {
 
 .kind.image {
   color: var(--accent);
-  border-color: rgba(216, 166, 87, 0.4);
+  border-color: var(--accent-line);
 }
 
 .name {

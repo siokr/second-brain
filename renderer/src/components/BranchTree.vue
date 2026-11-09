@@ -288,7 +288,7 @@ function commitOrCancel(): void {
 .add:hover {
   background: var(--ctl-bg-hover);
   color: var(--accent);
-  border-color: rgba(216, 166, 87, 0.45);
+  border-color: var(--accent-line);
 }
 
 .new-row {

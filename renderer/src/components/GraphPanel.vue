@@ -390,15 +390,15 @@ defineExpose({ reload: load })
 }
 
 .banner.warn {
-  border-color: #6a5330;
-  background: #241c10;
-  color: #e2c08a;
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-fg);
 }
 
 .banner.danger {
-  border-color: #6a3535;
-  background: #2a1414;
-  color: #e5a3a3;
+  border-color: var(--danger-line);
+  background: var(--danger-bg);
+  color: var(--danger-fg);
 }
 
 .empty {
@@ -441,7 +441,7 @@ defineExpose({ reload: load })
   border: 1px solid var(--line);
   border-radius: 8px;
   /* 纯色底：渐变的抖动噪点会让截图 PNG 膨胀四五倍，而且对"看清结构"没帮助 */
-  background: #121519;
+  background: var(--bg);
   overflow: auto;
 }
 
@@ -585,7 +585,7 @@ defineExpose({ reload: load })
 }
 
 .swatch.role {
-  background: #1b2028;
+  background: var(--ctl-bg);
   border-color: var(--r1);
 }
 
@@ -595,7 +595,7 @@ defineExpose({ reload: load })
 }
 
 .swatch.lock {
-  background: #16191e;
+  background: var(--panel-2);
   border-style: dashed;
   border-color: var(--muted);
 }

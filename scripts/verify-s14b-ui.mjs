@@ -19,6 +19,7 @@
 import { spawn } from 'node:child_process'
 import { runActionButtonChecks } from './verify-s14b-actions.mjs'
 import { runSettingsCategoryChecks } from './verify-s14b-settings.mjs'
+import { runThemeChecks } from './verify-s14b-theme.mjs'
 import { createRequire } from 'node:module'
 import { mkdirSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -278,6 +279,7 @@ async function main() {
 
   /* 分类切换（#10）单独一模块验；它最后会重新打开面板并停在外观分类 */
   await runSettingsCategoryChecks({ ev: evaluate, sleep, check, waitFor })
+  await runThemeChecks({ ev: evaluate, sleep, check, waitFor })
 
   /*
    * 按钮材质不能漏：`.ctl-btn` 提供底色，组件类只给尺寸。

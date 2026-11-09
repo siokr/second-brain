@@ -250,7 +250,7 @@ defineExpose({ reposition, triggerEl })
 
 .is-pill .trigger:hover {
   background: var(--ctl-bg-hover);
-  border-color: rgba(216, 166, 87, 0.45);
+  border-color: var(--accent-line);
   color: var(--text);
 }
 

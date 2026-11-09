@@ -284,7 +284,7 @@ function onInput(event: Event): void {
   flex: 0 0 auto;
   font-size: var(--fs-xs);
   color: var(--accent);
-  border: 1px solid rgba(216, 166, 87, 0.4);
+  border: 1px solid var(--accent-line);
   border-radius: 2px;
   padding: 0 4px;
 }

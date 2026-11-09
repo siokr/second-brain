@@ -227,7 +227,7 @@ function pct(weight: number): string {
 }
 
 .drop:hover {
-  border-color: rgba(216, 166, 87, 0.4);
+  border-color: var(--accent-line);
   color: var(--muted);
 }
 

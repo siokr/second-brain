@@ -154,7 +154,7 @@ const treeStyle = computed(() => ({ height: `${treeHeight.value}px` }))
 }
 
 .split:hover {
-  background: rgba(216, 166, 87, 0.35);
+  background: var(--accent-ring);
 }
 
 .list-part {

@@ -1009,7 +1009,7 @@ font-size: var(--fs-xs);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--accent);
-  border: 1px solid rgba(216, 166, 87, 0.35);
+  border: 1px solid var(--accent-ring);
   border-radius: 2px;
   padding: 1px 5px;
 }

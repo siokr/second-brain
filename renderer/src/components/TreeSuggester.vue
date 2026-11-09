@@ -551,14 +551,14 @@ watch(
 }
 
 .banner.warn {
-  border-color: #6a5330;
-  background: #241c10;
-  color: #e2c08a;
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-fg);
 }
 
 .banner.danger {
-  border-color: #6a3535;
-  background: #2a1414;
-  color: #e5a3a3;
+  border-color: var(--danger-line);
+  background: var(--danger-bg);
+  color: var(--danger-fg);
 }
 </style>
