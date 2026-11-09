@@ -878,7 +878,7 @@ onBeforeUnmount(() => {
           @close="closeInspector"
         />
 
-        <!-- 浮层树（U16）：挂在编辑器内，可拖动、可关、选完即关 -->
+        <!-- 浮层树（U16）-->
         <FloatingTree
           :open="floatTreeOpen"
           :nodes="treeNodes"
@@ -891,6 +891,7 @@ onBeforeUnmount(() => {
           @move="moveBranch"
           @rename="renameBranch"
           @delete="deleteBranch"
+          @create="createBranch"
         />
         </template>
       </main>

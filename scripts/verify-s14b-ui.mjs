@@ -372,6 +372,45 @@ async function main() {
   check('浮层里的按钮也有材质', bareFloat.length === 0, bareFloat.join(' / ') || '无')
   const handles = await evaluate(`document.querySelectorAll('.float-tree .rz').length`)
   check('浮层树有三个拖拽把手（右/下/右下角）', handles === 3, `${handles} 个`)
+
+  /*
+   * 反馈 #5：浮层树里要能建分支。
+   *
+   * 这条守的是一个**回归**：S14 第一版实现了它，回退时连同浮层树的新建入口
+   * 一起退掉了，于是"空白编辑块唤出的分支面板里点 + 号什么都不发生"。
+   * 断言不看按钮存在与否，而是**真的建出一条分支**——按钮在但 handler 是
+   * 空函数的情况（正是这次的 bug）只有这样才能抓住。
+   */
+  const branchesBefore = await evaluate(`document.querySelectorAll('.float-tree .tree .row').length`)
+  await evaluate(`document.querySelector('[data-test="float-add-branch"]')?.click()`)
+  const formOpened = await waitFor(`document.querySelector('.float-tree .new-row input') !== null`, 5000)
+  check('浮层树里点 + 号会出现新建输入框', formOpened === true)
+
+  await evaluate(`(() => {
+    const el = document.querySelector('.float-tree .new-row input')
+    if (!el) return
+    el.value = '浮层建的分支'
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  })()`)
+  await sleep(250)
+  /* 用 blur 提交，和用户"输完点别处"的真实动作一致（回车也走同一条 commitOrCancel） */
+  await evaluate(`document.querySelector('.float-tree .new-row input')?.blur()`)
+  const created = await waitFor(
+    `[...document.querySelectorAll('.float-tree .tree .row .name')].some((el) => el.textContent.includes('浮层建的分支'))`,
+    9000
+  )
+  const branchesAfter = await evaluate(`document.querySelectorAll('.float-tree .tree .row').length`)
+  check('浮层树里真的建出了分支', created === true, `${branchesBefore} → ${branchesAfter} 行`)
+
+  /* 建出来的分支要真的进了库，不只是长在浮层里 */
+  const persisted = await evaluate(`(async () => {
+    const roles = await window.bridge.listRoles()
+    const id = roles[0]?.id
+    if (!id) return false
+    const list = await window.bridge.listBranches(id)
+    return list.some((b) => b.name === '浮层建的分支')
+  })()`)
+  check('新分支真的进了库（不只是浮层里长出来的）', persisted === true)
   const floatSize = await evaluate(`(() => {
     const el = document.querySelector('.float-tree')
     if (!el) return null

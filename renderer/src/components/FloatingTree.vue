@@ -32,6 +32,7 @@ const emit = defineEmits<{
   (event: 'move', payload: { branchId: string; parentId: string | null }): void
   (event: 'rename', payload: { branchId: string; name: string }): void
   (event: 'delete', branch: Branch): void
+  (event: 'create', name: string): void
 }>()
 
 const style = ref<FloatTreeStyle>('vertical')
@@ -126,6 +127,26 @@ function clampIntoParent(): void {
   }
 }
 
+/** 新建分支（用户反馈 #5）：浮层内自持状态，建完把新分支选中并关闭浮层 */
+const creating = ref(false)
+const newName = ref('')
+
+function startCreate(): void {
+  creating.value = true
+  newName.value = ''
+}
+
+function cancelCreate(): void {
+  creating.value = false
+  newName.value = ''
+}
+
+function onCreate(name: string): void {
+  creating.value = false
+  newName.value = ''
+  emit('create', name)
+}
+
 function onHeadDown(event: MouseEvent): void {
   // 只有落在标题栏空白处才拖；点关闭按钮不拖
   if ((event.target as HTMLElement).closest('button')) return
@@ -218,6 +239,23 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
+      <!--
+        新建分支（用户反馈 #5）。浮层树本来就有 BranchTree 的新建表单，
+        只是浮层模式隐藏了树头、也就带走了那个 + 号，于是"空白编辑块唤出的
+        分支面板里点不出新分支"。这里给浮层补一个入口。
+        `@mousedown.stop` 是必须的：头栏整条在拖拽区里，不拦住会把点击当成拖动。
+      -->
+      <button
+        type="button"
+        class="ctl-btn add"
+        data-test="float-add-branch"
+        title="新建分支（建在当前选中分支下）"
+        @mousedown.stop
+        @click.stop="startCreate"
+      >
+        <NavIcon name="plus" :size="12" />
+      </button>
+
       <button type="button" class="close" title="关闭（Esc）" aria-label="关闭" @click="emit('close')">
         <NavIcon name="close" :size="12" />
       </button>
@@ -230,17 +268,17 @@ onBeforeUnmount(() => {
         :active-branch-id="activeBranchId"
         :weights="weights"
         :accent="accent"
-        :creating="false"
-        :new-name="''"
+        :creating="creating"
+        :new-name="newName"
         @select="pick"
         @toggle="emit('toggle', $event)"
         @move="emit('move', $event)"
         @rename="emit('rename', $event)"
         @delete="emit('delete', $event)"
-        @start-create="() => {}"
-        @cancel-create="() => {}"
-        @create="() => {}"
-        @update:new-name="() => {}"
+        @start-create="startCreate"
+        @cancel-create="cancelCreate"
+        @create="onCreate"
+        @update:new-name="newName = $event"
       />
     </div>
 
