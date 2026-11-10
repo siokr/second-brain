@@ -149,7 +149,7 @@ function cycleSort(): void {
       </p>
       <p v-else-if="!entries.length" class="empty empty-branch">
         <span class="first-run-title">这个分支还没有条目</span>
-        <span class="first-run-hint">可以直接写一条，也可以把现有的东西导进来。</span>
+        <!-- 原来这里还有一句"可以直接写一条，也可以把现有的东西导进来"——下面两个按钮就是这句话，删掉 -->
         <button type="button" class="btn-primary" @click="emit('new')">写第一条</button>
         <button type="button" class="btn-secondary" data-test="empty-import" @click="emit('import')">
           从别处导入
@@ -479,7 +479,13 @@ function cycleSort(): void {
   color: var(--dim);
 }
 
-/* 首次使用的空状态（S13）：不是一句话，是两个能点的下一步 */
+/*
+ * 首次使用的空状态（S13）：不是一句话，是两个能点的下一步。
+ *
+ * de-slop：原来外面套了一圈虚线圆角框，而里面的按钮是 8px 圆角 ——
+ * 外框 6px 装 8px 的按钮，嵌套圆角是反的（内 > 外）。
+ * 而且标题已经说了"这个分支还没有条目"，框不提供任何额外信息，所以去掉。
+ */
 .empty.first-run,
 .empty.empty-branch {
   display: flex;
@@ -488,8 +494,6 @@ function cycleSort(): void {
   gap: 8px;
   margin: 10px;
   padding: 14px;
-  border: 1px dashed var(--line-strong);
-  border-radius: 6px;
 }
 
 .first-run-title {

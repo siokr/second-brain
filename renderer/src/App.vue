@@ -729,7 +729,6 @@ onBeforeUnmount(() => {
   <main class="app">
     <header class="topbar">
       <div class="brand">
-        <span class="stage">{{ info?.stage ?? 'S4.6 · 导航重构' }}</span>
         <h1>{{ APP_NAME }}</h1>
       </div>
       <div class="spacer" />
@@ -1002,17 +1001,6 @@ onBeforeUnmount(() => {
 font-size: var(--fs-lg);
   font-weight: 600;
   letter-spacing: 0.01em;
-}
-
-.stage {
-  font-family: var(--font-mono);
-font-size: var(--fs-xs);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--accent);
-  border: 1px solid var(--accent-ring);
-  border-radius: 2px;
-  padding: 1px 5px;
 }
 
 .spacer {

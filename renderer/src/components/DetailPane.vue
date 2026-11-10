@@ -72,7 +72,8 @@ function pct(weight: number): string {
       </button>
     </div>
 
-    <div class="sec-h"><span>附件</span><span class="mono">sha256</span></div>
+    <!-- 只留「附件」：右边原来有个写死的 sha256 表头，底下根本没有这一列（de-slop 删除项） -->
+    <div class="sec-h"><span>附件</span></div>
     <div class="dbox">
       <div class="drop" @dragover.prevent @drop.prevent="onDrop" @click="fileInput?.click()">
         <span v-if="!entryId">先保存条目，再拖文件</span>

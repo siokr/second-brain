@@ -297,7 +297,8 @@ onBeforeUnmount(() => {
       </button>
       <span v-if="savedTitle && !editing" class="hint">已存：{{ savedTitle }}</span>
       <span v-else-if="!editing" class="hint">正文可空，标题与分支必填</span>
-      <span v-else class="hint">改完点保存；删除在右上角 ⋯ 里</span>
+      <!-- 「改完点保存」和左边那个按钮说的是同一件事，删掉；删除藏在 ⋯ 里，那句留着 -->
+      <span v-else class="hint">删除在右上角 ⋯ 里</span>
     </div>
   </section>
 </template>

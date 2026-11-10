@@ -166,7 +166,6 @@ function submit(): void {
               </button>
             </div>
 
-            <div class="sub-label">字号与图标</div>
             <div class="ai-row">
               <label class="ai-field">
                 <span>字号</span>
@@ -192,9 +191,9 @@ function submit(): void {
               </label>
               <button type="button" class="ctl-btn mini" @click="resetUiScale">恢复默认</button>
             </div>
+            <!-- 只留"两者互不影响"这一条不显然的信息（de-slop 删除项：三句压成一句） -->
             <div class="note">
-              字号是基准值，整套界面的文字按它等比缩放；左栏图标单独调，两者互不影响。
-              设置为 {{ fontPx }}px 时，正文约 {{ fontPx }}px、注释约 {{ Math.round(fontPx * 0.846) }}px。
+              字号是基准值；左栏图标单独调，两者互不影响。
             </div>
           </template>
 
