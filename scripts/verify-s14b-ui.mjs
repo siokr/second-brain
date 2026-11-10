@@ -21,6 +21,9 @@ import { runActionButtonChecks } from './verify-s14b-actions.mjs'
 import { runSettingsCategoryChecks } from './verify-s14b-settings.mjs'
 import { runThemeChecks } from './verify-s14b-theme.mjs'
 import { runPasteImageChecks } from './verify-s14b-paste.mjs'
+import { runEditorTabChecks } from './verify-s14b-tabs.mjs'
+import { runUiScaleChecks } from './verify-s14b-uiscale.mjs'
+import { runEditorZoomChecks } from './verify-s14b-zoom.mjs'
 import { BARE_BUTTONS_PROBE, runButtonMaterialChecks } from './verify-s14b-buttons.mjs'
 import { createRequire } from 'node:module'
 import { mkdirSync, rmSync } from 'node:fs'
@@ -163,6 +166,16 @@ const FONT_PROBE = `(() => {
   }
 })()`
 
+/*
+ * 整页刷新并等界面回来。缩放（#13）与粘贴（#12）都要用：
+ * 两者验的都是"库里的状态"，而界面不会自动感知 —— 必须整页重读。
+ */
+async function reloadPage() {
+  await send('Page.reload')
+  await waitFor(`document.querySelector('.rail') !== null`, 12000)
+  await sleep(900)
+}
+
 async function main() {
   const page = await connect()
   const socket = new WebSocket(page.webSocketDebuggerUrl)
@@ -273,72 +286,17 @@ async function main() {
   /* ── 4. 操作按钮显形（#6，拆到 verify-s14b-actions.mjs）── */
   await runActionButtonChecks({ ev: evaluate, sleep, check, waitFor })
 
-  /* ── 5. 字号可调且等比 ─────────────────────────────── */
-  /* 字号输入框在设置面板的「外观」分类里，先打开它 */
+  /* 先把设置面板打开：分类、主题、字号、图标都在里面 */
   await evaluate(`document.querySelector('.rail .nav-btn[title="设置"]')?.click()`)
-  const settingsOpen = await waitFor(`document.querySelector('.num-combo .num') !== null`, 5000)
-  check('设置面板里有字号 / 图标两个数字框', settingsOpen === true)
+  check('设置面板里有字号 / 图标两个数字框', await waitFor(`document.querySelector('.num-combo .num') !== null`, 5000))
 
-  /* 分类切换（#10）单独一模块验；它最后会重新打开面板并停在外观分类 */
+  /* 分类切换（#10）与主题（#3）单独成模块；两者都从设置面板里操作 */
   await runSettingsCategoryChecks({ ev: evaluate, sleep, check, waitFor })
   await runThemeChecks({ ev: evaluate, sleep, check, waitFor })
-
   await runButtonMaterialChecks({ ev: evaluate, check })
 
-
-  const before = await evaluate(FONT_PROBE)
-  check('基准字号是 13px', before.html === 13, `${before.html}px`)
-
-  /* 等价于在面板里选 15px */
-  await evaluate(`(() => {
-    const input = document.querySelector('.num-combo .num')
-    if (!input) return
-    input.value = '15'
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-    input.dispatchEvent(new Event('blur', { bubbles: true }))
-  })()`)
-  await sleep(400)
-  const after = await evaluate(FONT_PROBE)
-
-  check('字号设置改到 15px', after.html === 15, `${before.html} → ${after.html}`)
-  check(
-    '标题按比例放大（15/13）',
-    Math.abs((after.title / before.title) - 15 / 13) < 0.02,
-    `${before.title} → ${after.title}`
-  )
-  check(
-    '元信息按比例放大（说明不是只有标题变）',
-    Math.abs((after.crumb / before.crumb) - 15 / 13) < 0.02,
-    `${before.crumb} → ${after.crumb}`
-  )
-
-  /* ── 5. 图标大小可调且与字号独立 ───────────────────── */
-  const iconBefore = after.navIcon
-  await evaluate(`(() => {
-    const input = document.querySelectorAll('.num-combo .num')[1]
-    if (!input) return
-    input.value = '22'
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-    input.dispatchEvent(new Event('blur', { bubbles: true }))
-  })()`)
-  await sleep(400)
-  const iconAfter = await evaluate(FONT_PROBE)
-  check('图标大小独立于字号', Math.round(iconAfter.navIcon) === 22, `${Math.round(iconBefore)} → ${Math.round(iconAfter.navIcon)}`)
-  check('改图标不会带动字号', iconAfter.html === 15, `html 仍为 ${iconAfter.html}px`)
-
-  /* ── 6. 刷新后仍然是改过的值（落 localStorage）───────── */
-  await send('Page.reload')
-  await waitFor(`document.querySelectorAll('.card').length >= 0 && document.querySelector('.rail') !== null`, 12000)
-  await sleep(900)
-  const afterReload = await evaluate(FONT_PROBE)
-  check('刷新后字号仍是 15px', afterReload.html === 15, `${afterReload.html}px`)
-  check('刷新后图标仍是 22px', Math.round(afterReload.navIcon) === 22, `${Math.round(afterReload.navIcon)}px`)
-
-  /* 复位，避免影响后面的断言 */
-  await evaluate(`(() => {
-    const inputs = [...document.querySelectorAll('.num-combo')]
-    return inputs.length
-  })()`)
+  /* 字号 / 图标可调（D-S14b-5/6，拆到 verify-s14b-uiscale.mjs） */
+  await runUiScaleChecks({ ev: evaluate, sleep, check, waitFor, reload: reloadPage })
 
   /* ── 7. 分支块尺寸 ─────────────────────────────────── */
   await waitFor(`document.querySelectorAll('.card').length >= 1`)
@@ -416,6 +374,12 @@ async function main() {
     Boolean(floatSize) && floatSize.width !== '240px' && floatSize.height !== '460px',
     `${floatSize?.width} × ${floatSize?.height}`
   )
+
+  /* 多标签（#8）：接着编辑器跑，不影响别的节 */
+  await runEditorTabChecks({ ev: evaluate, sleep, check, waitFor })
+
+  /* 编辑区缩放（#13） */
+  await runEditorZoomChecks({ ev: evaluate, sleep, check, waitFor, reload: reloadPage })
 
   /*
    * 粘贴图片（#12）放最后跑：它中途会整页刷新（不刷新界面感知不到库里刚写的正文），

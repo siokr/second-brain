@@ -173,6 +173,15 @@ export async function runPasteImageChecks({ ev, sleep, check, waitFor, reload })
   await ev(`document.querySelectorAll('.ed-head .segbtn')[1]?.click()`)
 
   const shown = await waitFor(`document.querySelectorAll('.preview img').length >= 1`, 8000)
+  /*
+   * 图片是 data URL，`<img>` 进 DOM 之后还要**解码**才拿得到 naturalWidth。
+   * 只等"元素出现"就立刻读，会偶发读到 0x0（实测抖过一次）。
+   * 所以这里等"真的解码出尺寸"，而不是等到元素存在就完事。
+   */
+  const decoded = await waitFor(`(() => {
+    const el = document.querySelector('.preview img')
+    return Boolean(el && el.naturalWidth > 0)
+  })()`, 5000)
   const img = await ev(`(() => {
     const el = document.querySelector('.preview img')
     if (!el) return null
@@ -184,7 +193,7 @@ export async function runPasteImageChecks({ ev, sleep, check, waitFor, reload })
   })()`)
   check('预览里渲染出了 <img>', shown === true && img?.count === 1, `${img?.count ?? 0} 张`)
   check('图片用 data URL 内联（不依赖 file:// 或外部协议）', (img?.src ?? '').startsWith('data:image/png'), img?.src ?? '')
-  check('图片真的解码出来了（不是裂图）', img?.natural !== '0x0', img?.natural ?? '0x0')
+  check('图片真的解码出来了（不是裂图）', decoded === true && img?.natural !== '0x0', img?.natural ?? '0x0')
 
   /* ⑤ 编辑态保留原始标记，用户能手工改 */
   await ev(`document.querySelectorAll('.ed-head .segbtn')[0]?.click()`)

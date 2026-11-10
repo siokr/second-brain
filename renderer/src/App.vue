@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { APP_NAME, type AppInfo } from '@shared/app-info'
 import type { AiStatus, SaveAiConfigPayload } from '@shared/ai'
-import type { Attachment, Branch, Entry, FieldValue, Role, SecurityLevel, Template } from '@shared/domain'
+import type { Attachment, Branch, Entry, FieldValue, Role, Template } from '@shared/domain'
 import { isSensitiveLevel } from '@shared/domain'
 import type { MirrorStatus, RefDetail, RoleStats, SideEntry, TemplateFieldPayload } from '@shared/ipc'
 import { roleColor } from './lib/colors'
@@ -11,7 +11,13 @@ import { NAV_WIDTH, type NavKey } from './lib/nav'
 import { prefillDates } from './lib/fields'
 import { lookupAttachment } from './lib/clipboard-images'
 import { usePasteImages } from './composables/usePasteImages'
+import { useEditorTabs } from './composables/useEditorTabs'
+import { useTabActions } from './composables/useTabActions'
+import { useEntrySession } from './composables/useEntrySession'
+import EditorTabs from './components/EditorTabs.vue'
 import { useLastEntry, rememberLastEntry } from './composables/useLastEntry'
+
+
 import { useVaultStatus } from './composables/useVaultStatus'
 import AiExtractModal from './components/AiExtractModal.vue'
 import DetailPane from './components/DetailPane.vue'
@@ -46,17 +52,28 @@ const collapsedIds = ref<string[]>([])
 const sortKey = ref<'title' | 'updated' | 'fields'>('updated')
 const sortDir = ref<'asc' | 'desc'>('desc')
 
-const editingEntryId = ref<string | null>(null)
 const savedEntry = ref<Entry | null>(null)
 
-const draft = reactive({
-  title: '',
-  bodyMd: '',
-  security: 'public' as SecurityLevel,
-  roleIds: [] as string[]
-})
-const draftTemplateId = ref('')
-const draftFields = ref<Record<string, FieldValue>>({})
+/*
+ * draft / draftTemplateId / draftFields / editingEntryId 都由 useEditorTabs 持有（#8）。
+ * 它内部仍是一个**单例**，切标签时交换内容 —— 所以编辑器、保存、粘贴这几处
+ * 的读写代码一行都不用改。
+ */
+const {
+  draft,
+  draftTemplateId,
+  draftFields,
+  editingEntryId,
+  tabs: editorTabs,
+  activeTabId,
+  isDirty: isTabDirty,
+  activate: activateTab,
+  open: openInTab,
+  openBlank,
+  close: closeTab,
+  markSaved,
+  reset: resetTabs
+} = useEditorTabs()
 
 const busy = ref(false)
 const error = ref<string | null>(null)
@@ -219,6 +236,7 @@ async function loadEntryDetails(entryId: string): Promise<void> {
 }
 
 async function selectRole(roleId: string): Promise<void> {
+  if (!confirmDiscardTabs()) return
   activeRoleId.value = roleId
   activeBranchId.value = ''
   cancelEdit()
@@ -226,12 +244,13 @@ async function selectRole(roleId: string): Promise<void> {
 }
 
 async function selectBranch(branchId: string): Promise<void> {
+  if (!confirmDiscardTabs()) return
   activeBranchId.value = branchId
   cancelEdit()
   await run(async () => {
     await Promise.all([loadEntries(), loadSide()])
     await window.bridge.touchVisit('branch', branchId)
-    
+
     await restoreLastEntry(branchId)
   })
 }
@@ -425,99 +444,6 @@ async function deleteBranch(branch: Branch): Promise<void> {
   })
 }
 
-/** 新建条目 = 结束编辑（cancelEdit 已复位成空白态） */
-function newEntry(): void {
-  cancelEdit()
-}
-
-function cancelEdit(): void {
-  editingEntryId.value = null
-  savedEntry.value = null
-  refs.value = []
-  attachments.value = []
-  pendingFiles.value = []
-  /*
-   * 草稿也必须一起清（反馈 #4）：原来只清「正在编辑哪一条」，切分支后编辑器
-   * 还留着上一条的标题正文，用户以为它跟着搬过来了。**这个 bug 不报错。**
-   */
-  draft.title = ''
-  draft.bodyMd = ''
-  draft.security = 'public'
-  draft.roleIds = activeRoleId.value ? [activeRoleId.value] : []
-  draftTemplateId.value = ''
-  draftFields.value = {}
-}
-
-/*
- * 切回分支时打开上次看的那条（反馈 #4）。
- * 记着的 id 找不到（被删 / 移走 / 没加载出来）就顺手清掉，否则每次切回都白跑一次。
- */
-async function restoreLastEntry(branchId: string): Promise<void> {
-  const entryId = recallLastEntry(branchId)
-  if (!entryId) return
-  const entry = entries.value.find((item) => item.id === entryId)
-  if (!entry) {
-    forgetLastEntry(branchId)
-    return
-  }
-  await editEntry(entry)
-}
-
-async function editEntry(entry: Entry): Promise<void> {
-  editingEntryId.value = entry.id
-  savedEntry.value = null
-  draft.title = entry.title
-  draft.bodyMd = entry.bodyMd
-  draft.security = entry.security
-  draft.roleIds = [...entry.roleIds]
-  draftTemplateId.value = entry.templateId ?? ''
-  draftFields.value = { ...entry.fields }
-  /* 记住「这个分支上次看的是哪一条」（反馈 #4） */
-  rememberLastEntry(entry.primaryBranchId, entry.id)
-  await run(() => loadEntryDetails(entry.id))
-  await prefetchBodyAttachments(entry.bodyMd)
-}
-
-async function saveEntry(): Promise<void> {
-  if (!canSave.value) return
-  await run(async () => {
-    const base = {
-      title: draft.title.trim(),
-      bodyMd: draft.bodyMd,
-      security: draft.security,
-      roleIds: [...draft.roleIds],
-      templateId: draftTemplateId.value || null,
-      fields: { ...draftFields.value }
-    }
-
-    if (editingEntryId.value) {
-      const entry = await window.bridge.updateEntry({ entryId: editingEntryId.value, ...base })
-      savedEntry.value = entry
-      await Promise.all([loadEntries(), loadSide()])
-      return
-    }
-
-    const entry = await window.bridge.createEntry({ primaryBranchId: activeBranchId.value, ...base })
-    savedEntry.value = entry
-    await Promise.all([loadEntries(), loadSide()])
-    draft.title = ''
-    draft.bodyMd = ''
-    draftFields.value = {}
-    pendingFiles.value = []
-  })
-}
-
-async function deleteEntry(): Promise<void> {
-  const entryId = editingEntryId.value
-  if (!entryId) return
-  if (!window.confirm('删除这条条目？（软删除，附件文件保留在磁盘上）')) return
-  await run(async () => {
-    await window.bridge.removeEntry(entryId)
-    cancelEdit()
-    await Promise.all([loadEntries(), loadSide()])
-  })
-}
-
 function onTemplateChange(value: string): void {
   draftTemplateId.value = value
   const next: Record<string, FieldValue> = {}
@@ -567,6 +493,64 @@ async function addRef(payload: { branchId: string; note: string | null }): Promi
     await window.bridge.addRef({ entryId, branchId: payload.branchId, note: payload.note })
     await loadEntryDetails(entryId)
     await loadSide()
+  })
+}
+
+/* 编辑会话（#8）：新建 / 打开 / 保存 / 清空，实现都在 useEntrySession.ts */
+const { newEntry, cancelEdit, editEntry, restoreLastEntry, saveEntry } = useEntrySession({
+  draft: draft as never,
+  draftTemplateId,
+  draftFields,
+  editingEntryId,
+  canSave,
+  activeRoleId,
+  activeBranchId,
+  entries,
+  tabs: editorTabs,
+  openInTab,
+  openBlank,
+  resetTabs,
+  markSaved,
+  savedEntry,
+  refs,
+  attachments,
+  pendingFiles,
+  run,
+  loadEntryDetails,
+  prefetch: prefetchBodyAttachments,
+  loadEntries,
+  loadSide,
+  rememberLastEntry,
+  recallLastEntry,
+  forgetLastEntry
+})
+
+const { dirtyTabIds, selectTab, closeTab: closeEditorTab, saveThenCloseTab, discardCloseTab, confirmDiscard: confirmDiscardTabs } = useTabActions({
+  tabs: editorTabs,
+  activeTabId,
+  isDirty: isTabDirty,
+  activate: activateTab,
+  close: closeTab,
+  loadDetails: loadEntryDetails,
+  prefetch: prefetchBodyAttachments,
+  saveEntry,
+  error,
+  clearEditor: () => {
+    savedEntry.value = null
+    refs.value = []
+    attachments.value = []
+    pendingFiles.value = []
+  }
+})
+
+async function deleteEntry(): Promise<void> {
+  const entryId = editingEntryId.value
+  if (!entryId) return
+  if (!window.confirm('删除这条条目？（软删除，附件文件保留在磁盘上）')) return
+  await run(async () => {
+    await window.bridge.removeEntry(entryId)
+    cancelEdit()
+    await Promise.all([loadEntries(), loadSide()])
   })
 }
 
@@ -825,9 +809,27 @@ onBeforeUnmount(() => {
         <GraphPanel v-if="isGraphNav" @open-branch="openFromGraph" />
 
         <template v-else>
+        <!--
+          标签栏必须和编辑器**同一个纵向列**（#8）。
+          `.center` 是横向 flex：直接并列的话标签栏会被挤成编辑器左边一条窄列。
+        -->
+        <div class="editor-col">
+        <!-- 多标签（#8）：编辑器上方一条标签栏 -->
+        <EditorTabs
+          :tabs="editorTabs"
+          :active-id="activeTabId"
+          :dirty-ids="dirtyTabIds"
+          :live-title="draft.title"
+          @activate="selectTab"
+          @close="closeEditorTab"
+          @save-close="saveThenCloseTab"
+          @discard-close="discardCloseTab"
+        />
+
         <EntryEditor
           :title="draft.title"
-          :body-md="draft.bodyMd"`n          :resolve-attachment="lookupAttachment"
+          :body-md="draft.bodyMd"
+          :resolve-attachment="lookupAttachment"
           :security="draft.security"
           :role-ids="draft.roleIds"
           :template-id="draftTemplateId"
@@ -856,6 +858,7 @@ onBeforeUnmount(() => {
           @open-branch-picker="openBranchPicker"
           @toggle-inspector="toggleInspector"
         />
+        </div>
 
         <DetailPane
           v-if="inspectorOpen"
@@ -1066,6 +1069,17 @@ font-size: var(--fs-sm);
   display: flex;
   min-height: 0;
   position: relative;
+}
+
+/* 标签栏 + 编辑器同列（#8）：`.center` 是横向 flex，这里再竖一层 */
+.editor-col {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  /* 左边不给 padding：`.editor` 自己已经有 14px，再加会翻倍 */
+  padding-top: 8px;
 }
 
 /*

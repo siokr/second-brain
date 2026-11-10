@@ -13,6 +13,7 @@ import { SECURITY_LABEL } from '../lib/format'
 import { roleColor } from '../lib/colors'
 import { renderMarkdown } from '../lib/markdown'
 import { attachmentCacheVersion, imageFilesFrom } from '../lib/clipboard-images'
+import { useEditorZoom } from '../composables/useEditorZoom'
 import FieldTable from './FieldTable.vue'
 import NavIcon from './NavIcon.vue'
 import SelectField, { type SelectOption } from './SelectField.vue'
@@ -56,6 +57,8 @@ const emit = defineEmits<{
 }>()
 
 const preview = ref(false)
+/* 编辑区缩放（#13）：只放大正文/预览，不动侧栏 */
+const { percent: zoomPercent, reset: resetZoom, onWheel: onEditorWheel } = useEditorZoom()
 const bodyEl = ref<HTMLTextAreaElement | null>(null)
 const menuOpen = ref(false)
 /*
@@ -152,12 +155,27 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="editor">
+  <section class="editor" :style="{ '--editor-zoom': String(zoomPercent / 100) }" @wheel="onEditorWheel">
     <div class="ed-head">
       <input class="title-input bare" :value="title" placeholder="标题" maxlength="200" @input="onTitle" />
 
       <button type="button" class="ctl-btn segbtn" :class="{ on: !preview }" @click="preview = false">编辑</button>
       <button type="button" class="ctl-btn segbtn" :class="{ on: preview }" @click="preview = true">预览</button>
+
+      <!--
+        编辑区缩放（#13）：点一下复位。倍率直接写在按钮上，
+        比藏在设置里更容易发现"原来这里能缩放"。
+      -->
+      <button
+        type="button"
+        class="ctl-btn head-btn zoom-btn"
+        :class="{ zoomed: zoomPercent !== 100 }"
+        data-test="zoom-reset"
+        :title="`正文缩放 ${zoomPercent}%（Ctrl + 滚轮调整，点击复位）`"
+        @click="resetZoom"
+      >
+        {{ zoomPercent }}%
+      </button>
 
       <button
         type="button"
@@ -303,6 +321,26 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 
+/*
+ * 缩放按钮（#13）：宽度随百分比变（100% → 200%），
+ * 固定宽会把 "100%" 挤断行。默认态故意很淡 ——
+ * 它是"告知当前倍率 + 复位"，不是主操作。
+ */
+.zoom-btn {
+  width: auto;
+  min-width: 44px;
+  padding: 0 6px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--dim);
+}
+
+.zoom-btn.zoomed {
+  color: var(--accent);
+  border-color: var(--accent-line);
+  background: var(--accent-faint);
+}
+
 .title-input {
   flex: 1;
   min-width: 0;
@@ -442,7 +480,8 @@ onBeforeUnmount(() => {
   padding: 10px 12px;
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: var(--fs-md);
+  /* 缩放系数独立于字号设置（#13）：两者相乘，互不覆盖 */
+  font-size: calc(var(--fs-md) * var(--editor-zoom, 1));
   line-height: 1.7;
   outline: none;
   user-select: text;
@@ -456,7 +495,8 @@ onBeforeUnmount(() => {
   border: 1px solid var(--line);
   border-radius: 4px;
   padding: 10px 12px;
-  font-size: var(--fs-md);
+  /* 和正文用同一个缩放系数（#13），编辑态和预览态的字号才一致 */
+  font-size: calc(var(--fs-md) * var(--editor-zoom, 1));
   user-select: text;
 }
 
