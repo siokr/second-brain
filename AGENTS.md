@@ -54,7 +54,7 @@
 
 | 规则 | 由什么拦住 |
 |---|---|
-| 交差前跑通测试 | `npm run verify`（2 个静态守卫 + 21 个切片验收） |
+| 交差前跑通测试 | `npm run verify`（2 个静态守卫 + 22 个切片验收） |
 | 界面改动要实拍截图 | `docs/assets/` 入库 + 四段式交差（人看） |
 | 断言必须真的会红 | `npm run mutate:s6` / `s12` / `s13` / `s81` …（把 bug 放回去） |
 | 判据按 prove-it 口径 | AGENTS §2 + `docs/collaborator-profile.md` §六 |

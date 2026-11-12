@@ -5,7 +5,7 @@
 
 | 规则 | 由什么拦住 |
 |---|---|
-| 交差前跑通测试 | `npm run verify`（含 `check:layout` / `check:crypto` + 21 个切片验收） |
+| 交差前跑通测试 | `npm run verify`（含 `check:layout` / `check:crypto` + 22 个切片验收） |
 | 界面改动要实拍截图 | `docs/assets/` 入库 + 四段式交差（人看） |
 | 断言必须真的会红 | AGENTS §2 + 变异测试（人执行 `mutate:*`） |
 | 测试判据按 `prove-it` 口径 | AGENTS §2 + `docs/collaborator-profile.md` §六 |
@@ -37,4 +37,5 @@
 | 建议树的硬上限（3 层 / 12 节点 / 20 字）不被模型带跑 | `npm run verify:s13` ② + `npm run mutate:s13`（15 条变异） |
 | 「AI 产出不入库」——确认前库里不能多分支 | `npm run verify:s13`「④ 只出草稿时库里必须还是空的」 |
 | 整棵树要么全成、要么全不成 | `npm run verify:s13`「⑤ 中途失败要整体回滚」+ 变异⑫ |
+| 版本历史只在内容变化时留版、敏感历史不落明文、备份校验不漏表 | `npm run verify:s15` + `npm run mutate:s15`（4 条变异） |
 | 单文件不超过 20KB（≈5000 token） | `.githooks/pre-commit` → `scripts/check-file-size.mjs` + `.file-size-baseline.json` |

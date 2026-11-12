@@ -24,7 +24,17 @@ import type { Database } from '../db/database'
 import { openAppDatabase } from '../db/index'
 
 /** 参与校验的表。故意把 `schema_version` 排除——它由迁移维护，不是业务数据 */
-const BUSINESS_TABLES = ['role', 'branch', 'template', 'entry', 'entry_role', 'ref', 'attachment', 'weight_stat'] as const
+const BUSINESS_TABLES = [
+  'role',
+  'branch',
+  'template',
+  'entry',
+  'entry_history',
+  'entry_role',
+  'ref',
+  'attachment',
+  'weight_stat'
+] as const
 
 /**
  * 判断"这份备份里到底有没有人的东西"要看的表。

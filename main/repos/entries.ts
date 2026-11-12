@@ -3,6 +3,7 @@ import {
   SECURITY_RANK,
   isSensitiveLevel,
   type Entry,
+  type EntryHistory,
   type FieldValue,
   type SecurityLevel
 } from '../../shared/domain'
@@ -49,11 +50,14 @@ export interface EntryRepo {
    * 用户没法从数字发现自己被误导了。
    */
   countByBranch(branchId: string): number
+  listHistory(entryId: string): EntryHistory[]
+  restoreHistory(entryId: string, historyId: string): Entry
   update(id: string, patch: UpdateEntryInput): Entry
   softDelete(id: string): void
 }
 
 type EntryRow = Omit<Entry, 'fields' | 'roleIds'> & { fields: string }
+type EntryHistoryRow = Omit<EntryHistory, 'fields'> & { fields: string }
 
 function parseFields(raw: string): Record<string, FieldValue> {
   try {
@@ -161,6 +165,77 @@ export function createEntryRepo(
     return camelize<EntryRow>(row)
   }
 
+  function sameFields(a: Record<string, FieldValue>, b: Record<string, FieldValue>): boolean {
+    const left = Object.entries(a).sort(([x], [y]) => x.localeCompare(y))
+    const right = Object.entries(b).sort(([x], [y]) => x.localeCompare(y))
+    return JSON.stringify(left) === JSON.stringify(right)
+  }
+
+  function historyChanged(current: Entry, patch: UpdateEntryInput): boolean {
+    if (patch.title !== undefined && patch.title !== current.title) return true
+    if (patch.bodyMd !== undefined && patch.bodyMd !== current.bodyMd) return true
+    if (patch.templateId !== undefined && patch.templateId !== current.templateId) return true
+    if (patch.fields !== undefined && !sameFields(patch.fields, current.fields)) return true
+    return false
+  }
+
+  function insertHistory(current: EntryRow, ts: number): void {
+    db.prepare(
+      `INSERT INTO entry_history (id, entry_id, title, body_md, template_id, fields, created_at)
+       VALUES (:id, :entryId, :title, :bodyMd, :templateId, :fields, :createdAt)`
+    ).run(
+      toParams({
+        id: randomUUID(),
+        entryId: current.id,
+        title: current.title,
+        bodyMd: current.bodyMd,
+        templateId: current.templateId,
+        fields: current.fields,
+        createdAt: ts
+      })
+    )
+  }
+
+  function hydrateHistory(row: EntryHistoryRow, branchId: string): EntryHistory {
+    let title = row.title
+    let bodyMd = row.bodyMd
+    let locked = false
+    if (crypto) {
+      try {
+        const opened = crypto.open(branchId, row.entryId, ENTRY_FIELD_TITLE, row.title)
+        if (opened === null) locked = true
+        else title = opened
+      } catch {
+        locked = true
+      }
+      try {
+        const opened = crypto.open(branchId, row.entryId, ENTRY_FIELD_BODY, row.bodyMd)
+        if (opened === null) locked = true
+        else bodyMd = opened
+      } catch {
+        locked = true
+      }
+    }
+
+    const fields: Record<string, FieldValue> = {}
+    for (const [key, stored] of Object.entries(parseFields(row.fields))) {
+      if (!crypto) {
+        fields[key] = stored
+        continue
+      }
+      try {
+        const opened = crypto.openValue(branchId, row.entryId, key, stored)
+        if (opened === null) locked = true
+        else fields[key] = opened
+      } catch {
+        locked = true
+      }
+    }
+    return locked
+      ? { ...row, title: '', bodyMd: '', fields: {}, locked: true }
+      : { ...row, title, bodyMd, fields }
+  }
+
   function setRoles(entryId: string, roleIds: string[]): void {
     db.prepare('DELETE FROM entry_role WHERE entry_id = :entryId').run({ entryId })
     const ts = now()
@@ -254,7 +329,7 @@ export function createEntryRepo(
     return JSON.stringify(out)
   }
 
-  return {
+  const repo: EntryRepo = {
     create(input) {
       const branch = db
         .prepare('SELECT security FROM branch WHERE id = :id AND deleted_at IS NULL')
@@ -342,9 +417,44 @@ export function createEntryRepo(
       return row ? Number(row.n) : 0
     },
 
+    listHistory(entryId) {
+      const current = getRaw(entryId)
+      if (!current) throw new Error(`entry not found: ${entryId}`)
+      return camelizeAll<EntryHistoryRow>(
+        db
+          .prepare(
+            `SELECT * FROM entry_history
+              WHERE entry_id = :entryId
+              ORDER BY created_at DESC, rowid DESC`
+          )
+          .all({ entryId })
+      ).map((row) => hydrateHistory(row, current.primaryBranchId))
+    },
+
+    restoreHistory(entryId, historyId) {
+      const current = getRaw(entryId)
+      if (!current) throw new Error(`entry not found: ${entryId}`)
+      const raw = camelize<EntryHistoryRow>(
+        db
+          .prepare('SELECT * FROM entry_history WHERE id = :historyId AND entry_id = :entryId')
+          .get({ historyId, entryId })
+      )
+      if (!raw) throw new Error(`entry history not found: ${historyId}`)
+      const history = hydrateHistory(raw, current.primaryBranchId)
+      if (history.locked) throw new VaultError('NO_KEY', '查看或恢复加密历史前，需要先解锁保险库。')
+      return repo.update(entryId, {
+        title: history.title,
+        bodyMd: history.bodyMd,
+        templateId: history.templateId,
+        fields: history.fields
+      })
+    },
+
     update(id, patch) {
       const current = getRaw(id)
       if (!current) throw new Error(`entry not found: ${id}`)
+      const currentView = get(id) as Entry
+      const keepHistory = historyChanged(currentView, patch)
 
       const branch = db
         .prepare('SELECT security FROM branch WHERE id = :id AND deleted_at IS NULL')
@@ -365,7 +475,9 @@ export function createEntryRepo(
         sensitive
       )
 
+      const ts = now()
       db.transaction(() => {
+        if (keepHistory) insertHistory(current, ts)
         db.prepare(
           `UPDATE entry
               SET title = :title, body_md = :bodyMd, template_id = :templateId,
@@ -379,7 +491,7 @@ export function createEntryRepo(
             templateId: patch.templateId === undefined ? current.templateId : patch.templateId,
             fields: fieldsJson,
             security,
-            ts: now()
+            ts
           })
         )
         if (patch.roleIds) setRoles(id, patch.roleIds)
@@ -402,4 +514,5 @@ export function createEntryRepo(
       })
     }
   }
+  return repo
 }

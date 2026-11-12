@@ -33,6 +33,8 @@ Branch（分支）      id, parent_id, name, template_id?, security_override?
 Template（模板）    id, name, fields[], merged_into?
 Entry（条目）       id, primary_branch_id, title, body_md, template_id,
                     fields{...}, roles[], security, created_at, updated_at
+EntryHistory（版本） id, entry_id, title, body_md, template_id, fields,
+                    created_at
 Ref（旁支软引用）   id, entry_id, branch_id, weight_manual?, note?, created_at, updated_at, deleted_at
 Attachment（附件）  id, entry_id, sha256, filename, mime, size, parsed?
 WeightStat（权重）  target_type, target_id, visit_count, last_visit_at, ref_in_count, updated_at
@@ -50,6 +52,8 @@ WeightStat（权重）  target_type, target_id, visit_count, last_visit_at, ref_
 - **密级是单值属性**，四档：`public` / `shared` / `encrypted` / `strict`
 - **分支可继承或覆盖密级**；子分支密级 ≥ 父分支（不能比父分支更公开）
 - **权重默认自动**：`weight_auto = f(访问频次, 最近访问, 被引用次数)`，可手动覆盖
+- **条目版本历史（[D34](decisions-m2-history.md)）**：手动保存且正文内容变化时，先把旧的标题 / 正文 / 模板 / 字段留一版；
+  恢复旧版前同样保存当前内容。敏感条目的历史保存密文，锁定时不向渲染进程返回内容
 
 ### 2.3 字段模板（不是标签）
 

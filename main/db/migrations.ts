@@ -172,6 +172,23 @@ export const MIGRATIONS: readonly Migration[] = [
       )
       WHERE NOT EXISTS (SELECT 1 FROM template WHERE deleted_at IS NULL);
     `
+  },
+  {
+    version: 3,
+    name: 'entry-history',
+    sql: `
+      CREATE TABLE entry_history (
+        id          TEXT PRIMARY KEY,
+        entry_id    TEXT NOT NULL REFERENCES entry (id) ON DELETE CASCADE,
+        title       TEXT NOT NULL,
+        body_md     TEXT NOT NULL DEFAULT '',
+        template_id TEXT REFERENCES template (id),
+        fields      TEXT NOT NULL DEFAULT '{}',
+        created_at  INTEGER NOT NULL
+      );
+      CREATE INDEX ix_entry_history_entry
+        ON entry_history (entry_id, created_at DESC);
+    `
   }
 ]
 
