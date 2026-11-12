@@ -9,9 +9,7 @@
 
 ---
 
-## 状态（截至 2026-11-07）
-
-**这份 README 的规矩：每个 ✅ 都对应一条你现在就能跑的命令。跑不通，就是 README 写错了。**
+## 状态（截至 2026-11-12）
 
 | 切片 | 内容 | 状态 | 怎么自己验 |
 |---|---|---|---|
@@ -19,9 +17,9 @@
 | S1 | 数据模型与仓储层 | ✅ 完成 | `npm run verify:s1` → `✅ S1 验收通过：40 项断言` |
 | S3 | 条目录入（手写） | ✅ 完成 | `npm run verify:s3` → `✅ S3 验收通过：22 项断言`；界面可写正文、选分支、挂附件 |
 | S2 | 分支树 UI（拖拽/改名/删除 + 旁支引用） | ✅ 完成 | `npm run verify:s2` → `✅ S2 验收通过：23 项断言`；界面可拖拽改层级、挂旁支、手填权重 |
-| S4 | 模板与字段表 | ✅ 完成 | `npm run verify:s4` → `✅ S4 验收通过：18 项断言`；界面可建模板、填字段表、编辑/删除条目 |
-| S4.5 | 前端架构与视觉重做 | ✅ 完成 | 四列布局（图标栏 / 分支树 / 列表+编辑器 / 右栏）；`npm run verify` 全绿 + 实拍 |
-| S4.6 | 导航栏与命令面板重构 | ✅ 完成 | 功能导航 + 切换式侧栏 + `Ctrl+K` 命令面板 + 浮层树 + inspector 化右栏；`npm run verify:s46:ui` 64 项；1280 下编辑器 944px |
+| S4 | 模板与字段表 | ✅ 完成 | `npm run verify:s4` → `✅ S4 验收通过：20 项断言`；界面可建模板、填字段表、编辑/删除条目 |
+| S4.5 | 前端架构与视觉重做 | ✅ 完成 | 历史四列布局（后由 S4.6 / S14c 替代）；`npm run verify` 全绿 + 实拍 |
+| S4.6 | 导航栏与命令面板重构 | ✅ 完成 | 功能导航 + 切换式侧栏 + `Ctrl+K` 命令面板 + 浮层树 + inspector 化右栏；`npm run verify:s46:ui`；原 944px 为 S4.6 历史实测，当前记忆栏宽 320px |
 | S6 | AI 提取回填 | ✅ 完成 | `npm run verify:s6` → `✅ S6 验收通过：36 项断言`；**真实 DeepSeek 调用 1.6s** |
 | S7 | 批量导入 | ✅ 完成 | `npm run verify:s7` → `✅ S7 验收通过：32 项断言`；界面选文件 → 逐条预归类 → 勾选确认入库 |
 | S5 | 只读镜像导出 | ✅ 完成 | `npm run verify:s5` → `✅ S5 验收通过：27 项断言`；设置里可立即同步 / 换目录 |
@@ -35,11 +33,11 @@
 | S11 | 关键词检索 + 字段筛选 | ✅ 完成 | `npm run verify:s11` → 66 项（明文走 SQL / 加密分支解锁后在内存里搜，共用同一个判定） |
 | S12 | 关系视图（分支树 + 引用连线） | ✅ 完成 | `npm run verify:s12` → 99 项（确定性布局：同库同图、节点不重叠、父子居中） |
 | S13 | 首次启动 AI 建议树 | ✅ 完成 | `npm run verify:s13` → 62 项；**真实 DeepSeek 返回 10 个节点、1.6 秒**；确认前库里一条分支都不建 |
-| S14b | 体验收尾（第二次重做） | ✅ 完成 | `npm run verify:s14b:ui` → **26/26**（自绘控件 / 字号等比 / 图标独立 / 分支块尺寸） |
+| S14b | 体验收尾（第二次重做） | ✅ 完成 | `npm run verify:s14b:ui`→ 99/99（2026-11-12）（自绘控件 / 字号等比 / 图标独立 / 分支块尺寸） |
+| S14c 及后续 | 树合并、操作入口、设置分类、四套主题、图片粘贴、正文缩放、多标签、de-slop | 已提交 | UI 验收 68/68、99/99（2026-11-12）；边界见 S14c 决策 |
 
-切片顺序与验收标准见 [`docs/m1-plan.md`](docs/m1-plan.md)；已定结论见
-[`docs/decisions-memory-system.md`](docs/decisions-memory-system.md)（**动手前必读**）。
-每个切片都有 git tag（`s0` / … / `s13` / `s14b`），可以 checkout 出来看当时的样子。
+计划见 [`docs/m1-plan.md`](docs/m1-plan.md)；决策见 [`docs/decisions-memory-system.md`](docs/decisions-memory-system.md)。
+tag： `s0` / … / `s13` / `s14b` / `s14c`，可以 checkout 看当时的样子。`s14c` 之后的体验修复已提交到 `6f83d2f`，尚无新 tag。
 S14 两版被否的原因与 S14b 的结论见 [`docs/decisions-ux-s14b.md`](docs/decisions-ux-s14b.md)。
 
 ### 实测记录
@@ -200,7 +198,7 @@ npm run typecheck  # 主进程 + 渲染进程双端类型检查
 npm run build      # 类型检查 + 打包到 out/
 npm run preview    # 用打包产物启动 Electron
 
-npm run verify     # 一次跑完所有切片验收 + 两条静态守卫（1105 项断言）
+npm run verify     # 一次跑完所有切片验收 + 两条静态守卫（1114 项断言 + 18 条静态规则）
 npm run verify:s1  # 数据层：建库→写数据→关库→重开→读回
 npm run verify:s3  # 条目录入：正文落库 → 附件按 sha256 落盘 → 重开读回
 npm run verify:s2  # 分支树：拖拽防环/跨角色、密级重算、删除保护、旁支引用与权重
@@ -220,7 +218,8 @@ npm run verify:s11 # 检索：明文走 SQL、加密分支在内存里搜、字�
 npm run verify:s12 # 关系视图：确定性布局（同库同图、不重叠、父子居中）
 npm run verify:s13 # 建议树：收敛上限、重试一次、确认前不入库、一次事务
 
-npm run verify:s46:ui  # 界面验收：驱动真实 Electron 窗口量 DOM（64 项，需先 npm run build）
+npm run verify:s46:ui  # 界面验收：驱动真实 Electron 窗口量 DOM（布局与树折叠，需先 npm run build）
+npm run verify:s14b:ui # 控件与后续体验行为（同样需先 build；两条 UI 验收均不在 npm run verify 中）
 
 npm run check:layout   # 静态守卫：inspector 宽度 / 按钮分级 / 字符图标 / 角色统计
 npm run check:crypto   # 静态守卫：12 条（禁 scryptSync、main/crypto 不依赖 electron、KDF 参数冻结…）
@@ -231,20 +230,11 @@ npm run seed:demo -- "C:/temp/second-brain-demo"  # 生成演示数据到指定�
 
 ## 怎么验证这份 README
 
-在仓库根目录依次执行，三条都过，这份文档的 ✅ 才算成立：
-
-```bash
-npm run typecheck   # 期望退出码 0
-npm run build       # 期望退出码 0，且 out/main、out/preload、out/renderer 都有产物
-npm run verify:s1   # 期望最后一行输出：✅ S1 验收通过：40 项断言
-```
-
-`verify:s1` 在系统临时目录建一次性数据库、跑完即删，**不会碰你的真实记忆库**
-（真实库路径由 OS 决定，Windows 上是 `%APPDATA%\second-brain\second-brain.db`，已被 `.gitignore` 挡住）。
+运行 `npm run verify`、`npm run build`，再运行两条 UI 验收；测试使用独立临时库。
 
 ## 常见问题
 
-> 想一次看全貌就跑 `npm run verify`：23 道门（2 条静态守卫 + 21 个验收脚本）、1105 项断言，全绿才算这份 README 成立。
+> 想一次看全貌就跑 `npm run verify`：23 道门（2 条静态守卫 + 21 个验收脚本）、1114 项断言 + 18 条静态规则，全绿才算这份 README 成立。
 
 **1. `npm install` 之后 `node_modules/electron/dist` 不存在 / `npm run dev` 报找不到 electron**
 
@@ -374,7 +364,8 @@ docs/             决策记录、架构草案、M1 切片计划、协作者画�
 
 - [`docs/decisions-memory-system.md`](docs/decisions-memory-system.md) — 决策记录（D1–D33）
 - [`docs/architecture-draft.md`](docs/architecture-draft.md) — 架构 v0.2（已定稿，结论以决策记录为准）
-- [`docs/m1-plan.md`](docs/m1-plan.md) — M1 实施切片与验收标准（S0–S14b 完成）
+- [`docs/m1-plan.md`](docs/m1-plan.md) — M1 实施切片与验收标准（M1 完成，含 S14c 及后续体验修复状态）
+- [`docs/decisions-ux-s14c.md`](docs/decisions-ux-s14c.md) — 后续体验决策与已知边界
 - [`docs/collaborator-profile.md`](docs/collaborator-profile.md) — 协作方式与偏好
 - [`AGENTS.md`](AGENTS.md) — 与 AI 协作的硬性约定（含「规则 → 由什么拦住」对照表）
 

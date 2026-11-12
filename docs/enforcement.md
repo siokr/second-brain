@@ -15,7 +15,7 @@
 | 字符图标一律用 NavIcon | `scripts/check-layout-guards.mjs` 规则 3 |
 | 角色统计走 `roles:stats` | `scripts/check-layout-guards.mjs` 规则 4 |
 | `countByRole` 不受 200 条上限影响 | `scripts/verify-s1.ts`「越过 200 上限，数满 205 条」 |
-| 布局宽度达标（944 / 984 / 644 / 624） | `npm run verify:s46:ui`（真实窗口量 DOM） |
+| 布局宽度达标（按当前 320px 记忆栏的脚本阈值） | `npm run verify:s46:ui`（真实窗口量 DOM） |
 | 右键/外部点击能关菜单 | `npm run verify:s46:ui`（`mousedown` 外部 + Esc） |
 | KDF 必须异步（禁用 `scryptSync`） | `scripts/check-crypto-guards.mjs` 规则 1 |
 | `main/crypto` 不依赖 Electron | `scripts/check-crypto-guards.mjs` 规则 2 |
