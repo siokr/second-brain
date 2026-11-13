@@ -236,7 +236,11 @@ S0 → S1 → S3 → S2 → S4 → S4.5 → S4.6 → S6 → S7 → S5 → S8 →
 
 ## M2 待排期（不代表已授权实施）
 
-- **S15 条目版本历史（已授权，实施中）**：迁移新增 `entry_history`；手动保存且内容变化时留旧版；
-  查看 / 恢复旧版，恢复前保存当前版；敏感条目历史保持加密。决策见 [`decisions-m2-history.md`](decisions-m2-history.md)。
+- **S15 条目版本历史（数据层已存档，`4fed144`）**：迁移新增 `entry_history`；手动保存且内容变化时留旧版；
+  恢复前保存当前版；敏感条目历史保持加密。查看 / 恢复的界面入口随工作台 UX 实施。
+  决策见 [`decisions-m2-history.md`](decisions-m2-history.md)。
+- **桌面工作台 UX 重整（设计已确认，待拆实施计划）**：先修浏览分支与条目移动的状态耦合，
+  再做紧凑编辑器、可折叠导航、控件统一与纸白 / 中性暗色主题。
+  规格见 [`superpowers/specs/2026-11-13-desktop-workbench-ux-design.md`](superpowers/specs/2026-11-13-desktop-workbench-ux-design.md)。
 - 语义检索、统计图、粒子连线大脑、手机只读（架构路线图已有方向；检索选型和手机形态仍未定）。
-- 后续体验边界与原报告剩余项见 `decisions-ux-s14c.md`；具体先做哪项需再确认。
+- 后续体验边界与原报告剩余项见 `decisions-ux-s14c.md`。
