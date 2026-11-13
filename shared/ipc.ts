@@ -156,6 +156,7 @@ export interface CreateEntryPayload {
 
 export interface UpdateEntryPayload {
   entryId: string
+  primaryBranchId?: string
   title?: string
   bodyMd?: string
   templateId?: string | null

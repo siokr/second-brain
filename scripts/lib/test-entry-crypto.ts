@@ -66,11 +66,11 @@ export function createTestEntryCrypto(options?: { locked?: boolean }): TestEntry
 
     sealValue: (branchId, entryId, key, value) => sealFieldValue(sealer, branchId, entryId, key, value),
 
-    openValue(branchId, entryId, key, stored): FieldValue | null {
+    openValue(branchId, entryId, key, stored): FieldValue | undefined {
       if (!(typeof stored === 'string' && isSealed(stored))) {
         return (stored ?? null) as FieldValue
       }
-      if (locked) return null
+      if (locked) return undefined
       return openFieldValue(sealer, branchId, entryId, key, stored)
     }
   }

@@ -12,6 +12,7 @@ import { camelize, camelizeAll, toParams } from '../db/rows'
 import { isSealed } from '../crypto/box'
 import { VaultError } from '../crypto/errors'
 import type { WeightRepo } from './weights'
+import { parseMoveFields } from './entry-fields'
 import { ENTRY_FIELD_BODY, ENTRY_FIELD_TITLE, type EntryFieldCrypto } from './crypto'
 
 export interface CreateEntryInput {
@@ -25,6 +26,7 @@ export interface CreateEntryInput {
 }
 
 export interface UpdateEntryInput {
+  primaryBranchId?: string
   title?: string
   bodyMd?: string
   templateId?: string | null
@@ -139,9 +141,13 @@ export function createEntryRepo(
         fields[key] = stored
         continue
       }
-      const opened = openSafely(() => crypto.openValue(branchId, entryId, key, stored))
-      if (opened === null) locked = true
-      else fields[key] = opened
+      try {
+        const opened = crypto.openValue(branchId, entryId, key, stored)
+        if (opened === undefined) locked = true
+        else fields[key] = opened
+      } catch {
+        locked = true
+      }
     }
 
     /* 锁定时把内容一律清空：密文不能漏给渲染进程，
@@ -159,7 +165,6 @@ export function createEntryRepo(
     return hydrate(mapped)
   }
 
-  /** 读原始行（不解密），写路径要用它保留未改动的密文 */
   function getRaw(id: string): EntryRow | null {
     const row = db.prepare('SELECT * FROM entry WHERE id = :id AND deleted_at IS NULL').get({ id })
     return camelize<EntryRow>(row)
@@ -225,7 +230,7 @@ export function createEntryRepo(
       }
       try {
         const opened = crypto.openValue(branchId, row.entryId, key, stored)
-        if (opened === null) locked = true
+        if (opened === undefined) locked = true
         else fields[key] = opened
       } catch {
         locked = true
@@ -318,7 +323,7 @@ export function createEntryRepo(
       }
       if (typeof stored === 'string' && isSealed(stored)) {
         const opened = requireCrypto().openValue(branchId, entryId, key, stored)
-        if (opened === null) {
+        if (opened === undefined) {
           throw new VaultError('NO_KEY', '要把密级改回公开，需要先解锁保险库。')
         }
         out[key] = opened
@@ -456,36 +461,58 @@ export function createEntryRepo(
       const currentView = get(id) as Entry
       const keepHistory = historyChanged(currentView, patch)
 
+      const branchId = patch.primaryBranchId ?? current.primaryBranchId
+      const moving = branchId !== current.primaryBranchId
       const branch = db
         .prepare('SELECT security FROM branch WHERE id = :id AND deleted_at IS NULL')
-        .get<{ security: SecurityLevel }>({ id: current.primaryBranchId })
+        .get<{ security: SecurityLevel }>({ id: branchId })
+      if (!branch) throw new Error(`branch not found: ${branchId}`)
       const security = patch.security ?? current.security
-      if (branch) assertSecurity(branch.security, security)
-
+      assertSecurity(branch.security, security)
       const sensitive = isSensitiveLevel(security)
-      const branchId = current.primaryBranchId
+      if (moving) parseMoveFields(current.fields)
+      const source = moving ? db.prepare('SELECT security FROM branch WHERE id = :id')
+        .get<{ security: SecurityLevel }>({ id: current.primaryBranchId }) : branch
+      if ((moving || security !== current.security) &&
+          (isSensitiveLevel(current.security) || (source && isSensitiveLevel(source.security))) &&
+          !requireCrypto().isUnlocked()) {
+        throw new VaultError('NO_KEY', '源分支尚未解锁，请先解锁保险库再移动或更改密级。')
+      }
+      if (moving && currentView.locked) throw new VaultError('NO_KEY', '源分支未解锁或条目内容损坏，请先解锁；仍失败时先备份数据库。')
 
-      const title = storedText(branchId, id, ENTRY_FIELD_TITLE, current.title, patch.title, sensitive)
-      const bodyMd = storedText(branchId, id, ENTRY_FIELD_BODY, current.bodyMd, patch.bodyMd, sensitive)
-      const fieldsJson = storedFields(
-        branchId,
-        id,
-        parseFields(current.fields),
-        patch.fields,
-        sensitive
-      )
+      const title = storedText(branchId, id, ENTRY_FIELD_TITLE, current.title, moving ? patch.title ?? currentView.title : patch.title, sensitive)
+      const bodyMd = storedText(branchId, id, ENTRY_FIELD_BODY, current.bodyMd, moving ? patch.bodyMd ?? currentView.bodyMd : patch.bodyMd, sensitive)
+      const fieldsJson = storedFields(branchId, id, parseFields(current.fields), moving ? patch.fields ?? currentView.fields : patch.fields, sensitive)
 
       const ts = now()
       db.transaction(() => {
         if (keepHistory) insertHistory(current, ts)
+        if (moving) {
+          const histories = camelizeAll<EntryHistoryRow>(
+            db.prepare('SELECT * FROM entry_history WHERE entry_id = :entryId').all({ entryId: id })
+          )
+          for (const row of histories) {
+            parseMoveFields(row.fields)
+            const view = hydrateHistory(row, current.primaryBranchId)
+            if (view.locked) throw new VaultError('NO_KEY', '源分支未解锁或历史内容损坏，请先解锁；仍失败时先备份数据库。')
+            const historyTitle = storedText(branchId, id, ENTRY_FIELD_TITLE, row.title, view.title, sensitive)
+            const historyBody = storedText(branchId, id, ENTRY_FIELD_BODY, row.bodyMd, view.bodyMd, sensitive)
+            const historyFields = storedFields(branchId, id, {}, view.fields, sensitive)
+            db.prepare('UPDATE entry_history SET title = :title, body_md = :bodyMd, fields = :fields WHERE id = :id')
+              .run({ id: row.id, title: historyTitle, bodyMd: historyBody, fields: historyFields })
+          }
+          weights.addRefIn('branch', current.primaryBranchId, -1)
+          weights.addRefIn('branch', branchId, 1)
+        }
         db.prepare(
           `UPDATE entry
-              SET title = :title, body_md = :bodyMd, template_id = :templateId,
+              SET primary_branch_id = :branchId, title = :title, body_md = :bodyMd, template_id = :templateId,
                   fields = :fields, security = :security, updated_at = :ts
             WHERE id = :id`
         ).run(
           toParams({
             id,
+            branchId,
             title,
             bodyMd,
             templateId: patch.templateId === undefined ? current.templateId : patch.templateId,

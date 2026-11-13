@@ -60,7 +60,7 @@ export function lazyEntryCrypto(getVault: () => Vault | null): EntryFieldCrypto 
         return (stored ?? null) as FieldValue
       }
       const vault = getVault()
-      if (!vault || !vault.unlocked) return null
+      if (!vault || !vault.unlocked) return undefined
       return openFieldValue(vault, branchId, entryId, key, stored)
     }
   }

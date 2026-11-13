@@ -47,11 +47,8 @@ export interface EntryFieldCrypto {
   /** 密封 `fields` 里的一个键（内部按 JSON 编码，保类型） */
   sealValue(branchId: string, entryId: string, key: string, value: FieldValue): string
 
-  /**
-   * 打开 `fields` 里的一个键。
-   * 明文原样返回；密文且已解锁返回还原类型的值；密文且锁定返回 null。
-   */
-  openValue(branchId: string, entryId: string, key: string, stored: unknown): FieldValue | null
+  /** 明文或解密结果原样返回（包括 null）；锁定返回 undefined。 */
+  openValue(branchId: string, entryId: string, key: string, stored: unknown): FieldValue | undefined
 }
 
 /** `title` / `body_md` 在 AAD 里用的字段名。与 `Vault.sealField` 的约定一致。 */
