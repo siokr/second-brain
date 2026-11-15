@@ -1,0 +1,84 @@
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+export async function connectToElectron(port, { acceptDialog } = {}) {
+  let url
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/json/list`)
+      const targets = await response.json()
+      url = targets.find((target) => target.type === 'page' && target.webSocketDebuggerUrl)?.webSocketDebuggerUrl
+      if (url) break
+    } catch {
+      /* Electron 仍在启动。 */
+    }
+    await sleep(250)
+  }
+  if (!url) throw new Error('连不上 Electron 的调试端口')
+
+  const socket = new WebSocket(url)
+  await new Promise((resolve, reject) => {
+    socket.addEventListener('open', resolve, { once: true })
+    socket.addEventListener('error', reject, { once: true })
+  })
+
+  let sequence = 0
+  const pending = new Map()
+  const consoleErrors = []
+  function send(method, params = {}) {
+    return new Promise((resolve, reject) => {
+      const id = ++sequence
+      const timeout = setTimeout(() => {
+        pending.delete(id)
+        reject(new Error(`Electron 调试命令超时：${method}`))
+      }, 10000)
+      pending.set(id, { resolve, reject, timeout })
+      socket.send(JSON.stringify({ id, method, params }))
+    })
+  }
+
+  socket.addEventListener('message', (event) => {
+    const message = JSON.parse(event.data)
+    const request = pending.get(message.id)
+    if (request) {
+      pending.delete(message.id)
+      clearTimeout(request.timeout)
+      if (message.error) request.reject(new Error(message.error.message))
+      else request.resolve(message)
+    }
+    if (message.method === 'Runtime.exceptionThrown') {
+      const details = message.params.exceptionDetails
+      consoleErrors.push(details.exception?.description ?? details.text)
+    }
+    if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') {
+      consoleErrors.push(message.params.args.map((arg) => arg.value ?? arg.description).join(' '))
+    }
+    if (message.method === 'Page.javascriptDialogOpening' && acceptDialog) {
+      const accept = acceptDialog(message.params)
+      void send('Page.handleJavaScriptDialog', { accept }).catch((error) => consoleErrors.push(error.message))
+    }
+  })
+
+  async function evaluate(expression) {
+    const { result } = await send('Runtime.evaluate', {
+      expression,
+      returnByValue: true,
+      awaitPromise: true,
+      userGesture: true
+    })
+    if (result.exceptionDetails) {
+      throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text)
+    }
+    return result.result.value
+  }
+
+  async function waitFor(expression, ms = 9000) {
+    const deadline = Date.now() + ms
+    while (Date.now() < deadline) {
+      if (await evaluate(`(() => { try { return Boolean(${expression}) } catch { return false } })()`)) return true
+      await sleep(90)
+    }
+    return false
+  }
+
+  return { close: () => socket.close(), consoleErrors, evaluate, send, waitFor }
+}

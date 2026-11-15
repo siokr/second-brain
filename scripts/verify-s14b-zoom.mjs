@@ -30,7 +30,7 @@ export async function runEditorZoomChecks({ ev, sleep, check, waitFor, reload })
    *
    * 两个坑叠在一起：
    * ① 前面几节可能把分支切走，而种子里只有部分分支有条目；
-   * ② **点分支会自动收起树**（#9 的交互），所以点一次之后 rows 就空了 ——
+   * ② **分支树可能未展开**，先确保分支行可点击 ——
    *    每次都必须在点之前重新展开，否则循环从第二次开始就点不到东西。
    */
   const expandTree = `(() => {

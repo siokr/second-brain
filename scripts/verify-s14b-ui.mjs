@@ -17,6 +17,7 @@
  * 用法：npm run build && npm run verify:s14b:ui
  */
 import { spawn } from 'node:child_process'
+import { connectToElectron, sleep } from './electron-ui-cdp.mjs'
 import { runActionButtonChecks } from './verify-s14b-actions.mjs'
 import { runSettingsCategoryChecks } from './verify-s14b-settings.mjs'
 import { runThemeChecks } from './verify-s14b-theme.mjs'
@@ -48,8 +49,6 @@ function check(label, ok, detail = '') {
     console.log(`✗ ${label}${detail ? ` — ${detail}` : ''}`)
   }
 }
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 /* ── 种子：两个角色、四个分支、两条条目（带模板字段，好让复选框/日期/下拉都出现）── */
 rmSync(DATA, { recursive: true, force: true })
@@ -89,71 +88,11 @@ const child = spawn(ELECTRON, [ROOT, `--remote-debugging-port=${PORT}`, '--no-sa
   stdio: ['ignore', 'pipe', 'pipe']
 })
 
-let ws
-let seq = 0
-const pending = new Map()
-const consoleErrors = []
+let cdp
 
-async function connect() {
-  for (let i = 0; i < 120; i += 1) {
-    try {
-      const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()
-      const page = list.find((t) => t.type === 'page' && t.webSocketDebuggerUrl)
-      if (page) return page
-    } catch {
-      /* 还没起来 */
-    }
-    await sleep(250)
-  }
-  throw new Error('连不上 Electron 的调试端口')
-}
-
-function wire(socket) {
-  ws = socket
-  ws.onmessage = (event) => {
-    const message = JSON.parse(event.data)
-    if (message.id && pending.has(message.id)) {
-      pending.get(message.id)(message)
-      pending.delete(message.id)
-      return
-    }
-    if (message.method === 'Runtime.exceptionThrown') {
-      consoleErrors.push(message.params?.exceptionDetails?.text ?? 'exception')
-    }
-    if (message.method === 'Runtime.consoleAPICalled' && message.params?.type === 'error') {
-      consoleErrors.push(message.params.args?.map((a) => a.value ?? a.description).join(' ') ?? 'console.error')
-    }
-  }
-}
-
-const send = (method, params = {}) =>
-  new Promise((res) => {
-    const id = ++seq
-    pending.set(id, res)
-    ws.send(JSON.stringify({ id, method, params }))
-  })
-
-async function evaluate(expression) {
-  const reply = await send('Runtime.evaluate', {
-    expression,
-    returnByValue: true,
-    awaitPromise: true,
-    userGesture: true
-  })
-  if (reply.result?.exceptionDetails) {
-    return { __error: reply.result.exceptionDetails.exception?.description ?? 'eval error' }
-  }
-  return reply.result?.result?.value
-}
-
-async function waitFor(expression, ms = 9000) {
-  const deadline = Date.now() + ms
-  while (Date.now() < deadline) {
-    if ((await evaluate(`(() => { try { return Boolean(${expression}) } catch { return false } })()`)) === true) return true
-    await sleep(90)
-  }
-  return false
-}
+const evaluate = (expression) => cdp.evaluate(expression)
+const send = (method, params) => cdp.send(method, params)
+const waitFor = (expression, ms) => cdp.waitFor(expression, ms)
 
 /** 三处代表性的文字：标题（fs-xl）、元信息（fs-sm）、列表卡片标题（fs-md） */
 const FONT_PROBE = `(() => {
@@ -177,10 +116,7 @@ async function reloadPage() {
 }
 
 async function main() {
-  const page = await connect()
-  const socket = new WebSocket(page.webSocketDebuggerUrl)
-  await new Promise((r) => (socket.onopen = r))
-  wire(socket)
+  cdp = await connectToElectron(PORT)
 
   await send('Page.enable')
   await send('Runtime.enable')
@@ -196,7 +132,7 @@ async function main() {
   await waitFor(`document.querySelectorAll('.card').length >= 1`)
   await sleep(600)
 
-  /* 树现在折叠在记忆栏里（#9）：先展开、选分支、它会自动收起 */
+  /* 先展开记忆栏树，再选分支。 */
   await evaluate(`document.querySelector('.side [data-test="tree-toggle"]')?.click()`)
   await sleep(350)
   await evaluate(`(() => {
@@ -300,7 +236,10 @@ async function main() {
 
   /* ── 7. 分支块尺寸 ─────────────────────────────────── */
   await waitFor(`document.querySelectorAll('.card').length >= 1`)
-  await evaluate(`document.querySelector('.side [data-test="tree-toggle"]')?.click()`)
+  await evaluate(`(() => {
+    const toggle = document.querySelector('.side [data-test="tree-toggle"]')
+    if (toggle?.getAttribute('aria-expanded') === 'false') toggle.click()
+  })()`)
   await sleep(500)
   const treeWidth = await evaluate(`(() => {
     const tree = document.querySelector('.side .tree')
@@ -399,6 +338,7 @@ async function main() {
   })
 
   /* ── 9. 控制台零错误 ───────────────────────────────── */
+  const { consoleErrors } = cdp
   check('控制台没有报错', consoleErrors.length === 0, consoleErrors.slice(0, 2).join(' | ') || '无')
 }
 
@@ -409,7 +349,7 @@ try {
   process.exitCode = 1
 } finally {
   try {
-    ws?.close()
+    cdp?.close()
   } catch {
     /* 已经断了 */
   }

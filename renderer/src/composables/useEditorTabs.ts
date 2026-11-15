@@ -12,20 +12,13 @@
  *   切走前：把单例内容**存回**旧标签
  *   切进来：把新标签内容**载入**单例
  * 代价是切标签时有一次同步写，好处是上面那 5 个地方一行都不用改。
- *
- * ## 标签为什么按分支隔离
- *
- * 新建条目用的是"当前分支"（`createEntry({ primaryBranchId: activeBranchId })`）。
- * 如果标签能跨分支，从 A 分支的标签里保存新条目就会建到 B 分支去 ——
- * 而且这种错**不会报错**，用户过几天才发现东西不见了。
- * 所以切分支时标签整体清空（有改动先拦），保证所有标签和当前分支一致。
  */
 import { computed, reactive, ref } from 'vue'
-import type { Entry, FieldValue } from '@shared/domain'
-import type { SecurityLevel } from '@shared/domain'
+import type { Entry, FieldValue, SecurityLevel } from '@shared/domain'
 
 /** 一个标签里"可编辑的那部分"，和 draft 单例的字段一一对应 */
 export interface TabContent {
+  primaryBranchId: string
   title: string
   bodyMd: string
   security: SecurityLevel
@@ -40,11 +33,11 @@ export interface EditorTab {
   entryId: string | null
   content: TabContent
   /**
-   * 上次"已保存 / 刚打开"时的内容快照（JSON）。
+   * 上次"已保存 / 刚打开"时的内容快照。
    * 和当前内容不同就是脏 —— 这样不用在每个输入处手动置脏标记，
    * 也就不存在"漏标一处导致关标签时不提示"。
    */
-  baseline: string
+  baseline: TabContent
 }
 
 let seq = 0
@@ -57,8 +50,9 @@ function snapshot(content: TabContent): string {
   return JSON.stringify(content)
 }
 
-function emptyContent(roleId: string | null): TabContent {
+function emptyContent(roleId: string | null, branchId = ''): TabContent {
   return {
+    primaryBranchId: branchId,
     title: '',
     bodyMd: '',
     security: 'public',
@@ -74,6 +68,7 @@ export function useEditorTabs() {
    * 它们**始终代表当前激活标签**的内容 —— 切标签时由 activate() 负责同步。
    */
   const draft = reactive({
+    primaryBranchId: '',
     title: '',
     bodyMd: '',
     security: 'public' as SecurityLevel,
@@ -89,10 +84,15 @@ export function useEditorTabs() {
   const activeTabId = ref<string | null>(null)
 
   const activeTab = computed(() => tabs.value.find((tab) => tab.id === activeTabId.value) ?? null)
+  const savedPrimaryBranchId = computed(() => {
+    const tab = activeTab.value
+    return tab?.entryId ? tab.baseline.primaryBranchId : null
+  })
 
   /** 把单例读出来，组成一份内容 */
   function readDraft(): TabContent {
     return {
+      primaryBranchId: draft.primaryBranchId,
       title: draft.title,
       bodyMd: draft.bodyMd,
       security: draft.security,
@@ -104,6 +104,7 @@ export function useEditorTabs() {
 
   /** 把一份内容写进单例 */
   function writeDraft(content: TabContent): void {
+    draft.primaryBranchId = content.primaryBranchId
     draft.title = content.title
     draft.bodyMd = content.bodyMd
     draft.security = content.security
@@ -132,9 +133,9 @@ export function useEditorTabs() {
   function isDirty(tab: EditorTab): boolean {
     /* 激活的那条要拿单例比 —— 标签里存的是上次 flush 的内容 */
     if (tab.id === activeTabId.value) {
-      return snapshot(readDraft()) !== tab.baseline || editingEntryId.value !== tab.entryId
+      return snapshot(readDraft()) !== snapshot(tab.baseline)
     }
-    return snapshot(tab.content) !== tab.baseline
+    return snapshot(tab.content) !== snapshot(tab.baseline)
   }
 
   const anyDirty = computed(() => tabs.value.some((tab) => isDirty(tab)))
@@ -161,6 +162,7 @@ export function useEditorTabs() {
     }
     flush()
     const content: TabContent = {
+      primaryBranchId: entry.primaryBranchId,
       title: entry.title,
       bodyMd: entry.bodyMd,
       security: entry.security,
@@ -172,7 +174,7 @@ export function useEditorTabs() {
       id: nextTabId(),
       entryId: entry.id,
       content,
-      baseline: snapshot(content)
+      baseline: content
     }
     tabs.value = [...tabs.value, tab]
     activeTabId.value = tab.id
@@ -182,14 +184,14 @@ export function useEditorTabs() {
   }
 
   /** 新建一条空白（不落库，保存时才建） */
-  function openBlank(roleId: string | null): EditorTab {
+  function openBlank(roleId: string | null, branchId: string): EditorTab {
     flush()
-    const content = emptyContent(roleId)
+    const content = emptyContent(roleId, branchId)
     const tab: EditorTab = {
       id: nextTabId(),
       entryId: null,
       content,
-      baseline: snapshot(content)
+      baseline: content
     }
     tabs.value = [...tabs.value, tab]
     activeTabId.value = tab.id
@@ -223,17 +225,33 @@ export function useEditorTabs() {
     return next
   }
 
-  /** 保存成功后调：以当前内容为新基线，标签就不脏了 */
-  function markSaved(entryId: string | null): void {
-    const tab = activeTab.value
-    if (!tab) return
-    tab.entryId = entryId
-    editingEntryId.value = entryId
-    tab.content = readDraft()
-    tab.baseline = snapshot(tab.content)
+  /** 直接在空编辑器起草时，首次保存也生成一条标签。 */
+  function ensureActiveTab(roleId: string | null): EditorTab {
+    if (activeTab.value) return activeTab.value
+    const content = readDraft()
+    const tab = openBlank(roleId, content.primaryBranchId)
+    writeDraft(content)
+    return tab
   }
 
-  /** 切分支 / 切角色时清空（调用方已确认没有脏标签，或用户选择了丢弃） */
+  /** 写回提交时的标签。保存期间的切换和新输入仍然保留。 */
+  function markSaved(tabId: string, entry: Entry, submitted: TabContent): void {
+    const tab = tabs.value.find((item) => item.id === tabId)
+    if (!tab) return
+    const isActive = tabId === activeTabId.value
+    const content = isActive ? readDraft() : tab.content
+    tab.entryId = entry.id
+    tab.baseline = { ...submitted, primaryBranchId: entry.primaryBranchId }
+    tab.content = content.primaryBranchId === submitted.primaryBranchId
+      ? { ...content, primaryBranchId: entry.primaryBranchId }
+      : content
+    if (isActive) {
+      editingEntryId.value = entry.id
+      draft.primaryBranchId = tab.content.primaryBranchId
+    }
+  }
+
+  /** 切角色或取消编辑时清空。 */
   function reset(roleId: string | null): void {
     tabs.value = []
     activeTabId.value = null
@@ -249,12 +267,14 @@ export function useEditorTabs() {
     tabs,
     activeTabId,
     activeTab,
+    savedPrimaryBranchId,
     anyDirty,
     isDirty,
     flush,
     activate,
     open,
     openBlank,
+    ensureActiveTab,
     close,
     markSaved,
     reset,

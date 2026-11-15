@@ -28,9 +28,7 @@ export interface TabActionDeps {
   loadDetails: (entryId: string) => Promise<unknown>
   /** 预取正文里内嵌的附件（#12） */
   prefetch: (bodyMd: string) => Promise<void>
-  saveEntry: () => Promise<void>
-  /** 保存失败时会被写成非空 */
-  error: Ref<string | null>
+  saveEntry: () => Promise<boolean>
   /** 让编辑器回到"没有正在编辑的条目"的干净态 */
   clearEditor: () => void
   /** 非阻塞的一小段等待（切标签后让 Vue 先把 props 同步下去） */
@@ -43,7 +41,7 @@ export interface TabActions {
   closeTab: (tabId: string) => void
   saveThenCloseTab: (tabId: string) => Promise<void>
   discardCloseTab: (tabId: string) => void
-  /** 离开当前分支/角色前确认（有脏标签就弹一次） */
+  /** 切换角色前确认是否放弃脏标签 */
   confirmDiscard: () => boolean
 }
 
@@ -87,22 +85,16 @@ export function useTabActions(deps: TabActionDeps): TabActions {
       deps.activate(tabId)
       await wait(60)
     }
-    await deps.saveEntry()
-    /* 存失败（错误被写进 error）就别关，否则用户以为存上了 */
-    if (deps.error.value) return
-    closeTab(tabId)
+    if (tabId !== deps.activeTabId.value || !(await deps.saveEntry())) return
+    const tab = deps.tabs.value.find((item) => item.id === tabId)
+    if (tab && !deps.isDirty(tab)) closeTab(tabId)
   }
 
   function discardCloseTab(tabId: string): void {
     closeTab(tabId)
   }
 
-  /**
-   * 离开当前编辑现场前确认脏标签可以丢。
-   *
-   * 标签**按分支隔离**（见 useEditorTabs 的注释），所以切分支等于把标签全清掉。
-   * 有未保存改动却不响地清空 = 静默丢数据，必须问一次。
-   */
+  /** 角色切换会清空标签，先确认是否放弃未保存的内容。 */
   function confirmDiscard(): boolean {
     const count = dirtyTabIds.value.length
     if (!count) return true

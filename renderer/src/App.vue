@@ -15,9 +15,6 @@ import { useEditorTabs } from './composables/useEditorTabs'
 import { useTabActions } from './composables/useTabActions'
 import { useEntrySession } from './composables/useEntrySession'
 import EditorTabs from './components/EditorTabs.vue'
-import { useLastEntry, rememberLastEntry } from './composables/useLastEntry'
-
-
 import { useVaultStatus } from './composables/useVaultStatus'
 import AiExtractModal from './components/AiExtractModal.vue'
 import DetailPane from './components/DetailPane.vue'
@@ -63,13 +60,16 @@ const {
   draft,
   draftTemplateId,
   draftFields,
+  readDraft,
   editingEntryId,
   tabs: editorTabs,
   activeTabId,
+  savedPrimaryBranchId: currentPrimaryBranchId,
   isDirty: isTabDirty,
   activate: activateTab,
   open: openInTab,
   openBlank,
+  ensureActiveTab,
   close: closeTab,
   markSaved,
   reset: resetTabs
@@ -114,14 +114,11 @@ const { vaultStatus, refreshVault, vaultLabel, vaultLocked, vaultLockTitle } = u
 const roleStats = ref<RoleStats[]>([])
 const paletteError = ref<string | null>(null)
 
-/** 反馈 #4：记每个分支上次看的条目 */
-const { recall: recallLastEntry, forget: forgetLastEntry } = useLastEntry()
-
 const paletteTrigger = ref<HTMLElement | null>(null)
 
 /** 侧栏宽度（U14） */
 const sidebarWidth = computed(() => NAV_WIDTH[activeNav.value])
-/** 分支树是否展开（默认折叠，点分支自动收起） */
+/** 分支树默认折叠，由开关控制。 */
 const treeOpen = ref(false)
 const isVaultNav = computed(() => activeNav.value === 'vault')
 const isExportNav = computed(() => activeNav.value === 'export')
@@ -131,6 +128,8 @@ const isGraphNav = computed(() => activeNav.value === 'graph')
 
 const activeRole = computed(() => roles.value.find((role) => role.id === activeRoleId.value) ?? null)
 const activeBranch = computed(() => branches.value.find((branch) => branch.id === activeBranchId.value) ?? null)
+const editorBranchId = computed(() => draft.primaryBranchId || (activeTabId.value ? '' : activeBranchId.value))
+const editorBranch = computed(() => branches.value.find((branch) => branch.id === editorBranchId.value) ?? null)
 const activeTemplate = computed(
   () => templates.value.find((template) => template.id === draftTemplateId.value) ?? null
 )
@@ -163,14 +162,8 @@ const sortedEntries = computed(() => {
   return list
 })
 
-const currentEntryId = computed(() => editingEntryId.value ?? savedEntry.value?.id ?? null)
-const currentPrimaryBranchId = computed(() => {
-  const entry = editingEntryId.value
-    ? entries.value.find((item) => item.id === editingEntryId.value)
-    : savedEntry.value
-  return entry?.primaryBranchId ?? null
-})
-const canSave = computed(() => draft.title.trim().length > 0 && activeBranchId.value !== '')
+const currentEntryId = editingEntryId
+const canSave = computed(() => draft.title.trim().length > 0 && draft.primaryBranchId !== '')
 
 async function run<T>(task: () => Promise<T>): Promise<T | null> {
   busy.value = true
@@ -215,11 +208,15 @@ async function loadBranches(): Promise<void> {
 }
 
 async function loadEntries(): Promise<void> {
-  entries.value = activeBranchId.value ? await window.bridge.listEntries(activeBranchId.value) : []
+  const branchId = activeBranchId.value
+  const next = branchId ? await window.bridge.listEntries(branchId) : []
+  if (activeBranchId.value === branchId) entries.value = next
 }
 
 async function loadSide(): Promise<void> {
-  sideEntries.value = activeBranchId.value ? await window.bridge.listSideEntries(activeBranchId.value) : []
+  const branchId = activeBranchId.value
+  const next = branchId ? await window.bridge.listSideEntries(branchId) : []
+  if (activeBranchId.value === branchId) sideEntries.value = next
 }
 
 async function loadTemplates(): Promise<void> {
@@ -231,6 +228,7 @@ async function loadEntryDetails(entryId: string): Promise<void> {
     window.bridge.listRefs(entryId),
     window.bridge.listAttachments(entryId)
   ])
+  if (currentEntryId.value !== entryId) return
   refs.value = refList
   attachments.value = files
 }
@@ -244,26 +242,15 @@ async function selectRole(roleId: string): Promise<void> {
 }
 
 async function selectBranch(branchId: string): Promise<void> {
-  if (!confirmDiscardTabs()) return
   activeBranchId.value = branchId
-  cancelEdit()
   await run(async () => {
     await Promise.all([loadEntries(), loadSide()])
     await window.bridge.touchVisit('branch', branchId)
-
-    await restoreLastEntry(branchId)
   })
 }
 
-/**
- * 在树里选了一个分支（#9 合并后）：先收起树再切 —— 用户点分支下一步一定是看条目。
- * 点的就是当前分支时只收起树、不切：`selectBranch` 会 `cancelEdit` 清空草稿，
- * 用户只是想"看一眼结构"就会把正在写的东西丢掉。
- */
 async function pickBranch(branchId: string): Promise<void> {
-  treeOpen.value = false
-  if (branchId === activeBranchId.value) return
-  await selectBranch(branchId)
+  if (branchId !== activeBranchId.value) await selectBranch(branchId)
 }
 
 /* ── S4.6 结构行为（U14–U20）────────────────────────────── */
@@ -359,8 +346,15 @@ function openBranchPicker(): void {
 }
 
 function onFloatTreeSelect(branchId: string): void {
-  floatTreeOpen.value = false
-  void selectBranch(branchId)
+  draft.primaryBranchId = branchId
+}
+
+function onEditorText(field: 'title' | 'bodyMd', value: string): void {
+  if (!activeTabId.value) {
+    draft.primaryBranchId ||= activeBranchId.value
+    ensureActiveTab(activeRoleId.value || null)
+  }
+  draft[field] = value
 }
 
 /** 全局快捷键：Ctrl+K 命令面板、Esc 关浮层 */
@@ -400,20 +394,26 @@ function toggleSort(key: 'title' | 'updated' | 'fields'): void {
   }
 }
 
-async function createBranch(name: string): Promise<void> {
-  if (!activeRoleId.value) return
+async function createBranch(name: string, inEditor = false): Promise<void> {
+  const roleId = activeRoleId.value
+  const tabId = activeTabId.value
+  if (!roleId) return
   const branch = await run(() =>
     window.bridge.createBranch({
-      roleId: activeRoleId.value,
-      parentId: activeBranchId.value || null,
+      roleId,
+      parentId: (inEditor ? editorBranchId.value : activeBranchId.value) || null,
       name
     })
   )
-  if (!branch) return
+  if (!branch || activeRoleId.value !== roleId) return
   creatingBranch.value = false
   newBranchName.value = ''
   await run(async () => {
     await loadBranches()
+    if (inEditor) {
+      if (activeTabId.value === tabId) onFloatTreeSelect(branch.id)
+      return
+    }
     activeBranchId.value = branch.id
     await Promise.all([loadEntries(), loadSide()])
   })
@@ -497,18 +497,15 @@ async function addRef(payload: { branchId: string; note: string | null }): Promi
 }
 
 /* 编辑会话（#8）：新建 / 打开 / 保存 / 清空，实现都在 useEntrySession.ts */
-const { newEntry, cancelEdit, editEntry, restoreLastEntry, saveEntry } = useEntrySession({
-  draft: draft as never,
-  draftTemplateId,
-  draftFields,
+const { newEntry, cancelEdit, editEntry, saveEntry } = useEntrySession({
+  readDraft,
   editingEntryId,
   canSave,
   activeRoleId,
   activeBranchId,
-  entries,
-  tabs: editorTabs,
   openInTab,
   openBlank,
+  ensureActiveTab,
   resetTabs,
   markSaved,
   savedEntry,
@@ -519,10 +516,7 @@ const { newEntry, cancelEdit, editEntry, restoreLastEntry, saveEntry } = useEntr
   loadEntryDetails,
   prefetch: prefetchBodyAttachments,
   loadEntries,
-  loadSide,
-  rememberLastEntry,
-  recallLastEntry,
-  forgetLastEntry
+  loadSide
 })
 
 const { dirtyTabIds, selectTab, closeTab: closeEditorTab, saveThenCloseTab, discardCloseTab, confirmDiscard: confirmDiscardTabs } = useTabActions({
@@ -534,7 +528,6 @@ const { dirtyTabIds, selectTab, closeTab: closeEditorTab, saveThenCloseTab, disc
   loadDetails: loadEntryDetails,
   prefetch: prefetchBodyAttachments,
   saveEntry,
-  error,
   clearEditor: () => {
     savedEntry.value = null
     refs.value = []
@@ -839,13 +832,12 @@ onBeforeUnmount(() => {
           :can-save="canSave"
           :busy="busy"
           :editing="editingEntryId !== null"
-          :branch-name="activeBranch?.name ?? ''"
-          :saved-title="savedEntry?.title ?? null"
+          :branch-name="editorBranch?.name ?? ''"
+          :saved-title="savedEntry?.id === currentEntryId ? savedEntry.title : null"
           :can-inspect="currentEntryId !== null"
           :inspector-open="inspectorOpen"
-          @update:title="draft.title = $event"
-          @title-change="draft.title = $event"
-          @body-change="draft.bodyMd = $event"
+          @title-change="onEditorText('title', $event)"
+          @body-change="onEditorText('bodyMd', $event)"
           @security-change="draft.security = $event"
           @template-change="onTemplateChange"
           @role-toggle="onRoleToggle"
@@ -882,7 +874,7 @@ onBeforeUnmount(() => {
         <FloatingTree
           :open="floatTreeOpen"
           :nodes="treeNodes"
-          :active-branch-id="activeBranchId"
+          :active-branch-id="editorBranchId"
           :weights="branchWeights"
           :accent="accent"
           @close="floatTreeOpen = false"
@@ -891,7 +883,7 @@ onBeforeUnmount(() => {
           @move="moveBranch"
           @rename="renameBranch"
           @delete="deleteBranch"
-          @create="createBranch"
+          @create="createBranch($event, true)"
         />
         </template>
       </main>

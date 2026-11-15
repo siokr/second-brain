@@ -29,9 +29,7 @@ export async function runEditorTabChecks({ ev, sleep, check, waitFor }) {
 
   /*
    * 前置：找到一个至少两条条目的分支。
-   *
-   * 注意**每次点分支前都要重新展开树** —— 点分支会自动收起树（#9 的交互），
-   * 不展开的话循环从第二次开始就点不到行。这一条已经坑过三次，别再省。
+   * 如有需要，先展开分支树。
    */
   const EXPAND = `(() => {
     if (!document.querySelector('.side .tree .row')) document.querySelector('[data-test="tree-toggle"]')?.click()

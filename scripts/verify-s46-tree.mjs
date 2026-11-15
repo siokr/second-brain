@@ -1,7 +1,7 @@
 /**
  * S4.6 布局验收 · 第 2 节：分支树折叠在记忆栏里（#9 合并后）。
  *
- * 为什么拆出来：这一节是「点开 / 收起 / 选分支 / 自动收起」的一串交互，
+ * 为什么拆出来：这一节是「点开 / 选分支 / 手动收起」的一串交互，
  * 而 s46 主脚本的其余部分都是静态几何量测（谁占多宽）。两者的排查方式不同 ——
  * 几何红了要去对宽度，这节红了要一步步点。
  *
@@ -35,7 +35,7 @@ export async function runTreeFoldChecks({ ev, sleep, check }) {
   )
   check('树与列表之间有可拖的分界', opened.split === true)
 
-  /* 点一个分支：切过去 + 自动收起（用户定的交互：下一步一定是看条目） */
+  /* D36：点分支后树保持展开。 */
   await ev(`(() => {
     const rows = [...document.querySelectorAll('.side .tree .row')]
     rows.find((r) => (r.querySelector('.name')?.textContent ?? '').includes('抽卡'))?.click()
@@ -46,6 +46,11 @@ export async function runTreeFoldChecks({ ev, sleep, check }) {
     treeRows: document.querySelectorAll('.side .tree .row').length,
     cur: document.querySelector('.side .crumbs .cur')?.textContent?.trim() ?? ''
   }))()`)
-  check('点分支后自动收起', afterPick.treeRows === 0, `${afterPick.treeRows} 行`)
+  check('点分支后保持展开', afterPick.treeRows === opened.treeRows, `${afterPick.treeRows} 行`)
   check('点分支后停在选中的那个分支', afterPick.cur === '抽卡', afterPick.cur)
+
+  await ev(`document.querySelector('.side [data-test="tree-toggle"]')?.click()`)
+  await sleep(320)
+  const closed = await ev(`!document.querySelector('.side [data-test="mem-tree"]')`)
+  check('手动收起分支树', closed === true)
 }
