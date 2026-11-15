@@ -13,6 +13,7 @@ import { lookupAttachment } from './lib/clipboard-images'
 import { usePasteImages } from './composables/usePasteImages'
 import { useEditorTabs } from './composables/useEditorTabs'
 import { useTabActions } from './composables/useTabActions'
+import { useEditorSave } from './composables/useEditorSave'
 import { useEntrySession } from './composables/useEntrySession'
 import EditorTabs from './components/EditorTabs.vue'
 import { useVaultStatus } from './composables/useVaultStatus'
@@ -41,15 +42,12 @@ const entries = ref<Entry[]>([])
 const sideEntries = ref<SideEntry[]>([])
 const refs = ref<RefDetail[]>([])
 const attachments = ref<Attachment[]>([])
-const pendingFiles = ref<File[]>([])
 
 const activeRoleId = ref('')
 const activeBranchId = ref('')
 const collapsedIds = ref<string[]>([])
 const sortKey = ref<'title' | 'updated' | 'fields'>('updated')
 const sortDir = ref<'asc' | 'desc'>('desc')
-
-const savedEntry = ref<Entry | null>(null)
 
 /*
  * draft / draftTemplateId / draftFields / editingEntryId 都由 useEditorTabs 持有（#8）。
@@ -75,7 +73,7 @@ const {
   reset: resetTabs
 } = useEditorTabs()
 
-const busy = ref(false)
+const running = ref(false)
 const error = ref<string | null>(null)
 
 const settingsOpen = ref(false)
@@ -166,7 +164,7 @@ const currentEntryId = editingEntryId
 const canSave = computed(() => draft.title.trim().length > 0 && draft.primaryBranchId !== '')
 
 async function run<T>(task: () => Promise<T>): Promise<T | null> {
-  busy.value = true
+  running.value = true
   error.value = null
   try {
     return await task()
@@ -174,7 +172,7 @@ async function run<T>(task: () => Promise<T>): Promise<T | null> {
     error.value = err instanceof Error ? err.message : String(err)
     return null
   } finally {
-    busy.value = false
+    running.value = false
   }
 }
 
@@ -499,25 +497,25 @@ async function addRef(payload: { branchId: string; note: string | null }): Promi
 /* 编辑会话（#8）：新建 / 打开 / 保存 / 清空，实现都在 useEntrySession.ts */
 const { newEntry, cancelEdit, editEntry, saveEntry } = useEntrySession({
   readDraft,
-  editingEntryId,
-  canSave,
   activeRoleId,
   activeBranchId,
   openInTab,
   openBlank,
-  ensureActiveTab,
   resetTabs,
   markSaved,
-  savedEntry,
   refs,
   attachments,
-  pendingFiles,
   run,
   loadEntryDetails,
   prefetch: prefetchBodyAttachments,
   loadEntries,
   loadSide
 })
+
+const { saveFeedback, saveWithFeedback, saving, savingHere } = useEditorSave(
+  saveEntry, canSave, running, editorTabs, activeTabId, () => ensureActiveTab(activeRoleId.value || null)
+)
+const busy = computed(() => running.value || saving.value)
 
 const { dirtyTabIds, selectTab, closeTab: closeEditorTab, saveThenCloseTab, discardCloseTab, confirmDiscard: confirmDiscardTabs } = useTabActions({
   tabs: editorTabs,
@@ -527,12 +525,10 @@ const { dirtyTabIds, selectTab, closeTab: closeEditorTab, saveThenCloseTab, disc
   close: closeTab,
   loadDetails: loadEntryDetails,
   prefetch: prefetchBodyAttachments,
-  saveEntry,
+  saveEntry: saveWithFeedback,
   clearEditor: () => {
-    savedEntry.value = null
     refs.value = []
     attachments.value = []
-    pendingFiles.value = []
   }
 })
 
@@ -831,9 +827,11 @@ onBeforeUnmount(() => {
           :active-template="activeTemplate"
           :can-save="canSave"
           :busy="busy"
+          :saving="savingHere"
           :editing="editingEntryId !== null"
           :branch-name="editorBranch?.name ?? ''"
-          :saved-title="savedEntry?.id === currentEntryId ? savedEntry.title : null"
+          :dirty="activeTabId !== null && dirtyTabIds.includes(activeTabId)"
+          :save-feedback="saveFeedback"
           :can-inspect="currentEntryId !== null"
           :inspector-open="inspectorOpen"
           @title-change="onEditorText('title', $event)"
@@ -842,7 +840,7 @@ onBeforeUnmount(() => {
           @template-change="onTemplateChange"
           @role-toggle="onRoleToggle"
           @field-update="onFieldUpdate"
-          @save="saveEntry"
+          @save="saveWithFeedback"
           @cancel="cancelEdit"
           @delete="deleteEntry"
           @open-templates="openTemplateModal(activeTemplate)"

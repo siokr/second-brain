@@ -73,3 +73,13 @@ export function writeJson(key: string, value: unknown): void {
     /* 同上 */
   }
 }
+
+/** 只接受严格布尔值，异常或旧数据退回默认值。 */
+export function readBool(key: string, fallback: boolean): boolean {
+  const raw = readEnum(key, ['true', 'false'] as const, fallback ? 'true' : 'false')
+  return raw === 'true'
+}
+
+export function writeBool(key: string, value: boolean): void {
+  writeEnum(key, String(value))
+}

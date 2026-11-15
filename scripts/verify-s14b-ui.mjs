@@ -165,6 +165,7 @@ async function main() {
   check('页面上没有原生 <select>', natives.select === 0, `${natives.select} 个`)
   check('复选框是自绘的（appearance: none）', natives.checkbox === 0, `未覆盖的 ${natives.checkbox} 个`)
 
+  await evaluate(`document.querySelector('[data-test="editor-properties-toggle"]')?.click()`)
   /* ── 3. 自绘下拉：打开 / 选中 / 关闭 ────────────────── */
   await evaluate(`document.querySelector('.ed-meta .is-pill .trigger')?.click()`)
   const menuOpened = await waitFor(`document.querySelector('[data-popover]') !== null`, 4000)

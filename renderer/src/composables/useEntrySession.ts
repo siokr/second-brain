@@ -8,11 +8,11 @@
  *
  * ## 为什么依赖注入
  *
- * 它们读写的是 App 的响应式状态（draft / savedEntry / 标签 API / 列表刷新），
+ * 它们读写的是 App 的响应式状态（draft / 标签 API / 列表刷新），
  * 而 App 又要 import 这个文件 —— 直接 import 会成环形依赖。
  * 传函数进来，这一层只负责编排顺序。
  */
-import type { ComputedRef, Ref } from 'vue'
+import type { Ref } from 'vue'
 import type { Attachment, Entry } from '@shared/domain'
 import type { RefDetail } from '@shared/ipc'
 import type { EditorTab, TabContent } from './useEditorTabs'
@@ -22,23 +22,18 @@ type Run = <T>(task: () => Promise<T>) => Promise<T | null>
 export interface EntrySessionDeps {
   /** 单例草稿（由 useEditorTabs 持有，始终代表当前标签） */
   readDraft: () => TabContent
-  editingEntryId: Ref<string | null>
-  canSave: ComputedRef<boolean>
   activeRoleId: Ref<string>
   activeBranchId: Ref<string>
 
   /* 标签 API */
   openInTab: (entry: Entry) => unknown
-  ensureActiveTab: (roleId: string | null) => EditorTab
   openBlank: (roleId: string | null, branchId: string) => unknown
   resetTabs: (roleId: string | null) => void
   markSaved: (tabId: string, entry: Entry, submitted: TabContent) => void
 
   /* 编辑器周边状态 */
-  savedEntry: Ref<Entry | null>
   refs: Ref<RefDetail[]>
   attachments: Ref<Attachment[]>
-  pendingFiles: Ref<File[]>
 
   /* 外部动作 */
   run: Run
@@ -49,14 +44,10 @@ export interface EntrySessionDeps {
 }
 
 export function useEntrySession(deps: EntrySessionDeps) {
-  let saving = false
-
-  /** 清掉编辑器周边（附件 / 引用 / 待上传 / 已保存态） */
+  /** 清掉编辑器的附件和引用。 */
   function clearSurroundings(): void {
-    deps.savedEntry.value = null
     deps.refs.value = []
     deps.attachments.value = []
-    deps.pendingFiles.value = []
   }
 
   /**
@@ -82,34 +73,19 @@ export function useEntrySession(deps: EntrySessionDeps) {
   async function editEntry(entry: Entry): Promise<void> {
     /* 已经在这个标签里开着就只切过去 —— 重读库会把那边的未保存改动冲掉 */
     deps.openInTab(entry)
-    deps.savedEntry.value = null
     await deps.run(() => deps.loadEntryDetails(entry.id))
     await deps.prefetch(entry.bodyMd)
   }
 
-  async function saveEntry(): Promise<boolean> {
-    if (saving || !deps.canSave.value) return false
-    const tab = deps.ensureActiveTab(deps.activeRoleId.value || null)
+  async function saveEntry(tab: EditorTab): Promise<void> {
     const submitted = deps.readDraft()
     const payload = { ...submitted, title: submitted.title.trim(), templateId: submitted.templateId || null }
-
-    saving = true
-    try {
-      return (await deps.run(async () => {
-        const entry = tab.entryId
-          ? await window.bridge.updateEntry({ entryId: tab.entryId, ...payload })
-          : await window.bridge.createEntry(payload)
-        deps.markSaved(tab.id, entry, submitted)
-        if (deps.editingEntryId.value === entry.id) {
-          deps.savedEntry.value = entry
-          deps.pendingFiles.value = []
-        }
-        await Promise.all([deps.loadEntries(), deps.loadSide()])
-        return true
-      })) ?? false
-    } finally {
-      saving = false
-    }
+    const entry = tab.entryId
+      ? await window.bridge.updateEntry({ entryId: tab.entryId, ...payload })
+      : await window.bridge.createEntry(payload)
+    deps.markSaved(tab.id, entry, submitted)
+    // 写入已完成。列表刷新各自独立，刷新失败不能改变保存结果。
+    await Promise.allSettled([deps.loadEntries(), deps.loadSide()])
   }
 
   return { newEntry, cancelEdit, editEntry, saveEntry }

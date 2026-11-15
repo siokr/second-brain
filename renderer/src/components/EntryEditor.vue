@@ -13,7 +13,9 @@ import { SECURITY_LABEL } from '../lib/format'
 import { roleColor } from '../lib/colors'
 import { renderMarkdown } from '../lib/markdown'
 import { attachmentCacheVersion, imageFilesFrom } from '../lib/clipboard-images'
+import { readBool, writeBool } from '../lib/storage'
 import { useEditorZoom } from '../composables/useEditorZoom'
+import type { SaveFeedback } from '../composables/useEditorSave'
 import FieldTable from './FieldTable.vue'
 import NavIcon from './NavIcon.vue'
 import SelectField, { type SelectOption } from './SelectField.vue'
@@ -30,9 +32,11 @@ const props = defineProps<{
   activeTemplate: Template | null
   canSave: boolean
   busy: boolean
+  saving: boolean
   editing: boolean
   branchName: string
-  savedTitle: string | null
+  dirty: boolean
+  saveFeedback: SaveFeedback | null
   /** 有选中条目时才允许开 inspector（没条目就没有附件/引用可看） */
   canInspect: boolean
   inspectorOpen: boolean
@@ -56,6 +60,16 @@ const emit = defineEmits<{
   (event: 'toggle-inspector'): void
 }>()
 
+const PROPS_OPEN_KEY = 'second-brain:editor-properties-open'
+const propertiesOpen = ref(readBool(PROPS_OPEN_KEY, false))
+const saveStatus = computed(() => {
+  if (props.saveFeedback?.failed) return props.saveFeedback.message
+  return props.dirty ? '未保存' : props.saveFeedback?.message
+})
+function toggleProperties(): void {
+  propertiesOpen.value = !propertiesOpen.value
+  writeBool(PROPS_OPEN_KEY, propertiesOpen.value)
+}
 const preview = ref(false)
 /* 编辑区缩放（#13）：只放大正文/预览，不动侧栏 */
 const { percent: zoomPercent, reset: resetZoom, onWheel: onEditorWheel } = useEditorZoom()
@@ -159,6 +173,9 @@ onBeforeUnmount(() => {
     <div class="ed-head">
       <input class="title-input bare" :value="title" placeholder="标题" maxlength="200" @input="onTitle" />
 
+      <span v-if="saveStatus" class="save-status" role="status">{{ saveStatus }}</span>
+      <button type="button" class="btn-primary" data-test="editor-save" :disabled="!canSave || busy" :aria-busy="saving" @click="emit('save')">{{ saving ? '保存中…' : '保存' }}</button>
+      <button type="button" class="ctl-btn head-btn" data-test="editor-properties-toggle" :title="propertiesOpen ? '收起属性' : '展开属性'" :aria-label="propertiesOpen ? '收起属性' : '展开属性'" :aria-expanded="propertiesOpen" @click="toggleProperties"><NavIcon name="chevron" :size="14" /></button>
       <button type="button" class="ctl-btn segbtn" :class="{ on: !preview }" @click="preview = false">编辑</button>
       <button type="button" class="ctl-btn segbtn" :class="{ on: preview }" @click="preview = true">预览</button>
 
@@ -223,7 +240,8 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="ed-meta">
+    <div v-show="propertiesOpen" class="ed-meta" data-test="editor-properties">
+      <span class="meta-label">角色</span>
       <button
         v-for="role in roles"
         :key="role.id"
@@ -236,6 +254,7 @@ onBeforeUnmount(() => {
         <i class="d" :style="{ background: roleColor(role) }" />{{ role.name }}
       </button>
 
+      <span class="meta-label">分支</span>
       <!-- 分支名：可点，唤出浮层树（U16） -->
       <button
         type="button"
@@ -290,16 +309,6 @@ onBeforeUnmount(() => {
       @update="(key, value) => emit('field-update', { key, value })"
     />
 
-    <!-- 动作条：全屏一个主要按钮（U14 四层分级） -->
-    <div class="actions">
-      <button type="button" class="btn-primary" :disabled="!canSave || busy" @click="emit('save')">
-        {{ busy ? '保存中…' : editing ? '保存修改' : '保存条目' }}
-      </button>
-      <span v-if="savedTitle && !editing" class="hint">已存：{{ savedTitle }}</span>
-      <span v-else-if="!editing" class="hint">正文可空，标题与分支必填</span>
-      <!-- 「改完点保存」和左边那个按钮说的是同一件事，删掉；删除藏在 ⋯ 里，那句留着 -->
-      <span v-else class="hint">删除在右上角 ⋯ 里</span>
-    </div>
   </section>
 </template>
 
@@ -316,7 +325,10 @@ onBeforeUnmount(() => {
   position: relative;
 }
 
+.save-status { color: var(--dim); font-size: var(--fs-sm); }
+
 .ed-head {
+  min-height: 28px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -530,15 +542,4 @@ onBeforeUnmount(() => {
   color: var(--accent);
 }
 
-.actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 0 0 auto;
-}
-
-.hint {
-  font-size: var(--fs-xs);
-  color: var(--dim);
-}
 </style>
