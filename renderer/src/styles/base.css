@@ -53,8 +53,9 @@
    * inspector 让出的宽度（U19）：
    * 编辑器 padding-right 与 inspector 自身宽度必须同步，
    * 否则正文会被盖住或留出空白。只在这里定义一次，两处都引这个变量。
+   * 960px 窗口分给检查器 200px，宽窗恢复 300px。
    */
-  --inspector-w: 300px;
+  --inspector-w: clamp(200px, calc(100vw - 760px), 300px);
 
   /*
    * ── 控件外观令牌（S14b · 用户选的「C 卡片感」）──────────────
@@ -110,6 +111,9 @@
 
   /* 左栏图标大小（用户 Q9：与字号分开调） */
   --icon-size: 17px;
+  --nav-collapsed-w: 53px;
+  --nav-row-h: 39px;
+  --nav-expanded-w: 153px;
 }
 
 * {

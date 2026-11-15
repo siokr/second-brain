@@ -1,4 +1,13 @@
+import { once } from 'node:events'
+
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+export async function stopElectron(child) {
+  if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return
+  const exited = once(child, 'exit', { signal: AbortSignal.timeout(5000) })
+  child.kill()
+  await exited
+}
 
 export async function connectToElectron(port, { acceptDialog } = {}) {
   let url
@@ -24,6 +33,7 @@ export async function connectToElectron(port, { acceptDialog } = {}) {
   let sequence = 0
   const pending = new Map()
   const consoleErrors = []
+  const consoleWarnings = []
   function send(method, params = {}) {
     return new Promise((resolve, reject) => {
       const id = ++sequence
@@ -49,8 +59,15 @@ export async function connectToElectron(port, { acceptDialog } = {}) {
       const details = message.params.exceptionDetails
       consoleErrors.push(details.exception?.description ?? details.text)
     }
-    if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') {
-      consoleErrors.push(message.params.args.map((arg) => arg.value ?? arg.description).join(' '))
+    if (message.method === 'Runtime.consoleAPICalled') {
+      const { type, args } = message.params
+      const line = args.map((arg) => arg.value ?? arg.description ?? arg.unserializableValue ?? '').join(' ')
+      if (type === 'error') consoleErrors.push(line)
+      if (type === 'warning' || type === 'warn') consoleWarnings.push(line)
+    }
+    if (message.method === 'Log.entryAdded') {
+      const { level, source, text } = message.params.entry
+      if (level === 'error' && source !== 'network') consoleErrors.push(`日志错误：${text}`)
     }
     if (message.method === 'Page.javascriptDialogOpening' && acceptDialog) {
       const accept = acceptDialog(message.params)
@@ -80,5 +97,5 @@ export async function connectToElectron(port, { acceptDialog } = {}) {
     return false
   }
 
-  return { close: () => socket.close(), consoleErrors, evaluate, send, waitFor }
+  return { close: () => socket.close(), consoleErrors, consoleWarnings, evaluate, send, waitFor }
 }

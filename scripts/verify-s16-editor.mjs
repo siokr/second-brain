@@ -90,14 +90,12 @@ const byText = (selector, name, label = null) =>
 const row = (scope, name) => byText(`${scope} .tree .row`, name, '.name')
 const card = (name) => byText('.side .card', name, '.ct')
 const tab = (name) => byText('[data-test="tabbar"] .tab', name, '.tab-label')
-const toggleTree = select('[data-test="tree-toggle"]')
 const saveButton = select('[data-test="editor-save"]')
 const editorTitle = select('.title-input')
 const editorBody = select('.body-input')
 const saveStatus = `${select('.save-status')}?.textContent`
 const activeTab = select('[data-test="tabbar"] .tab.on')
 const crumb = `${select('.side .crumbs .cur')}?.textContent.trim()`
-const tree = `${toggleTree}?.getAttribute('aria-expanded') === 'true'`
 
 async function ready(expression) {
   if (!(await waitFor(expression, 3500))) throw new Error(`等待界面超时：${expression}`)
@@ -122,7 +120,6 @@ async function fill(expression, value) {
 }
 
 async function browseBranch(name) {
-  if (!(await evaluate(tree))) await click(toggleTree)
   await click(row('.side', name))
   await ready(`${crumb} === ${q(name)}`)
 }

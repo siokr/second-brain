@@ -102,7 +102,7 @@ const activeNav = ref<NavKey>('memory')
 const paletteOpen = ref(false)
 /** 浮层树（U16）：列表模式下点「选择分支」唤出 */
 const floatTreeOpen = ref(false)
-/** 覆盖式 inspector（U19）：默认关闭，打开时让出 300px */
+/** 检查器（U19）：打开时编辑器让出检查器宽度 */
 const inspectorOpen = ref(false)
 
 /** 保险库状态与徽标（useVaultStatus.ts） */
@@ -116,8 +116,6 @@ const paletteTrigger = ref<HTMLElement | null>(null)
 
 /** 侧栏宽度（U14） */
 const sidebarWidth = computed(() => NAV_WIDTH[activeNav.value])
-/** 分支树默认折叠，由开关控制。 */
-const treeOpen = ref(false)
 const isVaultNav = computed(() => activeNav.value === 'vault')
 const isExportNav = computed(() => activeNav.value === 'export')
 const isSearchNav = computed(() => activeNav.value === 'search')
@@ -245,10 +243,6 @@ async function selectBranch(branchId: string): Promise<void> {
     await Promise.all([loadEntries(), loadSide()])
     await window.bridge.touchVisit('branch', branchId)
   })
-}
-
-async function pickBranch(branchId: string): Promise<void> {
-  if (branchId !== activeBranchId.value) await selectBranch(branchId)
 }
 
 /* ── S4.6 结构行为（U14–U20）────────────────────────────── */
@@ -680,12 +674,6 @@ async function onTreeApplied(firstBranchId: string | null): Promise<void> {
   })
 }
 
-/** 空状态里的「手动建第一个」：切到分支树并直接进入新建状态 */
-function startManualBranch(): void {
-  treeOpen.value = true
-  creatingBranch.value = true
-}
-
 /** AI 确认入库后：跳到条目所在分支并直接打开它 */
 async function onAiApplied(entry: Entry): Promise<void> {  await run(async () => {
     if (entry.primaryBranchId !== activeBranchId.value) {
@@ -756,10 +744,9 @@ onBeforeUnmount(() => {
           :active-branch-id="activeBranchId"
           :weights="branchWeights"
           :accent="accent"
-          :expanded="treeOpen"
           :creating="creatingBranch"
           :new-name="newBranchName"
-          @select="pickBranch"
+          @select="selectBranch"
           @toggle="toggleCollapse"
           @move="moveBranch"
           @rename="renameBranch"
@@ -777,7 +764,6 @@ onBeforeUnmount(() => {
             :sort-dir="sortDir"
             :accent="accent"
             :branch-count="branches.length"
-            :tree-open="treeOpen"
             @select="editEntry"
             @sort="toggleSort"
             @new="newEntry"
@@ -785,13 +771,12 @@ onBeforeUnmount(() => {
             @import="importOpen = true"
             @select-branch="selectBranch"
             @suggest-tree="treeSuggesterOpen = true"
-            @create-branch="startManualBranch"
-            @toggle-tree="treeOpen = !treeOpen"
+            @create-branch="creatingBranch = true"
           />
         </MemorySidebar>
       </aside>
 
-      <!-- 编辑器：inspector 打开时用 padding-right 让出 300px（U19：让出，不是盖上） -->
+      <!-- 编辑器：inspector 打开时用 padding-right 让出空间 -->
       <main class="center" :class="{ 'insp-open': inspectorOpen && !isGraphNav }">
         <!-- 关系视图占满整行（S12）：图要横向空间，280px 里画不出能读的树 -->
         <GraphPanel v-if="isGraphNav" @open-branch="openFromGraph" />

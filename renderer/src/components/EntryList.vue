@@ -28,8 +28,6 @@ const props = defineProps<{
    * 得给他两个能点的下一步：用 AI 起一棵树 / 手动建第一个。
    */
   branchCount?: number
-  /** 分支树是否展开（#9：合并后由这里控制折叠态） */
-  treeOpen?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -41,7 +39,6 @@ const emit = defineEmits<{
   (event: 'select-branch', branchId: string): void
   (event: 'suggest-tree'): void
   (event: 'create-branch'): void
-  (event: 'toggle-tree'): void
 }>()
 
 const SORT_LABEL: Record<'title' | 'updated' | 'fields', string> = {
@@ -63,41 +60,17 @@ function cycleSort(): void {
 
 <template>
   <div class="list-area" :class="variant ?? 'panel'">
-    <!--
-      面包屑 + 条数 + 展开分支树的箭头（#9 合并后）。
-      路径本身可点：点任意上级直接跳过去，不用展开树 —— 这是"少点两下"的关键。
-    -->
-    <nav class="crumbs" :style="{ '--role-accent': accent }">
-      <template v-for="(crumb, index) in path" :key="crumb.id">
-        <a v-if="index < path.length - 1" href="#" @click.prevent="emit('select-branch', crumb.id)">
+    <nav v-if="path.length > 1" class="branch-path" aria-label="上级分支">
+      <template v-for="(crumb, index) in path.slice(0, -1)" :key="crumb.id">
+        <span v-if="index > 0" class="sep" aria-hidden="true">/</span>
+        <a href="#" @click.prevent="emit('select-branch', crumb.id)">
           {{ crumb.name }}
         </a>
-        <span v-if="index < path.length - 1" class="sep">/</span>
       </template>
-      <span class="cur">{{ path[path.length - 1]?.name ?? '未选分支' }}</span>
-      <span class="spacer" />
-      <span class="count">{{ entries.length }} 条</span>
-      <button
-        type="button"
-        class="ctl-btn tree-toggle"
-        :class="{ on: treeOpen }"
-        data-test="tree-toggle"
-        :title="treeOpen ? '收起分支树' : '展开分支树（整理结构）'"
-        :aria-expanded="treeOpen"
-        @click="emit('toggle-tree')"
-      >
-        <NavIcon name="chevron" :size="10" class="chev" />
-      </button>
     </nav>
-
-    <!--
-      工具条（#6）：用户说导入和 AI 提取「不明显」——
-      原来三个 icon-only 按钮挤在排序后面，只能靠 tooltip 分辨谁是谁。
-      现在分两行：第一行只剩排序，第二行三个带文字的按钮各占一份宽度。
-      （展开分支树的入口只在面包屑行那个箭头上，不要在这里再放一个——
-      两个入口会让人不知道该点哪个。）
-    -->
-    <div class="tools-row">
+    <div class="crumbs" :style="{ '--role-accent': accent }">
+      <span class="cur" :title="path.at(-1)?.name">{{ path.at(-1)?.name ?? '未选分支' }}</span>
+      <span class="count">{{ entries.length }} 条</span>
       <button type="button" class="sort-btn" :title="`当前按${SORT_LABEL[sortKey]}，点击切换`" @click="cycleSort">
         按{{ SORT_LABEL[sortKey] }}{{ sortDir === 'desc' ? '↓' : '↑' }}
       </button>
@@ -209,22 +182,35 @@ function cycleSort(): void {
   white-space: nowrap;
 }
 
-.crumbs a {
-  color: var(--muted);
-  text-decoration: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.branch-path {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  padding: 5px 10px 2px;
+  overflow: auto hidden;
+  scrollbar-width: thin;
+  white-space: nowrap;
+  background: var(--panel);
+  font-size: var(--fs-sm);
 }
 
-.crumbs a:hover {
+.branch-path a {
+  flex: none;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.branch-path a:hover {
   color: var(--text);
 }
 
-.crumbs .sep {
+.branch-path .sep {
   color: var(--line-strong);
 }
 
 .crumbs .cur {
+  flex: 1;
+  min-width: 0;
   color: var(--role-accent, var(--text));
   font-weight: 500;
   overflow: hidden;
@@ -238,39 +224,8 @@ function cycleSort(): void {
   color: var(--dim);
 }
 
-/* 展开/收起分支树：默认指向上方（展开 = 树从上面下来），展开后翻转 */
-.crumbs .tree-toggle {
-  width: 22px;
-  height: 22px;
-  flex: 0 0 22px;
-}
-
-.crumbs .tree-toggle .chev {
-  transform: rotate(-90deg);
-  transition: transform 140ms;
-}
-
-.crumbs .tree-toggle.on .chev {
-  transform: rotate(90deg);
-}
-
-.crumbs .tree-toggle.on {
-  color: var(--accent);
-  background: var(--opt-on-bg);
-}
-
-.tools-row {
-  height: 30px;
-  flex: 0 0 30px;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0 6px 0 10px;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel);
-}
-
 .sort-btn {
+  flex: none;
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   color: var(--dim);
@@ -278,10 +233,6 @@ function cycleSort(): void {
 
 .sort-btn:hover {
   color: var(--text);
-}
-
-.spacer {
-  flex: 1;
 }
 
 /*

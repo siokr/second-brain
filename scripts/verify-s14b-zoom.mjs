@@ -25,29 +25,11 @@ export async function runEditorZoomChecks({ ev, sleep, check, waitFor, reload })
     }
   })()`
 
-  /*
-   * 前置：找到一条真的能打开的条目。
-   *
-   * 两个坑叠在一起：
-   * ① 前面几节可能把分支切走，而种子里只有部分分支有条目；
-   * ② **分支树可能未展开**，先确保分支行可点击 ——
-   *    每次都必须在点之前重新展开，否则循环从第二次开始就点不到东西。
-   */
-  const expandTree = `(() => {
-    if (!document.querySelector('.side .tree .row')) {
-      document.querySelector('[data-test="tree-toggle"]')?.click()
-    }
-  })()`
-
-  await ev(expandTree)
-  await sleep(500)
+  /* 前面几节可能切换过分支，从树里找一个有条目的分支。 */
   const names = await ev(`[...document.querySelectorAll('.side .tree .row .name')].map((el) => el.textContent.trim())`)
 
   let hasEntry = false
   for (const name of names) {
-    /* 每次都要先展开：点分支会收起树，不重新展开第二次就点不到 */
-    await ev(expandTree)
-    await sleep(350)
     const wanted = JSON.stringify(name)
     await ev(`(() => {
       const rows = [...document.querySelectorAll('.side .tree .row')]
@@ -150,11 +132,6 @@ export async function runEditorZoomChecks({ ev, sleep, check, waitFor, reload })
   const beforeReload = await ev(MEASURE)
   await reload()
   await sleep(900)
-  await ev(`(() => {
-    const toggle = document.querySelector('[data-test="tree-toggle"]')
-    if (toggle && !document.querySelector('.side .tree .row')) toggle.click()
-  })()`)
-  await sleep(400)
   await ev(`(() => { const rows = [...document.querySelectorAll('.side .tree .row')]; rows[0]?.click() })()`)
   await sleep(500)
   await ev(`document.querySelector('.side .card')?.click()`)

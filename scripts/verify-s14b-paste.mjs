@@ -28,7 +28,7 @@ export async function runPasteImageChecks({ ev, sleep, check, waitFor, reload })
   /* 树里挑一个真的有条目的分支：种子里条目挂在深层分支上，根分支通常是空的 */
   const picked = await ev(`(async () => {
     const rows = [...document.querySelectorAll('.side .tree .row')]
-    if (!rows.length) return { ok: false, reason: '树是折叠的' }
+    if (!rows.length) return { ok: false, reason: '没有分支行' }
     for (const row of rows) {
       const name = row.querySelector('.name')?.textContent ?? ''
       if (name.includes('抽卡')) {
@@ -41,23 +41,12 @@ export async function runPasteImageChecks({ ev, sleep, check, waitFor, reload })
   })()`)
   await sleep(700)
 
-  /* 树可能是折叠的：展开再选 */
-  if (!picked?.ok) {
-    await ev(`document.querySelector('[data-test="tree-toggle"]')?.click()`)
-    await sleep(500)
-    await ev(`(() => {
-      const rows = [...document.querySelectorAll('.side .tree .row')]
-      rows.find((r) => (r.querySelector('.name')?.textContent ?? '').includes('抽卡'))?.click()
-    })()`)
-    await sleep(700)
-  }
-
   const hasCards = await waitFor(`document.querySelectorAll('.side .card').length >= 1`, 6000)
   if (hasCards) {
     await ev(`document.querySelector('.side .card')?.click()`)
     await sleep(700)
   }
-  check('能打开一条已保存的条目（粘贴的前提）', hasCards === true, picked?.name ?? '')
+  check('能打开一条已保存的条目（粘贴的前提）', picked?.ok === true && hasCards === true, picked?.name ?? picked?.reason ?? '')
 
   /* ① 正文框是 textarea（粘贴事件才有地方挂） */
   const input = await ev(`(() => {
@@ -151,14 +140,9 @@ export async function runPasteImageChecks({ ev, sleep, check, waitFor, reload })
   await sleep(900)
   /*
    * 刷新后界面会回到默认分支（第一个根），而上面改的条目在深层分支 ——
-   * 所以这里要**重新走一遍"展开树 → 选抽卡 → 点卡片"**，
+   * 所以这里要重新选「抽卡」并打开条目卡片，
    * 否则验的是另一条条目的正文，看起来就像"渲染失败"（这已经是第三次栽在同一处）。
    */
-  await ev(`(() => {
-    const toggle = document.querySelector('[data-test="tree-toggle"]')
-    if (toggle && !document.querySelector('.side .tree .row')) toggle.click()
-  })()`)
-  await sleep(500)
   await ev(`(() => {
     const rows = [...document.querySelectorAll('.side .tree .row')]
     rows.find((r) => (r.querySelector('.name')?.textContent ?? '').includes('抽卡'))?.click()

@@ -27,22 +27,11 @@ export async function runEditorTabChecks({ ev, sleep, check, waitFor }) {
     }
   })()`
 
-  /*
-   * 前置：找到一个至少两条条目的分支。
-   * 如有需要，先展开分支树。
-   */
-  const EXPAND = `(() => {
-    if (!document.querySelector('.side .tree .row')) document.querySelector('[data-test="tree-toggle"]')?.click()
-  })()`
-
-  await ev(EXPAND)
-  await sleep(450)
+  /* 找到一个至少两条条目的分支。 */
   const names = await ev(`[...document.querySelectorAll('.side .tree .row .name')].map((el) => el.textContent.trim())`)
 
   let cards = false
   for (const name of names) {
-    await ev(EXPAND)
-    await sleep(350)
     const wanted = JSON.stringify(name)
     await ev(`(() => {
       const rows = [...document.querySelectorAll('.side .tree .row')]

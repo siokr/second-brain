@@ -15,12 +15,6 @@ const mutations = [
     expect: browseFailure
   },
   {
-    name: '点分支自动收起树',
-    from: ['async function pickBranch(branchId: string): Promise<void> {'],
-    to: ['async function pickBranch(branchId: string): Promise<void> {', '  treeOpen.value = false'],
-    expect: browseFailure
-  },
-  {
     name: '编辑器浮层选择改动浏览分支',
     from: ['function onFloatTreeSelect(branchId: string): void {', '  draft.primaryBranchId = branchId'],
     to: ['function onFloatTreeSelect(branchId: string): void {', '  void selectBranch(branchId)'],

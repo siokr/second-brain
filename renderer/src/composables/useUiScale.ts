@@ -41,6 +41,9 @@ function apply(): void {
   const root = document.documentElement
   root.style.setProperty('--ui-font', `${fontPx.value}px`)
   root.style.setProperty('--icon-size', `${iconPx.value}px`)
+  root.style.setProperty('--nav-collapsed-w', `${Math.max(48, iconPx.value + 36)}px`)
+  root.style.setProperty('--nav-row-h', `${Math.max(36, iconPx.value + 22)}px`)
+  root.style.setProperty('--nav-expanded-w', `${Math.max(152, iconPx.value + 136)}px`)
 }
 
 /* 启动时立刻应用一次，避免"先按默认渲染再跳一下" */

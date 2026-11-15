@@ -132,9 +132,7 @@ async function main() {
   await waitFor(`document.querySelectorAll('.card').length >= 1`)
   await sleep(600)
 
-  /* 先展开记忆栏树，再选分支。 */
-  await evaluate(`document.querySelector('.side [data-test="tree-toggle"]')?.click()`)
-  await sleep(350)
+  /* 从记忆栏的分支树选分支。 */
   await evaluate(`(() => {
     const rows = [...document.querySelectorAll('.side .tree .row')]
     rows.find((r) => (r.querySelector('.name')?.textContent ?? '').includes('抽卡'))?.click()
@@ -237,11 +235,6 @@ async function main() {
 
   /* ── 7. 分支块尺寸 ─────────────────────────────────── */
   await waitFor(`document.querySelectorAll('.card').length >= 1`)
-  await evaluate(`(() => {
-    const toggle = document.querySelector('.side [data-test="tree-toggle"]')
-    if (toggle?.getAttribute('aria-expanded') === 'false') toggle.click()
-  })()`)
-  await sleep(500)
   const treeWidth = await evaluate(`(() => {
     const tree = document.querySelector('.side .tree')
     const side = tree?.closest('.side')

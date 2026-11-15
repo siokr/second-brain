@@ -92,14 +92,13 @@ const byText = (selector, name, label = null) =>
 const row = (scope, name) => byText(`${scope} .tree .row`, name, '.name')
 const card = (name) => byText('.side .card', name, '.ct')
 const tab = (name) => byText('[data-test="tabbar"] .tab', name, '.tab-label')
-const toggleTree = select('[data-test="tree-toggle"]')
 const picker = select('[data-test="branch-picker"]')
 const saveButton = select('[data-test="editor-save"]')
 const editorTitle = select('.title-input')
 const editorBody = select('.body-input')
 const activeTab = select('[data-test="tabbar"] .tab.on')
 const crumb = `${select('.side .crumbs .cur')}?.textContent.trim()`
-const tree = `${toggleTree}?.getAttribute('aria-expanded') === 'true'`
+const tree = `${select('.side .tree-part')}?.getBoundingClientRect().height > 0`
 const activeBranch = `${select('.float-tree .row.on .name')}?.textContent.trim()`
 const visibleBranch = `${picker}?.textContent.trim()`
 
@@ -126,7 +125,6 @@ async function fill(expression, value) {
 }
 
 async function browseBranch(name) {
-  if (!(await evaluate(tree))) await click(toggleTree)
   await click(row('.side', name))
   await ready(`${crumb} === ${q(name)}`)
 }

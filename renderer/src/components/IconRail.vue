@@ -1,14 +1,15 @@
 <script setup lang="ts">
 /**
- * 左栏 56px 功能导航（U14）。
+ * 左侧功能导航。
  *
  * 从"角色切换"改成"模式切换"：VS Code 的 Activity Bar 放的是模式不是过滤器，
  * 角色本质是过滤器，改由命令面板（Ctrl+K）承担（U15）。
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { Role } from '@shared/domain'
 import { roleColor, roleInitial } from '../lib/colors'
-import { NAV_ITEMS, type NavItem, type NavKey } from '../lib/nav'
+import { NAV_ITEMS, type NavKey } from '../lib/nav'
+import { readBool, writeBool } from '../lib/storage'
 import NavIcon from './NavIcon.vue'
 
 const props = defineProps<{
@@ -31,21 +32,31 @@ const roleTitle = computed(() =>
   props.activeRole ? `切换角色（Ctrl+K）· 当前 ${props.activeRole.name}` : '新建或选择角色（Ctrl+K）'
 )
 
-/** 分组：记忆 / 树 ｜ 搜索 / 关系视图 ｜ 保险库 / 导出（U14 的分隔线位置） */
-/**
- * 分组：记忆 ｜ 搜索 / 关系视图 ｜ 保险库 / 导出
- * （合并后只剩 5 项：记忆自带树，不再单列「分支树」）
- */
-const groups = computed(() => [NAV_ITEMS.slice(0, 1), NAV_ITEMS.slice(1, 3), NAV_ITEMS.slice(3)])
+const groups = [NAV_ITEMS.slice(0, 1), NAV_ITEMS.slice(1, 3), NAV_ITEMS.slice(3)]
+const NAV_OPEN_KEY = 'second-brain:nav-expanded'
+const expanded = ref(readBool(NAV_OPEN_KEY, true))
+const toggleLabel = computed(() => expanded.value ? '收起功能导航' : '展开功能导航')
 
-/** tooltip 就是功能名。S4.6 时这里会拼「（切片名）」，全部落地后已无意义 */
-function navTitle(item: NavItem): string {
-  return item.label
+function toggleExpanded(): void {
+  expanded.value = !expanded.value
+  writeBool(NAV_OPEN_KEY, expanded.value)
 }
 </script>
 
 <template>
-  <nav class="rail" aria-label="功能导航">
+  <nav class="rail" :class="{ expanded }" aria-label="功能导航">
+    <button
+      type="button"
+      class="nav-btn nav-toggle"
+      data-test="nav-toggle"
+      :title="toggleLabel"
+      :aria-label="toggleLabel"
+      :aria-expanded="expanded"
+      @click="toggleExpanded"
+    >
+      <span class="nav-symbol"><NavIcon name="chevron" /></span>
+    </button>
+
     <template v-for="(group, index) in groups" :key="index">
       <div v-if="index > 0" class="sep" />
       <button
@@ -55,57 +66,101 @@ function navTitle(item: NavItem): string {
         class="nav-btn"
         :class="{ on: activeNav === item.key }"
         :data-nav="item.key"
-        :title="navTitle(item)"
+        :title="item.label"
+        :aria-label="item.label"
         :aria-current="activeNav === item.key ? 'page' : undefined"
         @click="emit('select-nav', item.key)"
       >
-        <NavIcon :name="item.icon" />
+        <span class="nav-symbol"><NavIcon :name="item.icon" /></span>
+        <span class="nav-label">{{ item.label }}</span>
       </button>
     </template>
 
     <div class="spacer" />
 
     <button type="button" class="nav-btn" title="设置" @click="emit('open-settings')">
-      <NavIcon name="settings" />
+      <span class="nav-symbol"><NavIcon name="settings" /></span>
+      <span class="nav-label">设置</span>
     </button>
 
     <button
       type="button"
       class="avatar-btn"
       :title="roleTitle"
+      :aria-label="roleTitle"
       aria-haspopup="dialog"
       data-test="role-avatar"
       @click="emit('open-palette')"
     >
-      <span class="avatar" :style="avatarStyle">{{ avatarLetter }}</span>
+      <span class="nav-symbol"><span class="avatar" :style="avatarStyle">{{ avatarLetter }}</span></span>
+      <span class="nav-label">{{ activeRole?.name ?? '选择角色' }}</span>
     </button>
   </nav>
 </template>
 
 <style scoped>
 .rail {
-  width: 56px;
-  flex: 0 0 56px;
+  --nav-inset: 6px;
+  --nav-symbol-w: calc(var(--nav-collapsed-w) - 2 * var(--nav-inset) - 1px);
+  --nav-width: var(--nav-collapsed-w);
+  width: var(--nav-width);
+  flex: 0 0 var(--nav-width);
   border-right: 1px solid var(--line);
   display: flex;
   flex-direction: column;
-  align-items: center;
-  padding: 8px 0;
-  gap: 4px;
+  align-items: stretch;
+  padding: 8px var(--nav-inset);
+  gap: calc(var(--icon-size) / 4);
   background: var(--panel);
 }
 
-.nav-btn {
+.rail.expanded {
+  --nav-width: var(--nav-expanded-w);
+}
+
+.nav-btn,
+.avatar-btn {
   position: relative;
-  width: 44px;
-  height: 40px;
+  min-width: 0;
+  height: var(--nav-row-h);
+  flex: 0 0 var(--nav-row-h);
   border-radius: 4px;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  padding: 0;
+  text-align: left;
   color: var(--dim);
 }
 
-.nav-btn:hover {
+.nav-symbol {
+  flex: 0 0 var(--nav-symbol-w);
+  display: grid;
+  place-items: center;
+}
+
+.nav-label {
+  display: none;
+}
+
+.expanded .nav-label {
+  display: block;
+  min-width: 0;
+  padding-right: var(--nav-inset);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav-toggle {
+  width: var(--nav-symbol-w);
+}
+
+.expanded .nav-toggle .nav-symbol {
+  transform: rotate(180deg);
+}
+
+.nav-btn:hover,
+.avatar-btn:hover {
   background: var(--panel-2);
   color: var(--text);
 }
@@ -118,38 +173,22 @@ function navTitle(item: NavItem): string {
 .nav-btn.on::before {
   content: '';
   position: absolute;
-  left: -6px;
-  top: 8px;
-  bottom: 8px;
+  left: calc(-1 * var(--nav-inset));
+  top: 20%;
+  bottom: 20%;
   width: 2px;
   border-radius: 2px;
   background: var(--accent);
 }
 
-/* 计划中：暗一档 + 右上角小点 */
-
 .sep {
-  width: 24px;
-  height: 1px;
+  flex: 0 0 1px;
   background: var(--line);
-  margin: 5px 0;
+  margin: calc(var(--icon-size) / 4) calc(var(--nav-inset) / 2);
 }
 
 .spacer {
   flex: 1;
-}
-
-.avatar-btn {
-  width: 40px;
-  height: 40px;
-  display: grid;
-  place-items: center;
-  border-radius: 4px;
-  margin-top: 2px;
-}
-
-.avatar-btn:hover {
-  background: var(--panel-2);
 }
 
 .avatar {
