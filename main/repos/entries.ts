@@ -12,6 +12,7 @@ import { camelize, camelizeAll, toParams } from '../db/rows'
 import { isSealed } from '../crypto/box'
 import { VaultError } from '../crypto/errors'
 import type { WeightRepo } from './weights'
+import { findActiveBranch } from './branches'
 import { parseMoveFields } from './entry-fields'
 import { ENTRY_FIELD_BODY, ENTRY_FIELD_TITLE, type EntryFieldCrypto } from './crypto'
 
@@ -335,10 +336,8 @@ export function createEntryRepo(
   }
 
   const repo: EntryRepo = {
-    create(input) {
-      const branch = db
-        .prepare('SELECT security FROM branch WHERE id = :id AND deleted_at IS NULL')
-        .get<{ security: SecurityLevel }>({ id: input.primaryBranchId })
+    create: (input) => db.transaction(() => {
+      const branch = findActiveBranch(db, input.primaryBranchId)
       if (!branch) throw new Error(`branch not found: ${input.primaryBranchId}`)
 
       const security = input.security ?? branch.security
@@ -359,28 +358,25 @@ export function createEntryRepo(
         ? storedFields(input.primaryBranchId, id, {}, input.fields ?? {}, true)
         : JSON.stringify(input.fields ?? {})
 
-      db.transaction(() => {
-        db.prepare(
-          `INSERT INTO entry (id, primary_branch_id, title, body_md, template_id, fields, security, created_at, updated_at)
-           VALUES (:id, :primaryBranchId, :title, :bodyMd, :templateId, :fields, :security, :ts, :ts)`
-        ).run(
-          toParams({
-            id,
-            primaryBranchId: input.primaryBranchId,
-            title,
-            bodyMd,
-            templateId: input.templateId ?? null,
-            fields: fieldsJson,
-            security,
-            ts
-          })
-        )
-        setRoles(id, roleIds)
-        weights.addRefIn('branch', input.primaryBranchId, 1)
-      })
-
+      db.prepare(
+        `INSERT INTO entry (id, primary_branch_id, title, body_md, template_id, fields, security, created_at, updated_at)
+         VALUES (:id, :primaryBranchId, :title, :bodyMd, :templateId, :fields, :security, :ts, :ts)`
+      ).run(
+        toParams({
+          id,
+          primaryBranchId: input.primaryBranchId,
+          title,
+          bodyMd,
+          templateId: input.templateId ?? null,
+          fields: fieldsJson,
+          security,
+          ts
+        })
+      )
+      setRoles(id, roleIds)
+      weights.addRefIn('branch', input.primaryBranchId, 1)
       return get(id) as Entry
-    },
+    }),
 
     get,
 
@@ -455,91 +451,85 @@ export function createEntryRepo(
       })
     },
 
-    update(id, patch) {
+    update: (id, patch) => db.transaction(() => {
       const current = getRaw(id)
       if (!current) throw new Error(`entry not found: ${id}`)
-      const currentView = get(id) as Entry
-      const keepHistory = historyChanged(currentView, patch)
 
       const branchId = patch.primaryBranchId ?? current.primaryBranchId
       const moving = branchId !== current.primaryBranchId
-      const branch = db
-        .prepare('SELECT security FROM branch WHERE id = :id AND deleted_at IS NULL')
-        .get<{ security: SecurityLevel }>({ id: branchId })
+      const branch = findActiveBranch(db, branchId)
       if (!branch) throw new Error(`branch not found: ${branchId}`)
+      const source = moving ? findActiveBranch(db, current.primaryBranchId) : branch
+      if (!source) throw new Error(`source branch not found: ${current.primaryBranchId}`)
+
       const security = patch.security ?? current.security
       assertSecurity(branch.security, security)
       const sensitive = isSensitiveLevel(security)
       if (moving) parseMoveFields(current.fields)
-      const source = moving ? db.prepare('SELECT security FROM branch WHERE id = :id')
-        .get<{ security: SecurityLevel }>({ id: current.primaryBranchId }) : branch
       if ((moving || security !== current.security) &&
-          (isSensitiveLevel(current.security) || (source && isSensitiveLevel(source.security))) &&
+          (isSensitiveLevel(current.security) || isSensitiveLevel(source.security)) &&
           !requireCrypto().isUnlocked()) {
         throw new VaultError('NO_KEY', '源分支尚未解锁，请先解锁保险库再移动或更改密级。')
       }
+      const currentView = hydrate(current)
       if (moving && currentView.locked) throw new VaultError('NO_KEY', '源分支未解锁或条目内容损坏，请先解锁；仍失败时先备份数据库。')
+      const keepHistory = historyChanged(currentView, patch)
 
       const title = storedText(branchId, id, ENTRY_FIELD_TITLE, current.title, moving ? patch.title ?? currentView.title : patch.title, sensitive)
       const bodyMd = storedText(branchId, id, ENTRY_FIELD_BODY, current.bodyMd, moving ? patch.bodyMd ?? currentView.bodyMd : patch.bodyMd, sensitive)
       const fieldsJson = storedFields(branchId, id, parseFields(current.fields), moving ? patch.fields ?? currentView.fields : patch.fields, sensitive)
 
       const ts = now()
-      db.transaction(() => {
-        if (keepHistory) insertHistory(current, ts)
-        if (moving) {
-          const histories = camelizeAll<EntryHistoryRow>(
-            db.prepare('SELECT * FROM entry_history WHERE entry_id = :entryId').all({ entryId: id })
-          )
-          for (const row of histories) {
-            parseMoveFields(row.fields)
-            const view = hydrateHistory(row, current.primaryBranchId)
-            if (view.locked) throw new VaultError('NO_KEY', '源分支未解锁或历史内容损坏，请先解锁；仍失败时先备份数据库。')
-            const historyTitle = storedText(branchId, id, ENTRY_FIELD_TITLE, row.title, view.title, sensitive)
-            const historyBody = storedText(branchId, id, ENTRY_FIELD_BODY, row.bodyMd, view.bodyMd, sensitive)
-            const historyFields = storedFields(branchId, id, {}, view.fields, sensitive)
-            db.prepare('UPDATE entry_history SET title = :title, body_md = :bodyMd, fields = :fields WHERE id = :id')
-              .run({ id: row.id, title: historyTitle, bodyMd: historyBody, fields: historyFields })
-          }
-          weights.addRefIn('branch', current.primaryBranchId, -1)
-          weights.addRefIn('branch', branchId, 1)
-        }
-        db.prepare(
-          `UPDATE entry
-              SET primary_branch_id = :branchId, title = :title, body_md = :bodyMd, template_id = :templateId,
-                  fields = :fields, security = :security, updated_at = :ts
-            WHERE id = :id`
-        ).run(
-          toParams({
-            id,
-            branchId,
-            title,
-            bodyMd,
-            templateId: patch.templateId === undefined ? current.templateId : patch.templateId,
-            fields: fieldsJson,
-            security,
-            ts
-          })
+      if (keepHistory) insertHistory(current, ts)
+      if (moving) {
+        const histories = camelizeAll<EntryHistoryRow>(
+          db.prepare('SELECT * FROM entry_history WHERE entry_id = :entryId').all({ entryId: id })
         )
-        if (patch.roleIds) setRoles(id, patch.roleIds)
-      })
-
+        for (const row of histories) {
+          parseMoveFields(row.fields)
+          const view = hydrateHistory(row, current.primaryBranchId)
+          if (view.locked) throw new VaultError('NO_KEY', '源分支未解锁或历史内容损坏，请先解锁；仍失败时先备份数据库。')
+          const historyTitle = storedText(branchId, id, ENTRY_FIELD_TITLE, row.title, view.title, sensitive)
+          const historyBody = storedText(branchId, id, ENTRY_FIELD_BODY, row.bodyMd, view.bodyMd, sensitive)
+          const historyFields = storedFields(branchId, id, {}, view.fields, sensitive)
+          db.prepare('UPDATE entry_history SET title = :title, body_md = :bodyMd, fields = :fields WHERE id = :id')
+            .run({ id: row.id, title: historyTitle, bodyMd: historyBody, fields: historyFields })
+        }
+        weights.addRefIn('branch', current.primaryBranchId, -1)
+        weights.addRefIn('branch', branchId, 1)
+      }
+      db.prepare(
+        `UPDATE entry
+            SET primary_branch_id = :branchId, title = :title, body_md = :bodyMd, template_id = :templateId,
+                fields = :fields, security = :security, updated_at = :ts
+          WHERE id = :id`
+      ).run(
+        toParams({
+          id,
+          branchId,
+          title,
+          bodyMd,
+          templateId: patch.templateId === undefined ? current.templateId : patch.templateId,
+          fields: fieldsJson,
+          security,
+          ts
+        })
+      )
+      if (patch.roleIds) setRoles(id, patch.roleIds)
       return get(id) as Entry
-    },
+    }),
 
-    softDelete(id) {
+    softDelete: (id) => db.transaction(() => {
       const current = getRaw(id)
       if (!current) return
       const ts = now()
-      db.transaction(() => {
-        db.prepare('UPDATE entry SET deleted_at = :ts, updated_at = :ts WHERE id = :id AND deleted_at IS NULL').run({
-          id,
-          ts
-        })
-        // 主路径移走，分支的"挂了多少条目"要跟着减；旁支引用各自在 ref 里维护
-        weights.addRefIn('branch', current.primaryBranchId, -1)
+      db.prepare('UPDATE entry SET deleted_at = :ts, updated_at = :ts WHERE id = :id AND deleted_at IS NULL').run({
+        id,
+        ts
       })
-    }
+      // 主路径移走，分支的"挂了多少条目"要跟着减；旁支引用各自在 ref 里维护
+      weights.addRefIn('branch', current.primaryBranchId, -1)
+    })
   }
   return repo
 }

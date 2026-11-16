@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { mock } from 'node:test'
 import { openAppDatabase } from '../main/db/index'
 import { VaultError } from '../main/crypto/errors'
 import { Vault } from '../main/crypto/vault'
@@ -8,6 +9,7 @@ import { VaultStore } from '../main/crypto/store'
 import { lazyEntryCrypto } from '../main/vault/entry-crypto'
 import type { EntryFieldCrypto } from '../main/repos/crypto'
 import type { FieldValue, SecurityLevel } from '../shared/domain'
+import { checkUnusedBranchKeys } from './fixtures/s16-branch-key-discard'
 
 let checks = 0
 function equal(a: unknown, b: unknown, message: string): void {
@@ -155,8 +157,41 @@ async function realVaultCheck(): Promise<void> {
     const role = roles.create({ name: '真实保险库' })
     const source = branches.create({ roleId: role.id, name: '敏感源', securityOverride: 'encrypted' })
     const target = branches.create({ roleId: role.id, name: '敏感目标', securityOverride: 'encrypted' })
-    vault = new Vault(new VaultStore(join(dir, 'vault')), app.db)
-    await vault.initialize('真实保险库测试密码')
+    const store = new VaultStore(join(dir, 'vault'))
+    const password = '真实保险库测试密码'
+    vault = new Vault(store, app.db)
+    await vault.initialize(password)
+    const fresh = branches.create({ roleId: role.id, name: '首次密封失败', securityOverride: 'encrypted' })
+    const readKey = () => app.db.prepare('SELECT crypto_ref AS key FROM branch WHERE id = :id').get({ id: fresh.id })?.key
+    const failedKeys: Buffer[] = []
+    const ensure = vault.ensureBranchKey.bind(vault)
+    const track = mock.method(vault, 'ensureBranchKey', (branchId: string) => {
+      const key = ensure(branchId)
+      if (branchId === fresh.id && failedKeys.length === 0) failedKeys.push(key)
+      return key
+    })
+    let failedCreate = false
+    try {
+      entries.create({ primaryBranchId: fresh.id, title: '角色外键失败', roleIds: ['missing-role'] })
+    } catch (error) {
+      if (!(error instanceof Error) || !error.message.includes('FOREIGN KEY')) throw error
+      failedCreate = true
+    } finally {
+      track.mock.restore()
+    }
+    equal(failedCreate, true, '首次加密后角色写入失败')
+    equal(readKey() === null, true, '首次加密写入失败时分支密钥也回滚')
+    equal(failedKeys[0]?.some((byte) => byte !== 0), true, '捕获到回滚前生成的真实分支密钥')
+    const retry = entries.create({ primaryBranchId: fresh.id, title: '重试加密' })
+    equal(typeof readKey(), 'string', '失败后重试时重新落盘分支密钥')
+    equal(failedKeys[0]?.every((byte) => byte === 0), true, '替换缓存时已擦除回滚的分支密钥')
+    vault.lock()
+    vault = new Vault(store, app.db)
+    await vault.unlock(password)
+    equal(entries.get(retry.id)?.title, '重试加密', '重试加密内容重开保险库后仍可解密')
+    const raced = branches.create({ roleId: role.id, name: '首次密钥写入竞争', securityOverride: 'encrypted' })
+    const blocked = branches.create({ roleId: role.id, name: '首次密钥写入被阻', securityOverride: 'encrypted' })
+    await checkUnusedBranchKeys(app.db, store, password, raced.id, blocked.id, equal)
     const entry = entries.create({ primaryBranchId: source.id, title: '旧版', fields: { empty: null } })
     entries.update(entry.id, { title: '新版', fields: { empty: null } })
     entries.update(entry.id, { primaryBranchId: target.id })

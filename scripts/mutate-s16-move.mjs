@@ -1,9 +1,6 @@
-import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const file = resolve(root, 'main/repos/entries.ts')
+import { compileVerification, verifyCompiled, withRestoredVerification } from './fixtures/s16-mutation-runner.mjs'
+
+const vault = 'main/crypto/vault.ts'
 const mutations = [
   { name: '忽略当前字段损坏', from: 'if (moving) parseMoveFields(current.fields)', to: 'void current.fields', expect: 'entry 字段损坏时拒绝移动' },
   { name: '忽略历史字段损坏', from: 'parseMoveFields(row.fields)', to: 'void row.fields', expect: 'history 字段损坏时拒绝移动' },
@@ -11,35 +8,79 @@ const mutations = [
   { name: '当前空值误判为锁定', from: 'const opened = crypto.openValue(branchId, entryId, key, stored)\n        if (opened === undefined) locked = true', to: 'const opened = crypto.openValue(branchId, entryId, key, stored)\n        if (opened === null || opened === undefined) locked = true', expect: '当前合法空值可读取' },
   { name: '历史空值误判为锁定', from: 'const opened = crypto.openValue(branchId, row.entryId, key, stored)\n        if (opened === undefined) locked = true', to: 'const opened = crypto.openValue(branchId, row.entryId, key, stored)\n        if (opened === null || opened === undefined) locked = true', expect: '历史合法空值可读取' },
   { name: '跳过普通历史重写', from: "db.prepare('UPDATE entry_history SET title = :title, body_md = :bodyMd, fields = :fields WHERE id = :id')", to: "if (Object.values(view.fields).includes(null)) db.prepare('UPDATE entry_history SET title = :title, body_md = :bodyMd, fields = :fields WHERE id = :id')", expect: '加密目标原始行不含明文' },
-  { name: '源权重提前写入事务外', from: '      db.transaction(() => {\n        if (keepHistory) insertHistory(current, ts)', to: "      if (moving) weights.addRefIn('branch', current.primaryBranchId, -1)\n      db.transaction(() => {\n        if (keepHistory) insertHistory(current, ts)", remove: "          weights.addRefIn('branch', current.primaryBranchId, -1)\n", expect: 'history 字段损坏全部回滚' }
+  {
+    name: '源权重提前写入事务外',
+    from: '    update: (id, patch) => db.transaction(() => {',
+    to: `    update(id, patch) {
+      const prior = getRaw(id)
+      if (prior && patch.primaryBranchId !== undefined && patch.primaryBranchId !== prior.primaryBranchId) {
+        weights.addRefIn('branch', prior.primaryBranchId, -1)
+      }
+      return db.transaction(() => {`,
+    end: '\n    }),\n\n    softDelete:',
+    close: '\n      })\n    },\n\n    softDelete:',
+    remove: "        weights.addRefIn('branch', current.primaryBranchId, -1)\n",
+    expect: 'entry 字段损坏全部回滚'
+  },
+  {
+    name: '重试时复用已回滚的分支密钥',
+    file: vault,
+    from: `    if (cached) {
+      if (cached.wrapped === wrapped) return cached.key
+      cached.key.fill(0)
+      this.branchKeys.delete(branchId)
+    }`,
+    to: '    if (cached) return cached.key',
+    expect: '失败后重试时重新落盘分支密钥'
+  },
+  {
+    name: '只从缓存移除失配密钥',
+    file: vault,
+    from: '      cached.key.fill(0)\n',
+    to: '',
+    expect: '替换缓存时已擦除回滚的分支密钥'
+  },
+  {
+    name: '条件写输掉竞争时遗留候选密钥',
+    file: vault,
+    from: 'if (this.branchKeys.get(branchId)?.key !== key) key.fill(0)',
+    to: 'if (!this.branchKeys.has(branchId)) key.fill(0)',
+    expect: '条件写竞争未采用的候选分支密钥已擦除'
+  },
+  {
+    name: '条件写抛错时遗留候选密钥',
+    file: vault,
+    from: 'if (this.branchKeys.get(branchId)?.key !== key) key.fill(0)',
+    to: 'if (this.branchKeys.has(branchId) && this.branchKeys.get(branchId)?.key !== key) key.fill(0)',
+    expect: '条件写失败的候选分支密钥已擦除'
+  }
 ]
-function verify() {
-  try {
-    execFileSync(process.execPath, [resolve(root, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.verify.json'], { cwd: root, encoding: 'utf8', stdio: 'pipe' })
-    return { ok: true, output: execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', 'out/verify/scripts/verify-s16-move.js'], { cwd: root, encoding: 'utf8', stdio: 'pipe' }) }
-  } catch (e) { return { ok: false, output: `${e.stdout ?? ''}${e.stderr ?? ''}` } }
-}
-let failed = false
-for (const mutation of mutations) {
-  const original = readFileSync(file, 'utf8')
-  const normalized = original.replaceAll('\r\n', '\n')
-  if (!normalized.includes(mutation.from) || (mutation.remove && !normalized.includes(mutation.remove))) throw new Error(`找不到变异点：${mutation.name}`)
-  try {
-    let modified = normalized.replace(mutation.from, mutation.to)
-    if (mutation.remove) modified = modified.replace(mutation.remove, '')
-    writeFileSync(file, modified)
-    const result = verify()
-    const caught = !result.ok && result.output.includes(mutation.expect)
-    console.log(`${caught ? '✓' : '✗'} ${mutation.name}`)
-    if (caught && mutation.name === '跳过普通历史重写') console.log(result.output.split('\n').find((line) => line.startsWith('Error: 断言失败：')))
-    if (!caught) { console.log(result.output); failed = true }
-  } finally { writeFileSync(file, original) }
-}
-const final = verify()
-console.log(final.output)
-if (!final.ok) failed = true
-console.log(`${failed ? '❌' : '✅'} S16 变异测试：${mutations.length} 条${failed ? '有遗漏' : '全部如期变红，源码已恢复并回绿'}`)
-if (failed) process.exitCode = 1
+const script = 'verify-s16-move.js'
+withRestoredVerification((withMutation) => {
+  for (const mutation of mutations) {
+    const target = mutation.file ?? 'main/repos/entries.ts'
+    withMutation(target, (source) => {
+      if ([mutation.from, mutation.remove, mutation.end].some((part) => part && !source.includes(part))) {
+        throw new Error(`找不到变异点：${mutation.name}`)
+      }
+      let modified = source.replace(mutation.from, mutation.to)
+      if (mutation.remove) modified = modified.replace(mutation.remove, '')
+      if (mutation.end) modified = modified.replace(mutation.end, mutation.close)
+      return modified
+    }, () => {
+      compileVerification()
+      const { status, output } = verifyCompiled(script)
+      const assertion = output.split(/\r?\n/).find((line) =>
+        line.startsWith('Error: 断言失败：') && line.includes(mutation.expect))
+      if (status !== 1 || !assertion) throw new Error(`未捕获变异：${mutation.name}\n${output}`)
+      console.log(`✓ ${mutation.name}\n${assertion}`)
+    })
+  }
+})
+const final = verifyCompiled(script)
+console.log(final.output.trimEnd())
+if (final.status !== 0) throw new Error('源码恢复后移动验收未通过')
+console.log(`✅ S16 变异测试：${mutations.length} 条全部如期变红，源码已恢复并回绿`)
 
 
 

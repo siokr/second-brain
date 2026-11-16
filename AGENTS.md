@@ -50,17 +50,18 @@
 ### 规则与拦截方式对照
 
 > 加规则时同步这张表。**有规则却没东西拦住 = 迟早重犯**，那就往强的一端提一档。
-> 完整 30 条在 `docs/enforcement.md`；这里只留最容易被违反的。
+> 完整 35 条在 `docs/enforcement.md`；这里只留最容易被违反的。
 
 | 规则 | 由什么拦住 |
 |---|---|
-| 交差前跑通测试 | `npm run verify`（2 个静态守卫 + 22 个切片验收） |
+| 交差前跑通测试 | `npm run verify`（2 个静态守卫 + 24 个切片验收） |
 | 界面改动要实拍截图 | `docs/assets/` 入库 + 四段式交差（人看） |
 | 断言必须真的会红 | `npm run mutate:s6` / `s12` / `s13` / `s81` …（把 bug 放回去） |
 | 判据按 prove-it 口径 | AGENTS §2 + `docs/collaborator-profile.md` §六 |
 | 不用推断替代用户原话 | `docs/collaborator-profile.md` §六规则 1 + 修订记录 |
 | 图标用 NavIcon / 按钮四层 / inspector 宽度单一来源 / 角色统计走 `roles:stats` / 下拉必须用 SelectField / 字号不许写死 px | `npm run check:layout`（6 条静态规则） |
 | KDF 异步、参数冻结、密文前缀单一、恢复码词表冻结 | `npm run check:crypto`（12 条静态规则） |
+| 分支关联写入锁后复核，引用与权重在同一事务内更新 | `npm run verify:s16:branch-race`（纳入总验收）与 `npm run mutate:s16:branch-race` |
 | 单文件不许超过 20KB | `.githooks/pre-commit` → `scripts/check-file-size.mjs` |
 
 ## 3. 没存档之前，不许大改代码
