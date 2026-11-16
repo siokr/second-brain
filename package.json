@@ -68,7 +68,8 @@
     "verify:s16:navigation": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning scripts/verify-s16-navigation.mjs",
     "mutate:s16:navigation": "node scripts/mutate-s16-navigation.mjs",
     "verify:s16:controls": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning scripts/verify-s16-controls.mjs",
-    "mutate:s16:controls": "node scripts/mutate-s16-controls.mjs"
+    "mutate:s16:controls": "node scripts/mutate-s16-controls.mjs",
+    "mutate:s16:theme": "node scripts/mutate-s16-theme.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.19.0",

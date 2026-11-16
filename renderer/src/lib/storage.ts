@@ -34,14 +34,19 @@ export function writeNumber(key: string, value: number): void {
   }
 }
 
+/** 读一个字符串，缺失或存储不可用时返回 null。 */
+export function readString(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
 /** 读一个限定取值范围的字符串（枚举类设置），不在白名单里就退回 fallback */
 export function readEnum<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
-  try {
-    const raw = window.localStorage.getItem(key)
-    return allowed.includes(raw as T) ? (raw as T) : fallback
-  } catch {
-    return fallback
-  }
+  const raw = readString(key)
+  return allowed.includes(raw as T) ? (raw as T) : fallback
 }
 
 export function writeEnum(key: string, value: string): void {

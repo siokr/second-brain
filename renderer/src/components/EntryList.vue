@@ -226,7 +226,7 @@ function pickSort(value: string): void {
 .crumbs .cur {
   flex: 1;
   min-width: 0;
-  color: var(--role-accent, var(--text));
+  color: color-mix(in srgb, var(--role-accent, var(--text)) 40%, var(--text));
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;

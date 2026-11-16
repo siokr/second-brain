@@ -26,13 +26,13 @@ const checks = []
 const fail = (rule, file, detail) => failures.push({ rule, file, detail })
 const pass = (rule, detail) => checks.push({ rule, detail })
 
-/** 递归收集 .vue / .css */
-function walk(dir) {
+/** 递归收集检查范围内的文件。 */
+function walk(dir, pattern = /\.(vue|css)$/) {
   const out = []
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry)
-    if (statSync(full).isDirectory()) out.push(...walk(full))
-    else if (/\.(vue|css)$/.test(entry)) out.push(full)
+    if (statSync(full).isDirectory()) out.push(...walk(full, pattern))
+    else if (pattern.test(entry)) out.push(full)
   }
   return out
 }
@@ -416,6 +416,23 @@ function inspectControl(node, file, inBranchRow = false) {
 for (const [rule, detail] of controlRules) {
   if (!failures.some(failure => failure.rule === rule)) pass(rule, detail)
 }
+
+const warmAccentRule = '渲染不使用旧暖金强调色'
+const warmAccent = /#(?:d8a657|e3b768)(?:[\da-f]{2})?\b|rgba?\(\s*216(?:\s*,\s*|\s+)166(?:\s*,\s*|\s+)87\b/gi
+// 只扫应用的渲染源码、入口模板和窗口配置。测试夹具与迁移注释可以引用旧颜色。
+const themeSources = [...walk(SRC, /\.(vue|css|ts)$/), join(ROOT, 'renderer/index.html'), join(ROOT, 'main/index.ts')]
+for (const file of themeSources) {
+  const raw = readFileSync(file, 'utf8')
+  let source = file.endsWith('.html')
+    ? raw.replace(/<!--[^]*?-->/g, '').replace(/\/\*[^]*?\*\//g, '')
+    : stripComments(raw)
+  if (rel(file) === 'renderer/src/lib/themes.ts') {
+    source = source.replace(/^\s*defineTheme\('warm', [^\n]*, '#d8a657', 'dark'\),$/m, '')
+  }
+  const matches = source.match(warmAccent)
+  if (matches) fail(warmAccentRule, rel(file), `改用主题令牌（发现 ${[...new Set(matches)].join(' / ')}）`)
+}
+if (!failures.some(failure => failure.rule === warmAccentRule)) pass(warmAccentRule, '强调色跟随当前主题')
 
 /* ── 输出 ──────────────────────────────────────────────── */
 console.log(`检查文件：${files.length} 个\n`)

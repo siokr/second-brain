@@ -1,6 +1,6 @@
 # 规则与拦截方式对照（完整表）
 
-> AGENTS.md §2 只留最容易被违反的 10 条；这里是全部 37 条。
+> AGENTS.md §2 只留最容易被违反的 11 条；这里是全部 38 条。
 > **加规则时两处都要同步。有规则却没东西拦住 = 迟早重犯，那就往强的一端提一档。**
 
 | 规则 | 由什么拦住 |
@@ -13,6 +13,7 @@
 | inspector 宽度单一来源 | `scripts/check-layout-guards.mjs` 规则 1 |
 | 按钮只用四层分级 | `scripts/check-layout-guards.mjs` 规则 2 |
 | 图标按钮有名称、旧实心样式不复活、分支操作集中到菜单、只读状态用文字或标记 | `npm run check:layout` + `npm run mutate:s16:controls` |
+| 纸白默认、旧主题偏好仅迁移一次、控件强调色跟随主题 | `npm run check:layout` + `npm run verify:s14b:ui` + `npm run mutate:s16:theme` |
 | 菜单不切换浏览分支，非空分支不发删除请求，仓储的最终检查和删除在同一写事务 | `npm run verify:s16:controls` + `npm run verify:s2` + `npm run mutate:s16:controls` |
 | 字符图标一律用 NavIcon | `scripts/check-layout-guards.mjs` 规则 3 |
 | 角色统计走 `roles:stats` | `scripts/check-layout-guards.mjs` 规则 4 |

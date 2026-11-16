@@ -260,7 +260,7 @@ function createWindow(): void {
     minHeight: 640,
     show: false,
     autoHideMenuBar: true,
-    backgroundColor: '#0e1013',
+    backgroundColor: '#f2f3f5', // 与渲染器首帧的纸白底色一致
     title: APP_NAME,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),

@@ -50,7 +50,7 @@
 ### 规则与拦截方式对照
 
 > 加规则时同步这张表。**有规则却没东西拦住 = 迟早重犯**，那就往强的一端提一档。
-> 完整 37 条在 `docs/enforcement.md`；这里只留最容易被违反的。
+> 完整 38 条在 `docs/enforcement.md`；这里只留最容易被违反的。
 
 | 规则 | 由什么拦住 |
 |---|---|
@@ -61,6 +61,7 @@
 | 不用推断替代用户原话 | `docs/collaborator-profile.md` §六规则 1 + 修订记录 |
 | 图标用 NavIcon / 按钮四层 / inspector 宽度单一来源 / 角色统计走 `roles:stats` / 下拉必须用 SelectField / 字号不许写死 px | `npm run check:layout` |
 | 图标按钮有名称 / 分支操作集中到菜单 / 只读状态用文字或标记 / 非空分支不发删除请求 | `npm run check:layout` / `npm run verify:s16:controls` / `npm run mutate:s16:controls` |
+| 纸白默认 / 旧主题偏好仅迁移一次 / 控件强调色跟随主题 | `npm run check:layout` / `npm run verify:s14b:ui` / `npm run mutate:s16:theme` |
 | KDF 异步、参数冻结、密文前缀单一、恢复码词表冻结 | `npm run check:crypto`（12 条静态规则） |
 | 分支关联写入锁后复核，引用与权重在同一事务内更新 | `npm run verify:s16:branch-race`（纳入总验收）与 `npm run mutate:s16:branch-race` |
 | 单文件不许超过 20KB | `.githooks/pre-commit` → `scripts/check-file-size.mjs` |

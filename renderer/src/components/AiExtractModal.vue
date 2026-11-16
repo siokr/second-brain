@@ -401,6 +401,6 @@ const securityOptions: SelectOption[] = SECURITY_LEVELS.map((level) => ({
 .error {
   margin: 0;
   font-size: var(--fs-md);
-  color: #f0b3b3;
+  color: var(--danger);
 }
 </style>

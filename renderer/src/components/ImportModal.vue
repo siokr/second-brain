@@ -324,7 +324,7 @@ async function discard(): Promise<void> {
 }
 
 .item.failed {
-  color: #e08585;
+  color: var(--danger);
 }
 
 .gap {
@@ -363,7 +363,7 @@ async function discard(): Promise<void> {
 }
 
 .meta em.err {
-  color: #e08585;
+  color: var(--danger);
 }
 
 .status {
@@ -382,7 +382,7 @@ async function discard(): Promise<void> {
 }
 
 .status.failed {
-  color: #e08585;
+  color: var(--danger);
 }
 
 
@@ -395,6 +395,6 @@ async function discard(): Promise<void> {
 .error {
   margin: 0;
   font-size: var(--fs-sm);
-  color: #f0b3b3;
+  color: var(--danger);
 }
 </style>

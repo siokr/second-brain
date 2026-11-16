@@ -130,7 +130,7 @@ const editorBranch = computed(() => branches.value.find((branch) => branch.id ==
 const activeTemplate = computed(
   () => templates.value.find((template) => template.id === draftTemplateId.value) ?? null
 )
-const accent = computed(() => (activeRole.value ? roleColor(activeRole.value) : '#d8a657'))
+const accent = computed(() => (activeRole.value ? roleColor(activeRole.value) : 'var(--accent)'))
 
 /** 树节点：深度 / 有子节点 / 折叠 / 是否同级最后 */
 const treeNodes = computed(() => buildTreeNodes(branches.value, collapsedIds.value))
