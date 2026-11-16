@@ -466,6 +466,60 @@ button {
   background: rgba(217, 122, 122, 0.12);
 }
 
+.ctl-menu-item.btn-danger {
+  padding: 6px 9px;
+  font-size: var(--fs-md);
+}
+
+.tool-button {
+  --tool-size: 28px;
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: var(--tool-size);
+  height: var(--tool-size);
+  border-radius: var(--ctl-radius);
+  padding: 0;
+}
+
+.btn-ghost.tool-button:hover:not(:disabled),
+.tool-button[aria-expanded='true'],
+.tool-button[aria-pressed='true'] {
+  background: var(--ctl-bg-hover);
+  color: var(--text);
+}
+
+.segmented {
+  display: inline-flex;
+  align-items: stretch;
+  padding: 2px;
+  gap: 2px;
+  background: var(--ctl-bg);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--ctl-radius);
+}
+
+.segmented > button {
+  padding: 3px 9px;
+  border-radius: calc(var(--ctl-radius) - 2px);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.segmented > button:hover {
+  background: var(--ctl-bg-hover);
+  color: var(--text);
+}
+
+.segmented > button[aria-pressed='true'] {
+  background: var(--opt-on-bg);
+  color: var(--accent);
+}
+
+.status-text {
+  color: var(--dim);
+}
+
 .btn-primary:disabled,
 .btn-secondary:disabled,
 .btn-ghost:disabled,

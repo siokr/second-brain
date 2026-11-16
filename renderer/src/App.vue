@@ -94,6 +94,7 @@ const aiBranchSensitive = computed(
 
 const creatingBranch = ref(false)
 const newBranchName = ref('')
+const creatingBranchParentId = ref<string | null>(null)
 
 /* ── S4.6 结构（U14–U20）────────────────────────────────── */
 /** 左栏当前选中的功能；侧栏内容由它决定，同时只显示一个面板 */
@@ -386,14 +387,20 @@ function toggleSort(key: 'title' | 'updated' | 'fields'): void {
   }
 }
 
-async function createBranch(name: string, inEditor = false): Promise<void> {
+function startCreateBranch(parentId = activeBranchId.value): void {
+  creatingBranchParentId.value = parentId || null
+  newBranchName.value = ''
+  creatingBranch.value = true
+}
+
+async function createBranch(name: string, parentId: string | null, inEditor = false): Promise<void> {
   const roleId = activeRoleId.value
   const tabId = activeTabId.value
   if (!roleId) return
   const branch = await run(() =>
     window.bridge.createBranch({
       roleId,
-      parentId: (inEditor ? editorBranchId.value : activeBranchId.value) || null,
+      parentId,
       name
     })
   )
@@ -401,6 +408,7 @@ async function createBranch(name: string, inEditor = false): Promise<void> {
   creatingBranch.value = false
   newBranchName.value = ''
   await run(async () => {
+    if (parentId) collapsedIds.value = collapsedIds.value.filter(id => id !== parentId)
     await loadBranches()
     if (inEditor) {
       if (activeTabId.value === tabId) onFloatTreeSelect(branch.id)
@@ -428,8 +436,14 @@ async function moveBranch(payload: { branchId: string; parentId: string | null }
 }
 
 async function deleteBranch(branch: Branch): Promise<void> {
-  if (!window.confirm(`删除分支「${branch.name}」？\n有子分支、条目或旁支引用时会被拒绝。`)) return
+  async function blocked(): Promise<boolean> {
+    const { childBranches, entries, sideRefs } = await window.bridge.branchImpact(branch.id)
+    if (!childBranches && !entries && !sideRefs) return false
+    error.value = `“${branch.name}”包含 ${childBranches} 个子分支、${entries} 条条目、${sideRefs} 个旁支引用，当前不能直接删除。`
+    return true
+  }
   await run(async () => {
+    if (await blocked() || !window.confirm(`“${branch.name}”是空分支。确定删除？`) || await blocked()) return
     await window.bridge.removeBranch(branch.id)
     if (activeBranchId.value === branch.id) activeBranchId.value = ''
     await loadBranches()
@@ -751,10 +765,10 @@ onBeforeUnmount(() => {
           @move="moveBranch"
           @rename="renameBranch"
           @delete="deleteBranch"
-          @start-create="creatingBranch = true"
+          @start-create="startCreateBranch"
           @cancel-create="creatingBranch = false"
           @update:new-name="newBranchName = $event"
-          @create="createBranch"
+          @create="createBranch($event, creatingBranchParentId)"
         >
           <EntryList
             :entries="sortedEntries"
@@ -771,7 +785,7 @@ onBeforeUnmount(() => {
             @import="importOpen = true"
             @select-branch="selectBranch"
             @suggest-tree="treeSuggesterOpen = true"
-            @create-branch="creatingBranch = true"
+            @create-branch="startCreateBranch()"
           />
         </MemorySidebar>
       </aside>
@@ -866,7 +880,7 @@ onBeforeUnmount(() => {
           @move="moveBranch"
           @rename="renameBranch"
           @delete="deleteBranch"
-          @create="createBranch($event, true)"
+          @create="(name, parentId) => createBranch(name, parentId, true)"
         />
         </template>
       </main>

@@ -173,12 +173,14 @@ onBeforeUnmount(() => {
     <div class="ed-head">
       <input class="title-input bare" :value="title" placeholder="标题" maxlength="200" @input="onTitle" />
 
-      <span v-if="saveStatus" class="save-status" role="status">{{ saveStatus }}</span>
+      <span v-if="saveStatus" class="save-status status-text" role="status">{{ saveStatus }}</span>
       <div class="ed-actions">
         <button type="button" class="btn-primary" data-test="editor-save" :disabled="!canSave || busy" :aria-busy="saving" @click="emit('save')">{{ saving ? '保存中…' : '保存' }}</button>
-        <button type="button" class="ctl-btn head-btn" data-test="editor-properties-toggle" :title="propertiesOpen ? '收起属性' : '展开属性'" :aria-label="propertiesOpen ? '收起属性' : '展开属性'" :aria-expanded="propertiesOpen" @click="toggleProperties"><NavIcon name="chevron" :size="14" /></button>
-        <button type="button" class="ctl-btn segbtn" :class="{ on: !preview }" @click="preview = false">编辑</button>
-        <button type="button" class="ctl-btn segbtn" :class="{ on: preview }" @click="preview = true">预览</button>
+        <button type="button" class="btn-ghost tool-button" data-test="editor-properties-toggle" :title="propertiesOpen ? '收起属性' : '展开属性'" :aria-label="propertiesOpen ? '收起属性' : '展开属性'" :aria-expanded="propertiesOpen" @click="toggleProperties"><NavIcon name="chevron" :size="14" /></button>
+        <div class="segmented" role="group" aria-label="编辑模式">
+          <button type="button" :aria-pressed="!preview" @click="preview = false">编辑</button>
+          <button type="button" :aria-pressed="preview" @click="preview = true">预览</button>
+        </div>
 
         <!--
           编辑区缩放（#13）：点一下复位。倍率直接写在按钮上，
@@ -186,7 +188,7 @@ onBeforeUnmount(() => {
         -->
         <button
           type="button"
-          class="ctl-btn head-btn zoom-btn"
+          class="btn-ghost zoom-btn"
           :class="{ zoomed: zoomPercent !== 100 }"
           data-test="zoom-reset"
           :title="`正文缩放 ${zoomPercent}%（Ctrl + 滚轮调整，点击复位）`"
@@ -197,8 +199,7 @@ onBeforeUnmount(() => {
 
         <button
           type="button"
-          class="ctl-btn head-btn"
-          :class="{ on: inspectorOpen }"
+          class="btn-ghost tool-button"
           :disabled="!canInspect"
           :title="canInspect ? (inspectorOpen ? '收起附件与引用（Esc）' : '展开附件与引用') : '先保存或选中一条条目'"
           :aria-pressed="inspectorOpen"
@@ -211,7 +212,7 @@ onBeforeUnmount(() => {
         <div ref="menuWrap" class="menu-wrap">
           <button
             type="button"
-            class="ctl-btn head-btn"
+            class="btn-ghost tool-button"
             title="更多"
             aria-haspopup="menu"
             :aria-expanded="menuOpen"
@@ -330,7 +331,6 @@ onBeforeUnmount(() => {
 .save-status {
   min-width: 0;
   overflow-wrap: anywhere;
-  color: var(--dim);
   font-size: var(--fs-sm);
 }
 
@@ -363,6 +363,8 @@ onBeforeUnmount(() => {
  * 它是"告知当前倍率 + 复位"，不是主操作。
  */
 .zoom-btn {
+  height: 28px;
+  background: var(--ctl-bg);
   width: auto;
   min-width: 44px;
   padding: 0 6px;
@@ -392,40 +394,6 @@ onBeforeUnmount(() => {
 .title-input::placeholder {
   color: var(--dim);
   font-weight: 500;
-}
-
-/*
- * 右上角的「编辑 / 预览」分段按钮：用户说「右上角按钮也没改」。
- * 之前是 10px 字 + 2px 7px 内边距的细边框小按钮，比新的控件小一截。
- * 材质（底色 / 圆角 / hover）来自 base.css 的 .ctl-btn，这里只留尺寸与选中态。
- */
-.segbtn {
-  height: 28px;
-  font-size: var(--fs-md);
-  padding: 0 11px;
-}
-
-.segbtn.on {
-  color: var(--accent);
-  border-color: var(--accent-line);
-  background: var(--opt-on-bg);
-}
-
-/* 面板开关 / 更多：28px，与列表头图标按钮一致 */
-.head-btn {
-  width: 28px;
-  height: 28px;
-  flex: 0 0 28px;
-}
-
-.head-btn.on {
-  color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.head-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
 }
 
 /*

@@ -86,11 +86,11 @@ function cancel(): void {
         :title="labelOf(tab)"
         @click="emit('activate', tab.id)"
       >
-        <span v-if="isDirty(tab.id)" class="dot" aria-label="有未保存改动" />
+        <span v-if="isDirty(tab.id)" class="dot status-text" aria-label="有未保存改动" />
         <span class="tab-label">{{ labelOf(tab) }}</span>
         <button
           type="button"
-          class="tab-x"
+          class="btn-ghost tool-button tab-x"
           :title="`关闭 ${labelOf(tab)}`"
           :aria-label="`关闭 ${labelOf(tab)}`"
           @click.stop="requestClose(tab.id)"
@@ -108,13 +108,13 @@ function cancel(): void {
       <span class="ask-text">
         「{{ labelOf(askingTab) }}」有未保存的改动
       </span>
-      <button type="button" class="ctl-btn askbtn primary" data-test="tab-save-close" @click="saveThenClose">
+      <button type="button" class="btn-primary askbtn" data-test="tab-save-close" @click="saveThenClose">
         保存后关闭
       </button>
-      <button type="button" class="ctl-btn askbtn danger" data-test="tab-discard-close" @click="discard">
+      <button type="button" class="btn-danger askbtn" data-test="tab-discard-close" @click="discard">
         放弃改动
       </button>
-      <button type="button" class="ctl-btn askbtn" data-test="tab-cancel-close" @click="cancel">取消</button>
+      <button type="button" class="btn-secondary askbtn" data-test="tab-cancel-close" @click="cancel">取消</button>
     </div>
   </div>
 </template>
@@ -185,19 +185,7 @@ function cancel(): void {
 }
 
 .tab-x {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  border-radius: 3px;
-  color: var(--dim);
-  flex: 0 0 auto;
-}
-
-.tab-x:hover {
-  background: var(--ctl-bg-hover);
-  color: var(--text);
+  --tool-size: 16px;
 }
 
 .ask {
@@ -230,19 +218,4 @@ function cancel(): void {
   flex: 0 0 auto;
 }
 
-.askbtn.primary {
-  color: var(--accent);
-  border-color: var(--accent-line);
-  background: var(--accent-faint);
-}
-
-.askbtn.danger {
-  color: var(--danger);
-  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
-}
-
-.askbtn.danger:hover {
-  background: color-mix(in srgb, var(--danger) 18%, transparent);
-}
 </style>

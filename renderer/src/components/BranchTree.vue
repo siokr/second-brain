@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { NAME_MAX_CHARS, type Branch } from '@shared/domain'
 import type { BranchNode } from '../lib/tree'
+import BranchMenu from './BranchMenu.vue'
 import NavIcon from './NavIcon.vue'
 
 const props = defineProps<{
@@ -25,7 +26,7 @@ const emit = defineEmits<{
   (event: 'move', payload: { branchId: string; parentId: string | null }): void
   (event: 'rename', payload: { branchId: string; name: string }): void
   (event: 'delete', branch: Branch): void
-  (event: 'start-create'): void
+  (event: 'start-create', parentId?: string): void
   (event: 'cancel-create'): void
   (event: 'create', name: string): void
   (event: 'update:newName', value: string): void
@@ -35,7 +36,9 @@ const draggedId = ref('')
 const dropTargetId = ref<string | null>(null)
 const editingId = ref('')
 const editingName = ref('')
+const menuBranchId = ref('')
 const newInput = ref<HTMLInputElement | null>(null)
+const renameInput = ref<HTMLInputElement[]>([])
 
 const isFloat = computed(() => props.variant === 'float')
 
@@ -59,7 +62,21 @@ function dropOn(parentId: string | null): void {
 function startRename(branch: Branch): void {
   editingId.value = branch.id
   editingName.value = branch.name
+  void nextTick(() => {
+    const input = renameInput.value[0]
+    input?.focus()
+    input?.select()
+  })
 }
+
+function setMenu(branchId: string, open: boolean): void {
+  if (open) menuBranchId.value = branchId
+  else if (menuBranchId.value === branchId) menuBranchId.value = ''
+}
+
+watch(() => props.nodes, (nodes) => {
+  if (!nodes.some(node => node.branch.id === menuBranchId.value)) menuBranchId.value = ''
+})
 
 function commitRename(): void {
   const branchId = editingId.value
@@ -127,7 +144,7 @@ function commitOrCancel(): void {
       <span>分支</span>
       <span class="head-right">
         <span class="hint">拖拽移动</span>
-        <button type="button" class="add" title="新建分支（建在当前选中分支下）" @click="emit('start-create')">
+        <button type="button" class="btn-ghost tool-button add" title="新建分支（建在当前选中分支下）" @click="emit('start-create')">
           <NavIcon name="plus" :size="12" />
         </button>
       </span>
@@ -164,15 +181,17 @@ function commitOrCancel(): void {
         @dragleave="dropTargetId = null"
         @drop.prevent.stop="dropOn(node.branch.id)"
         @click="emit('select', node.branch.id)"
+        @contextmenu.prevent="setMenu(node.branch.id, true)"
       >
         <span v-for="level in node.depth" :key="level" class="guide" :class="{ last: node.isLast }" />
 
         <button
           v-if="node.hasChildren"
           type="button"
-          class="chev"
+          class="btn-ghost tool-button chev"
           :class="{ open: !node.collapsed }"
           :title="node.collapsed ? '展开' : '收起'"
+          :aria-expanded="!node.collapsed"
           @click.stop="emit('toggle', node.branch.id)"
         >
           <NavIcon name="chevron" :size="9" />
@@ -181,15 +200,22 @@ function commitOrCancel(): void {
 
         <input
           v-if="editingId === node.branch.id"
+          ref="renameInput"
           v-model="editingName"
           class="rename"
           :maxlength="NAME_MAX_CHARS"
           @click.stop
+          @contextmenu.stop
           @keydown.enter.prevent="commitRename"
           @keydown.esc.prevent="editingId = ''"
           @blur="commitRename"
         />
-        <span v-else class="name">{{ node.branch.name }}</span>
+        <button
+          v-else
+          type="button"
+          class="name"
+          :aria-current="node.branch.id === activeBranchId ? 'true' : undefined"
+        >{{ node.branch.name }}</button>
 
         <span v-if="node.branch.security !== 'public'" class="lock" title="加密分支"><NavIcon name="lock" :size="10" /></span>
 
@@ -197,14 +223,14 @@ function commitOrCancel(): void {
           <span class="track"><i :style="{ width: percent(node.branch.id) }" /></span>
         </span>
 
-        <span class="tools">
-          <button type="button" title="重命名" @click.stop="startRename(node.branch)">
-            <NavIcon name="pencil" :size="11" />
-          </button>
-          <button type="button" title="删除" @click.stop="emit('delete', node.branch)">
-            <NavIcon name="close" :size="11" />
-          </button>
-        </span>
+        <BranchMenu
+          :branch="node.branch"
+          :active="menuBranchId === node.branch.id"
+          @update:active="setMenu(node.branch.id, $event)"
+          @create-child="emit('start-create', $event.id)"
+          @rename="startRename"
+          @delete="emit('delete', $event)"
+        />
       </div>
 
       <div
@@ -273,22 +299,8 @@ function commitOrCancel(): void {
   font-size: var(--fs-xs);
 }
 
-/* 新建分支按钮：用户说「太小太不明显」。18px 描边 → 24px 带底色，和列表头的按钮同一套 */
 .add {
-  width: 24px;
-  height: 24px;
-  display: grid;
-  place-items: center;
-  border: 1px solid transparent;
-  border-radius: var(--ctl-radius);
-  background: var(--ctl-bg);
-  color: var(--muted);
-}
-
-.add:hover {
-  background: var(--ctl-bg-hover);
-  color: var(--accent);
-  border-color: var(--accent-line);
+  --tool-size: 24px;
 }
 
 .new-row {
@@ -385,8 +397,9 @@ function commitOrCancel(): void {
 }
 
 .chev {
-  width: 12px;
-  flex: 0 0 12px;
+  --tool-size: 20px;
+  width: var(--tool-size);
+  flex: 0 0 var(--tool-size);
   display: grid;
   place-items: center;
   color: var(--dim);
@@ -395,7 +408,7 @@ function commitOrCancel(): void {
   line-height: 1;
 }
 
-.chev.open {
+.chev.open svg {
   transform: rotate(90deg);
 }
 
@@ -415,6 +428,8 @@ function commitOrCancel(): void {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--fs-md);
+  text-align: left;
+  padding: 0;
 }
 
 .row.on .name {
@@ -460,36 +475,6 @@ function commitOrCancel(): void {
   height: 100%;
   background: var(--role-accent);
   opacity: 0.7;
-}
-
-.tools {
-  display: none;
-  gap: 1px;
-  flex: 0 0 auto;
-}
-
-.row:hover .tools {
-  display: flex;
-}
-
-.row:hover .heat {
-  display: none;
-}
-
-/* 行内动作（改名 / 删除）：只在 hover 时出现，但要有能点的面积和 hover 底色 */
-.tools button {
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
-  color: var(--dim);
-  padding: 0;
-}
-
-.tools button:hover {
-  background: var(--ctl-bg-hover);
-  color: var(--accent);
 }
 
 .root-drop {

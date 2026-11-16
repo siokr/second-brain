@@ -66,7 +66,9 @@
     "verify:s16:editor": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/verify-s16-editor.mjs",
     "mutate:s16:editor": "node scripts/mutate-s16-editor.mjs",
     "verify:s16:navigation": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning scripts/verify-s16-navigation.mjs",
-    "mutate:s16:navigation": "node scripts/mutate-s16-navigation.mjs"
+    "mutate:s16:navigation": "node scripts/mutate-s16-navigation.mjs",
+    "verify:s16:controls": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning scripts/verify-s16-controls.mjs",
+    "mutate:s16:controls": "node scripts/mutate-s16-controls.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.19.0",

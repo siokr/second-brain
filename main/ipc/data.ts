@@ -181,6 +181,10 @@ export function registerDataIpc(options: DataIpcOptions): void {
     return repos().branches.move(text(payload?.branchId, 'branchId', 64), payload?.parentId ?? null)
   })
 
+  ipcMain.handle(IPC.BRANCHES_IMPACT, (_event, branchId: string) => {
+    return repos().branches.impact(text(branchId, 'branchId', 64))
+  })
+
   ipcMain.handle(IPC.BRANCHES_REMOVE, (_event, branchId: string) => {
     repos().branches.remove(text(branchId, 'branchId', 64))
   })

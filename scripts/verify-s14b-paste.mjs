@@ -154,7 +154,7 @@ export async function runPasteImageChecks({ ev, sleep, check, waitFor, reload })
     ;(target ?? cards[0])?.click()
   })()`)
   await sleep(800)
-  await ev(`document.querySelectorAll('.ed-head .segbtn')[1]?.click()`)
+  await ev(`document.querySelector('.ed-head .segmented button:last-child')?.click()`)
 
   const shown = await waitFor(`document.querySelectorAll('.preview img').length >= 1`, 8000)
   /*
@@ -180,7 +180,7 @@ export async function runPasteImageChecks({ ev, sleep, check, waitFor, reload })
   check('图片真的解码出来了（不是裂图）', decoded === true && img?.natural !== '0x0', img?.natural ?? '0x0')
 
   /* ⑤ 编辑态保留原始标记，用户能手工改 */
-  await ev(`document.querySelectorAll('.ed-head .segbtn')[0]?.click()`)
+  await ev(`document.querySelector('.ed-head .segmented button:first-child')?.click()`)
   await sleep(300)
   const editing = await ev(`document.querySelector('.body-input')?.value ?? ''`)
   check(

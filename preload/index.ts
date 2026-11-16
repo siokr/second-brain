@@ -16,6 +16,7 @@ const bridge: BridgeApi = {
   createBranch: (input) => ipcRenderer.invoke(IPC.BRANCHES_CREATE, input),
   renameBranch: (input) => ipcRenderer.invoke(IPC.BRANCHES_RENAME, input),
   moveBranch: (input) => ipcRenderer.invoke(IPC.BRANCHES_MOVE, input),
+  branchImpact: (branchId) => ipcRenderer.invoke(IPC.BRANCHES_IMPACT, branchId),
   removeBranch: (branchId) => ipcRenderer.invoke(IPC.BRANCHES_REMOVE, branchId),
   branchWeights: (roleId) => ipcRenderer.invoke(IPC.BRANCH_WEIGHTS, roleId),
 

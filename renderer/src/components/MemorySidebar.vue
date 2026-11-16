@@ -21,7 +21,7 @@ const emit = defineEmits<{
   (event: 'move', payload: { branchId: string; parentId: string | null }): void
   (event: 'rename', payload: { branchId: string; name: string }): void
   (event: 'delete', branch: Branch): void
-  (event: 'start-create'): void
+  (event: 'start-create', parentId?: string): void
   (event: 'cancel-create'): void
   (event: 'update:new-name', value: string): void
   (event: 'create', name: string): void
@@ -99,7 +99,7 @@ const treeStyle = computed(() => ({ height: `${treeHeight.value}px` }))
         @move="emit('move', $event)"
         @rename="emit('rename', $event)"
         @delete="emit('delete', $event)"
-        @start-create="emit('start-create')"
+        @start-create="emit('start-create', $event)"
         @cancel-create="emit('cancel-create')"
         @update:new-name="emit('update:new-name', $event)"
         @create="emit('create', $event)"

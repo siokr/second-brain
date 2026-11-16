@@ -9,6 +9,7 @@
 import type { Branch, Entry } from '@shared/domain'
 import { SECURITY_CLASS, SECURITY_LABEL, fieldCount, formatShortDate } from '../lib/format'
 import NavIcon from './NavIcon.vue'
+import SelectField from './SelectField.vue'
 
 const props = defineProps<{
   entries: Entry[]
@@ -41,20 +42,15 @@ const emit = defineEmits<{
   (event: 'create-branch'): void
 }>()
 
-const SORT_LABEL: Record<'title' | 'updated' | 'fields', string> = {
-  title: '标题',
-  updated: '修改时间',
-  fields: '字段数'
-}
+const sortOptions = [
+  { value: 'updated', label: '修改时间' },
+  { value: 'title', label: '标题' },
+  { value: 'fields', label: '字段数' }
+] as const
 
-function isActive(key: 'title' | 'updated' | 'fields'): boolean {
-  return props.sortKey === key
-}
-
-function cycleSort(): void {
-  const order: ('updated' | 'title' | 'fields')[] = ['updated', 'title', 'fields']
-  const index = order.indexOf(props.sortKey as 'updated' | 'title' | 'fields')
-  emit('sort', order[(index + 1) % order.length] ?? 'updated')
+function pickSort(value: string): void {
+  const option = sortOptions.find(option => option.value === value)
+  if (option && option.value !== props.sortKey) emit('sort', option.value)
 }
 </script>
 
@@ -70,22 +66,36 @@ function cycleSort(): void {
     </nav>
     <div class="crumbs" :style="{ '--role-accent': accent }">
       <span class="cur" :title="path.at(-1)?.name">{{ path.at(-1)?.name ?? '未选分支' }}</span>
-      <span class="count">{{ entries.length }} 条</span>
-      <button type="button" class="sort-btn" :title="`当前按${SORT_LABEL[sortKey]}，点击切换`" @click="cycleSort">
-        按{{ SORT_LABEL[sortKey] }}{{ sortDir === 'desc' ? '↓' : '↑' }}
+      <span class="count status-text">{{ entries.length }} 条</span>
+      <SelectField
+        class="sort-key"
+        :model-value="sortKey"
+        :options="[...sortOptions]"
+        variant="pill"
+        aria-label="排序依据"
+        @update:model-value="pickSort"
+      />
+      <button
+        type="button"
+        class="btn-ghost sort-btn"
+        aria-label="降序排列"
+        :aria-pressed="sortDir === 'desc'"
+        @click="emit('sort', sortKey)"
+      >
+        {{ sortDir === 'desc' ? '降序' : '升序' }}
       </button>
     </div>
 
     <div class="action-row">
-      <button type="button" class="ctl-btn action-btn" data-test="act-import" @click="emit('import')">
+      <button type="button" class="btn-secondary action-btn" data-test="act-import" @click="emit('import')">
         <NavIcon name="import" :size="13" />
         <span>导入</span>
       </button>
-      <button type="button" class="ctl-btn action-btn" data-test="act-ai" @click="emit('ai')">
+      <button type="button" class="btn-secondary action-btn" data-test="act-ai" @click="emit('ai')">
         <NavIcon name="ai" :size="13" />
         <span>AI 提取</span>
       </button>
-      <button type="button" class="ctl-btn action-btn accent" data-test="act-new" @click="emit('new')">
+      <button type="button" class="action-btn" :class="entries.length ? 'btn-primary' : 'btn-secondary'" data-test="act-new" @click="emit('new')">
         <NavIcon name="plus" :size="13" />
         <span>新建</span>
       </button>
@@ -104,10 +114,10 @@ function cycleSort(): void {
       >
         <span class="ct" :title="entry.title">{{ entry.title }}</span>
         <span class="cm">
-          <span class="mono">{{ formatShortDate(entry.updatedAt) }}</span>
+          <span class="mono status-text">{{ formatShortDate(entry.updatedAt) }}</span>
           <span class="sepdot" />
           <span>{{ fieldCount(entry) || 0 }} 字段</span>
-          <span class="sec" :class="SECURITY_CLASS[entry.security]">{{ SECURITY_LABEL[entry.security] }}</span>
+          <span class="sec status-text" :class="SECURITY_CLASS[entry.security]">{{ SECURITY_LABEL[entry.security] }}</span>
         </span>
       </button>
       <p v-if="!entries.length && branchCount === 0" class="empty first-run">
@@ -133,9 +143,14 @@ function cycleSort(): void {
     <!-- 四列宽表 -->
     <template v-else>
       <div class="thead">
-        <span :class="{ active: isActive('title') }" class="sortable" @click="emit('sort', 'title')">标题</span>
-        <span :class="{ active: isActive('updated') }" class="sortable" @click="emit('sort', 'updated')">修改</span>
-        <span :class="{ active: isActive('fields') }" class="sortable" @click="emit('sort', 'fields')">字段</span>
+        <button
+          v-for="option in sortOptions"
+          :key="option.value"
+          type="button"
+          class="btn-ghost sortable"
+          :aria-pressed="sortKey === option.value"
+          @click="emit('sort', option.value)"
+        >{{ option.label }}</button>
         <span>密级</span>
       </div>
       <div class="lbody">
@@ -148,9 +163,9 @@ function cycleSort(): void {
           @click="emit('select', entry)"
         >
           <span class="t">{{ entry.title }}</span>
-          <span class="m">{{ formatShortDate(entry.updatedAt) }}</span>
+          <span class="m status-text">{{ formatShortDate(entry.updatedAt) }}</span>
           <span class="f">{{ fieldCount(entry) || '—' }}</span>
-          <span class="s" :class="SECURITY_CLASS[entry.security]">{{ SECURITY_LABEL[entry.security] }}</span>
+          <span class="s status-text" :class="SECURITY_CLASS[entry.security]">{{ SECURITY_LABEL[entry.security] }}</span>
         </div>
         <div v-if="!entries.length" class="empty">这个分支还没有条目</div>
       </div>
@@ -224,18 +239,21 @@ function cycleSort(): void {
   color: var(--dim);
 }
 
+.sort-key {
+  flex: none;
+}
+
+.sort-key :deep(.trigger) {
+  padding: 0 5px;
+  gap: 4px;
+  font-size: var(--fs-sm);
+}
+
 .sort-btn {
   flex: none;
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  color: var(--dim);
+  padding-inline: 3px;
 }
 
-.sort-btn:hover {
-  color: var(--text);
-}
-
-/*
 /*
  * 操作行（#6）：三个带文字的按钮平分宽度。
  * 之前是 28px 纯图标，用户原话「太小太不明显」——
@@ -254,9 +272,11 @@ function cycleSort(): void {
   flex: 1;
   min-width: 0;
   height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   gap: 4px;
-  font-size: var(--fs-sm);
-  border-color: var(--line-strong);
+  padding: 0 4px;
 }
 
 .action-btn span {
@@ -265,15 +285,6 @@ function cycleSort(): void {
   white-space: nowrap;
 }
 
-.action-btn.accent {
-  color: var(--accent);
-  border-color: var(--accent-line);
-  background: var(--opt-on-bg);
-}
-
-.action-btn.accent:hover:not(:disabled) {
-  background: var(--accent-soft);
-}
 .cards {
   flex: 1;
   min-height: 0;
@@ -353,20 +364,11 @@ function cycleSort(): void {
 }
 
 .sortable {
-  cursor: pointer;
+  text-align: left;
+  padding-inline: 0;
 }
 
-.sortable::after {
-  content: ' ↕';
-  opacity: 0.5;
-}
-
-.sortable.active {
-  color: var(--text);
-}
-
-.sortable.active::after {
-  content: ' ↓';
+.sortable[aria-pressed='true'] {
   color: var(--accent);
 }
 

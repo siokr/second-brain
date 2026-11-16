@@ -223,7 +223,7 @@ function submit(): void {
               />
             </label>
             <div class="ai-actions">
-              <button type="button" class="ctl-btn mini primary" :disabled="aiBusy" @click="submit">保存</button>
+              <button type="button" class="btn-primary mini" :disabled="aiBusy" @click="submit">保存</button>
               <span class="note">
                 {{
                   aiStatus?.encryptionAvailable === false
@@ -541,18 +541,14 @@ function submit(): void {
 }
 
 /* 与控件同高（输入框 6px padding + 12px 字 ≈ 30px），否则按钮会显得又高又空 */
-/* 材质来自 .ctl-btn；这里只留尺寸（与控件同高）和 primary 变体 */
 .mini {
   height: 30px;
   font-size: var(--fs-sm);
   padding: 0 12px;
-  border-color: var(--line-strong);
 }
 
-.mini.primary {
-  background: var(--accent-soft);
-  border-color: var(--accent-line);
-  color: var(--accent);
+.ctl-btn.mini {
+  border-color: var(--line-strong);
 }
 
 .mini:disabled {

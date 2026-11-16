@@ -6,7 +6,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openAppDatabase } from '../main/db/index'
+import { createRepositories, openAppDatabase, type AppDatabase } from '../main/db/index'
 
 let checks = 0
 
@@ -22,20 +22,52 @@ function equal<T>(actual: T, expected: T, message: string): void {
   )
 }
 
-function throws(fn: () => unknown, message: string): void {
+function throws(fn: () => unknown, message: string, expected?: RegExp): void {
   let caught: unknown = null
   try {
     fn()
   } catch (err) {
     caught = err
   }
-  assert(caught !== null, message)
+  assert(expected ? caught instanceof Error && expected.test(caught.message) : caught !== null, message)
 }
 
-function main(): void {
-  const dir = mkdtempSync(join(tmpdir(), 'second-brain-s2-'))
-  const file = join(dir, 'verify.db')
-  const app = openAppDatabase(file)
+function verifyConcurrentRemoval(app: AppDatabase, roleId: string, entryId: string): void {
+  const target = app.repos.branches.create({ roleId, name: '竞态待删' })
+  const competing = openAppDatabase(app.db.file)
+  try {
+    competing.db.exec('PRAGMA busy_timeout = 0')
+    const child = { parentId: target.id, roleId, name: '计数之后的子分支' }
+    let writeError: unknown
+    const deletion = createRepositories(app.db, {
+      // 软删除在影响计数后取时间。让另一条真实连接在这一刻尝试写入。
+      now: () => {
+        try {
+          competing.repos.branches.create(child)
+        } catch (error) {
+          writeError = error
+        }
+        return Date.now()
+      }
+    })
+    deletion.branches.remove(target.id)
+    const removed = competing.repos.branches.get(target.id) === null
+    const children = competing.repos.branches.children(target.id).length
+    assert(removed && children === 0, `双连接删除不会留下活跃子分支，removed=${removed} children=${children}`)
+    equal((writeError as { errcode?: number } | undefined)?.errcode, 5, '第二条写连接在最终计数与软删除之间收到 SQLITE_BUSY')
+    throws(() => competing.repos.branches.create(child), '删除提交后新建子分支会拒绝失效的父级', /parent branch not found/)
+    throws(() => competing.repos.entries.create({
+      primaryBranchId: target.id, roleIds: [roleId], title: '已删目标', bodyMd: ''
+    }), '删除提交后新建条目会拒绝失效的主分支', /branch not found/)
+    throws(() => competing.repos.refs.add({
+      entryId, branchId: target.id
+    }), '删除提交后新增旁支引用会拒绝失效的分支', /branch not found/)
+  } finally {
+    competing.close()
+  }
+}
+
+function main(app: AppDatabase): void {
   const { roles, branches, entries, refs, weights } = app.repos
 
   const gamer = roles.create({ name: 'gamer' })
@@ -107,15 +139,20 @@ function main(): void {
   branches.remove(luck.id)
   equal(branches.get(luck.id), null, '取消引用后空分支可以删除')
 
-  app.close()
-  rmSync(dir, { recursive: true, force: true })
+  verifyConcurrentRemoval(app, gamer.id, entry.id)
   console.log(`\n✅ S2 验收通过：${checks} 项断言`)
 }
 
+const dir = mkdtempSync(join(tmpdir(), 'second-brain-s2-'))
+let app: AppDatabase | undefined
 try {
-  main()
+  app = openAppDatabase(join(dir, 'verify.db'))
+  main(app)
 } catch (err) {
   console.error('\n❌ S2 验收失败：')
   console.error(err instanceof Error ? err.stack : err)
   process.exitCode = 1
+} finally {
+  app?.close()
+  rmSync(dir, { recursive: true, force: true })
 }

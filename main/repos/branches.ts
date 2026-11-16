@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { SECURITY_RANK, type Branch, type SecurityLevel } from '../../shared/domain'
 import type { ProposedBranchNode } from '../../shared/ai'
+import type { BranchImpact } from '../../shared/ipc'
 import type { Database } from '../db/database'
 import { camelize, camelizeAll, toParams } from '../db/rows'
 
@@ -43,6 +44,7 @@ export interface BranchRepo {
   update(id: string, patch: UpdateBranchInput): Branch
   /** 拖拽移动：改父节点。拒绝成环、拒绝跨角色树，并重算整棵子树的密级 */
   move(id: string, parentId: string | null): Branch
+  impact(id: string): BranchImpact
   /** 删除前先确认没有子分支 / 条目 / 旁支引用，避免删出一堆孤儿 */
   remove(id: string): void
   softDelete(id: string): void
@@ -54,6 +56,15 @@ export function findActiveBranch(db: Database, id: string): Branch | null {
 
 export function createBranchRepo(db: Database, now: () => number): BranchRepo {
   const get = (id: string): Branch | null => findActiveBranch(db, id)
+
+  function impact(id: string): BranchImpact {
+    const count = (sql: string): number => db.prepare(sql).get<{ c: number }>({ id })?.c ?? 0
+    return {
+      childBranches: count('SELECT COUNT(*) AS c FROM branch WHERE parent_id = :id AND deleted_at IS NULL'),
+      entries: count('SELECT COUNT(*) AS c FROM entry WHERE primary_branch_id = :id AND deleted_at IS NULL'),
+      sideRefs: count('SELECT COUNT(*) AS c FROM ref WHERE branch_id = :id AND deleted_at IS NULL')
+    }
+  }
 
   function childrenOf(parentId: string): Branch[] {
     return camelizeAll<Branch>(
@@ -122,19 +133,10 @@ export function createBranchRepo(db: Database, now: () => number): BranchRepo {
     db.transaction(() => {
       if (!get(id)) return
 
-      if (childrenOf(id).length > 0) throw new Error('这个分支下还有子分支，先把它们移走或删掉')
-
-      const entryCount =
-        db
-          .prepare('SELECT COUNT(*) AS c FROM entry WHERE primary_branch_id = :id AND deleted_at IS NULL')
-          .get<{ c: number }>({ id })?.c ?? 0
-      if (entryCount > 0) throw new Error(`这个分支还挂着 ${entryCount} 条条目，先移走再删`)
-
-      const refCount =
-        db
-          .prepare('SELECT COUNT(*) AS c FROM ref WHERE branch_id = :id AND deleted_at IS NULL')
-          .get<{ c: number }>({ id })?.c ?? 0
-      if (refCount > 0) throw new Error(`这个分支还被 ${refCount} 条旁支引用，先取消引用再删`)
+      const { childBranches, entries, sideRefs } = impact(id)
+      if (childBranches > 0) throw new Error('这个分支下还有子分支，先把它们移走或删掉')
+      if (entries > 0) throw new Error(`这个分支还挂着 ${entries} 条条目，先移走再删`)
+      if (sideRefs > 0) throw new Error(`这个分支还被 ${sideRefs} 条旁支引用，先取消引用再删`)
 
       markDeleted(id)
     })
@@ -226,6 +228,7 @@ export function createBranchRepo(db: Database, now: () => number): BranchRepo {
     },
 
     get,
+    impact,
 
     listByRole(roleId) {
       return camelizeAll<Branch>(
