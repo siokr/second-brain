@@ -1,7 +1,7 @@
-import { spawn } from 'node:child_process'
-import { connectToElectron, sleep } from './electron-ui-cdp.mjs'
+import { sleep } from './electron-ui-cdp.mjs'
+import { withElectronFixture } from './electron-ui-fixture.mjs'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRenderer, ref } from 'vue'
@@ -9,15 +9,6 @@ import { useEditorSave } from '../renderer/src/composables/useEditorSave.ts'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const require = createRequire(import.meta.url)
-const ELECTRON = require('electron')
-const PORT = 9487
-const TMP = join(ROOT, 'tmp')
-mkdirSync(TMP, { recursive: true })
-const DATA = mkdtempSync(join(TMP, 'verify-s16-editor-'))
-const USER_DATA = join(DATA, 'userData')
-const HOLD = join(DATA, 'hold-update')
-const PENDING = join(DATA, 'update-pending')
-
 let passed = 0
 const failures = []
 
@@ -39,10 +30,14 @@ const OTHER = '小保底垫到 60 抽'
 const SAVED_TITLE = '快捷键保存演示'
 
 const { openAppDatabase } = require(join(ROOT, 'out/verify/main/db/index.js'))
-const database = join(USER_DATA, 'second-brain.db')
+let database
+let HOLD
+let PENDING
 let entryId
-function seedDatabase() {
-  mkdirSync(USER_DATA)
+function seedDatabase({ workspace, userData }) {
+  database = join(userData, 'second-brain.db')
+  HOLD = join(workspace, 'hold-update')
+  PENDING = join(workspace, 'update-pending')
   const app = openAppDatabase(database)
   try {
     const { roles, branches, entries, templates } = app.repos
@@ -69,13 +64,6 @@ function seedDatabase() {
   }
 }
 
-const env = { ...process.env }
-delete env.ELECTRON_RUN_AS_NODE
-env.SECOND_BRAIN_USER_DATA = USER_DATA
-env.SECOND_BRAIN_DISABLE_GPU = '1'
-env.SECOND_BRAIN_EDITOR_TEST_CONTROLS = DATA
-
-let child
 let cdp
 let db
 
@@ -199,16 +187,8 @@ async function verifyRequestLifetime() {
   }
 }
 
-async function main() {
-  await verifyRequestLifetime()
-  seedDatabase()
-  child = spawn(ELECTRON, [join(ROOT, 'scripts/fixtures/s16-editor-main.cjs'), `--remote-debugging-port=${PORT}`, `--user-data-dir=${USER_DATA}`, '--no-sandbox', '--disable-gpu'], {
-    cwd: ROOT,
-    env,
-    stdio: 'ignore'
-  })
-  child.on('error', (error) => { console.error(error); process.exitCode = 1 })
-  cdp = await connectToElectron(PORT, { acceptDialog: () => true })
+async function main(session) {
+  cdp = session
   await send('Page.enable'); await send('Runtime.enable')
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false })
   await ready(`${crumb} && ${crumb} !== '未选分支'`)
@@ -317,21 +297,24 @@ async function main() {
   await ready(`!${saveButton}.disabled`)
   check('角色切换清空标签后丢弃迟到的保存反馈', !(await evaluate(saveStatus)))
 }
-try { await main() } catch (error) { console.error(error); process.exitCode = 1 } finally {
-  cdp?.close()
-  db?.close()
-  if (child?.pid && child.exitCode === null && child.signalCode === null) {
-    const exited = new Promise((resolveExit, reject) => {
-      const timeout = setTimeout(() => reject(new Error('等待 Electron 退出超时')), 5000)
-      child.once('exit', () => {
-        clearTimeout(timeout)
-        resolveExit()
-      })
-    })
-    child.kill()
-    await exited
-  }
-  if (dirname(DATA) !== TMP) throw new Error(`意外的临时目录：${DATA}`)
-  rmSync(DATA, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 })
+try {
+  await verifyRequestLifetime()
+  await withElectronFixture({
+    root: ROOT,
+    label: 's16-editor',
+    app: join(ROOT, 'scripts/fixtures/s16-editor-main.cjs'),
+    seed: seedDatabase,
+    env: ({ workspace }) => ({ SECOND_BRAIN_EDITOR_TEST_CONTROLS: workspace }),
+    acceptDialog: () => true
+  }, async (session) => {
+    try {
+      await main(session)
+    } finally {
+      db?.close()
+    }
+  })
+} catch (error) {
+  console.error(error)
+  process.exitCode = 1
 }
 if (failures.length) { console.log(`S16 编辑器验收失败：${failures.length} 项`); process.exitCode = 1 } else if (!process.exitCode) console.log(`S16 编辑器验收：${passed}/${passed} 项通过`)

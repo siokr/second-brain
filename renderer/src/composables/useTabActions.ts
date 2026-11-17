@@ -13,8 +13,7 @@
  * 而 App 又要 import 这个文件 —— 直接 import 会成环形依赖。
  * 所以把"读写状态"的函数传进来，这一层只负责编排顺序。
  */
-import type { Ref } from 'vue'
-import { computed, type ComputedRef } from 'vue'
+import { computed, ref, type ComputedRef, type Ref } from 'vue'
 import type { EditorTab } from './useEditorTabs'
 
 export interface TabActionDeps {
@@ -37,7 +36,10 @@ export interface TabActionDeps {
 
 export interface TabActions {
   dirtyTabIds: ComputedRef<string[]>
+  closingTabId: Ref<string | null>
   selectTab: (tabId: string) => void
+  requestCloseTab: (tabId: string) => void
+  cancelCloseTab: () => void
   closeTab: (tabId: string) => void
   saveThenCloseTab: (tabId: string) => Promise<void>
   discardCloseTab: (tabId: string) => void
@@ -51,6 +53,7 @@ export function useTabActions(deps: TabActionDeps): TabActions {
   const wait = deps.wait ?? defaultWait
 
   const dirtyTabIds = computed(() => deps.tabs.value.filter((tab) => deps.isDirty(tab)).map((tab) => tab.id))
+  const closingTabId = ref<string | null>(null)
 
   /** 切过去之后把那一条的附件 / 引用重读一遍，否则侧栏还挂着上一条的 */
   function reloadSideFor(tab: EditorTab | null): void {
@@ -66,12 +69,25 @@ export function useTabActions(deps: TabActionDeps): TabActions {
   }
 
   function closeTab(tabId: string): void {
+    if (closingTabId.value === tabId) cancelCloseTab()
     const wasActive = tabId === deps.activeTabId.value
     const next = deps.close(tabId)
     /* 关掉当前这条才需要清侧栏；关别的标签视觉上什么都没变 */
     if (!wasActive) return
     deps.clearEditor()
     reloadSideFor(next)
+  }
+
+  function requestCloseTab(tabId: string): void {
+    if (dirtyTabIds.value.includes(tabId)) {
+      closingTabId.value = tabId
+      return
+    }
+    closeTab(tabId)
+  }
+
+  function cancelCloseTab(): void {
+    closingTabId.value = null
   }
 
   /**
@@ -81,6 +97,7 @@ export function useTabActions(deps: TabActionDeps): TabActions {
    * 所以先切过去、存库、再关。中间那次切换是必要的。
    */
   async function saveThenCloseTab(tabId: string): Promise<void> {
+    cancelCloseTab()
     if (tabId !== deps.activeTabId.value) {
       deps.activate(tabId)
       await wait(60)
@@ -101,5 +118,5 @@ export function useTabActions(deps: TabActionDeps): TabActions {
     return window.confirm(`还有 ${count} 个标签有未保存的改动，切换后会丢失。继续？`)
   }
 
-  return { dirtyTabIds, selectTab, closeTab, saveThenCloseTab, discardCloseTab, confirmDiscard }
+  return { dirtyTabIds, closingTabId, selectTab, requestCloseTab, cancelCloseTab, closeTab, saveThenCloseTab, discardCloseTab, confirmDiscard }
 }

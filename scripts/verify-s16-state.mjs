@@ -1,18 +1,14 @@
-import { spawn } from 'node:child_process'
-import { connectToElectron, sleep } from './electron-ui-cdp.mjs'
+import { connectToChildElectron, sleep } from './electron-ui-cdp.mjs'
+import { withElectronFixture } from './electron-ui-fixture.mjs'
 import { createRequire } from 'node:module'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { verifyTabSafety } from './verify-s16-tab-safety.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const require = createRequire(import.meta.url)
-const ELECTRON = require('electron')
-const PORT = 9486
-const TMP = join(ROOT, 'tmp')
-mkdirSync(TMP, { recursive: true })
-const DATA = mkdtempSync(join(TMP, 'verify-s16-state-'))
-const USER_DATA = join(DATA, 'userData')
+const instanceName = process.argv.find(arg => arg.startsWith('--fixture-probe='))?.split('=')[1]
 
 let passed = 0
 const failures = []
@@ -34,48 +30,44 @@ const ORIGINAL_BODY = '80 抽，歪了一次七七。'
 const BODY = '80 抽，歪了一次七七。\n\n复盘：把这条记录移到「游玩记录」。'
 const OTHER = '小保底垫到 60 抽'
 const NEW_TITLE = '新建演示记忆'
+const DELETE_TITLE = '已核对的旧抽卡计划'
+const PENDING_DELETE_TITLE = '已归档的旧抽卡计划'
 
 /* 独立演示库。目标分支预置一条记忆，用来检查切换后列表确实刷新。 */
-mkdirSync(USER_DATA)
-
 const { openAppDatabase } = require(join(ROOT, 'out/verify/main/db/index.js'))
-const database = join(USER_DATA, 'second-brain.db')
+let database
 let targetId
 let entryId
-{
+function seedDatabase({ userData }) {
+  database = join(userData, 'second-brain.db')
   const app = openAppDatabase(database)
-  const { roles, branches, entries, templates } = app.repos
-  const gamer = roles.create({ name: 'gamer', sort: 1 })
-  const work = roles.create({ name: 'work', sort: 2 })
-  const game = branches.create({ roleId: gamer.id, name: '游戏', sort: 1 })
-  const genshin = branches.create({ roleId: gamer.id, parentId: game.id, name: '原神', sort: 1 })
-  const gacha = branches.create({ roleId: gamer.id, parentId: genshin.id, name: SOURCE, sort: 1 })
-  targetId = branches.create({ roleId: gamer.id, parentId: genshin.id, name: TARGET, sort: 2 }).id
-  branches.create({ roleId: work.id, name: '项目' })
-  const tpl = templates.list().find((item) => item.name === '抽卡记录')
-  entryId = entries.create({
-    primaryBranchId: gacha.id,
-    title: TITLE,
-    bodyMd: ORIGINAL_BODY,
-    roleIds: [gamer.id, work.id],
-    templateId: tpl?.id ?? null,
-    fields: { game: '原神', pulls: 80, got: true, mood: 3 }
-  }).id
-  entries.create({ primaryBranchId: gacha.id, title: OTHER, bodyMd: '以后只垫 60。', roleIds: [gamer.id] })
-  entries.create({ primaryBranchId: targetId, title: '海灯节游玩记录', bodyMd: '在璃月看了烟花。', roleIds: [gamer.id] })
-  app.close()
+  try {
+    const { roles, branches, entries, templates } = app.repos
+    const gamer = roles.create({ name: instanceName ?? 'gamer', sort: 1 })
+    const work = roles.create({ name: 'work', sort: 2 })
+    const game = branches.create({ roleId: gamer.id, name: '游戏', sort: 1 })
+    const genshin = branches.create({ roleId: gamer.id, parentId: game.id, name: '原神', sort: 1 })
+    const gacha = branches.create({ roleId: gamer.id, parentId: genshin.id, name: SOURCE, sort: 1 })
+    targetId = branches.create({ roleId: gamer.id, parentId: genshin.id, name: TARGET, sort: 2 }).id
+    branches.create({ roleId: work.id, name: '项目' })
+    const tpl = templates.list().find((item) => item.name === '抽卡记录')
+    entryId = entries.create({
+      primaryBranchId: gacha.id,
+      title: TITLE,
+      bodyMd: ORIGINAL_BODY,
+      roleIds: [gamer.id, work.id],
+      templateId: tpl?.id ?? null,
+      fields: { game: '原神', pulls: 80, got: true, mood: 3 }
+    }).id
+    entries.create({ primaryBranchId: gacha.id, title: OTHER, bodyMd: '以后只垫 60。', roleIds: [gamer.id] })
+    for (const title of [DELETE_TITLE, PENDING_DELETE_TITLE]) {
+      entries.create({ primaryBranchId: gacha.id, title, bodyMd: '旧计划', roleIds: [gamer.id] })
+    }
+    entries.create({ primaryBranchId: targetId, title: '海灯节游玩记录', bodyMd: '在璃月看了烟花。', roleIds: [gamer.id] })
+  } finally {
+    app.close()
+  }
 }
-
-const env = { ...process.env }
-delete env.ELECTRON_RUN_AS_NODE
-env.SECOND_BRAIN_USER_DATA = USER_DATA
-env.SECOND_BRAIN_DISABLE_GPU = '1'
-
-const child = spawn(ELECTRON, [ROOT, `--remote-debugging-port=${PORT}`, `--user-data-dir=${USER_DATA}`, '--no-sandbox', '--disable-gpu'], {
-  cwd: ROOT,
-  env,
-  stdio: ['ignore', 'pipe', 'pipe']
-})
 
 let cdp
 const dialogs = []
@@ -147,15 +139,27 @@ async function state() {
   })`)
 }
 
-async function main() {
-  cdp = await connectToElectron(PORT, {
-    acceptDialog: ({ message }) => {
-      dialogs.push(message)
-      return acceptDialog
-    }
-  })
+async function main(session, { workspace, endpoint }) {
+  cdp = session
   await send('Page.enable')
   await send('Runtime.enable')
+  if (instanceName) {
+    if (!(await waitFor("window.bridge && typeof window.bridge.listRoles === 'function'", 9000))) {
+      throw new Error('并行 Electron 窗口的 preload bridge 未就绪')
+    }
+    const roles = await evaluate('window.bridge.listRoles()')
+    check('并行 Electron 连接自己的窗口', roles[0]?.name === instanceName, JSON.stringify({ expected: instanceName, actual: roles[0]?.name }))
+    let rejection
+    try {
+      const foreign = await connectToChildElectron({ ...endpoint, pid: process.pid })
+      foreign.close()
+    } catch (error) {
+      rejection = error.message
+    }
+    check('拒绝来自非预期进程的调试端点', rejection?.startsWith('拒绝连接其它 Electron 进程'), rejection)
+    await sleep(1000)
+    return
+  }
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false })
   await ready(`${crumb} && ${crumb} !== '未选分支'`)
   await click(select('[data-test="editor-properties-toggle"]'))
@@ -300,18 +304,37 @@ async function main() {
   const implicitNew = await state()
   check('直接在空编辑器录入并保存后生成标签', implicitNew.tabs === 1 && implicitNew.active === '从空编辑器直接新建' &&
     implicitNew.branch === '项目' && !implicitNew.dirty, JSON.stringify(implicitNew))
+
+  await click(roleButton)
+  await click(byText('.palette .item', 'gamer', '.nm'))
+  await browseBranch(SOURCE)
+  await verifyTabSafety({
+    evaluate, send, ready, click, fill, state, check, openCard, tab, card,
+    source: SOURCE, target: TARGET, other: OTHER, deleteTitle: DELETE_TITLE, pendingTitle: PENDING_DELETE_TITLE,
+    holdDelete: () => writeFileSync(join(workspace, 'hold-remove'), ''),
+    deletePending: () => existsSync(join(workspace, 'remove-pending')),
+    releaseDelete: () => rmSync(join(workspace, 'hold-remove'), { force: true }),
+    screenshotPath: process.argv.includes('--tabs-screenshot') && !failures.length ? join(ROOT, 'docs/assets/s16-tabs-safe.png') : null
+  })
 }
 try {
-  await main()
-  const { consoleErrors } = cdp
-  check('渲染进程无异常或 console.error', consoleErrors.length === 0, consoleErrors.join(' / '))
+  await withElectronFixture({
+    root: ROOT,
+    label: 's16-state',
+    app: join(ROOT, 'scripts/fixtures/s16-editor-main.cjs'),
+    seed: seedDatabase,
+    env: ({ workspace }) => ({ SECOND_BRAIN_EDITOR_TEST_CONTROLS: workspace }),
+    acceptDialog: ({ message }) => {
+      dialogs.push(message)
+      return acceptDialog
+    },
+    onCleanup: ({ exited, workspace }) => check('Electron 已退出且临时验收目录已清理', exited && !existsSync(workspace))
+  }, async (session, paths) => {
+    await main(session, paths)
+    check('渲染进程无异常或 console.error', session.consoleErrors.length === 0, session.consoleErrors.join(' / '))
+  })
 } catch (error) {
   console.error(error)
   process.exitCode = 1
-} finally {
-  cdp?.close()
-  child.kill()
-  await sleep(200)
-  rmSync(DATA, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 })
 }
 if (failures.length) { console.log(`S16 状态验收失败：${failures.length} 项`); process.exitCode = 1 } else if (!process.exitCode) console.log(`S16 状态验收：${passed}/${passed} 项通过`)

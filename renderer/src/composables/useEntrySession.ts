@@ -65,7 +65,7 @@ export function useEntrySession(deps: EntrySessionDeps) {
    * #8 之后语义变了：不再是"取消编辑"，而是**清掉所有标签**回到空白。
    * 切角色时由调用方先确认脏标签；关单条标签走 closeTab。
    */
-  function cancelEdit(): void {
+  function resetEditorForRole(): void {
     clearSurroundings()
     deps.resetTabs(deps.activeRoleId.value || null)
   }
@@ -88,5 +88,5 @@ export function useEntrySession(deps: EntrySessionDeps) {
     await Promise.allSettled([deps.loadEntries(), deps.loadSide()])
   }
 
-  return { newEntry, cancelEdit, editEntry, saveEntry }
+  return { newEntry, resetEditorForRole, editEntry, saveEntry }
 }

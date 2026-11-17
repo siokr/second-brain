@@ -9,11 +9,11 @@ export async function stopElectron(child) {
   await exited
 }
 
-export async function connectToElectron(port, { acceptDialog } = {}) {
+export async function connectToElectron(port, options) {
   let url
   for (let attempt = 0; attempt < 120; attempt += 1) {
     try {
-      const response = await fetch(`http://127.0.0.1:${port}/json/list`)
+      const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1000) })
       const targets = await response.json()
       url = targets.find((target) => target.type === 'page' && target.webSocketDebuggerUrl)?.webSocketDebuggerUrl
       if (url) break
@@ -24,6 +24,22 @@ export async function connectToElectron(port, { acceptDialog } = {}) {
   }
   if (!url) throw new Error('连不上 Electron 的调试端口')
 
+  return connectSocket(url, options)
+}
+
+export async function connectToChildElectron({ port, browserPath, pid }, options) {
+  const browser = await connectSocket(`ws://127.0.0.1:${port}${browserPath}`)
+  try {
+    const { result } = await browser.send('SystemInfo.getProcessInfo')
+    const browserPid = result.processInfo.find(info => info.type === 'browser')?.id
+    if (browserPid !== pid) throw new Error(`拒绝连接其它 Electron 进程：本轮 PID ${pid}，调试端 PID ${browserPid}`)
+    return await connectToElectron(port, options)
+  } finally {
+    browser.close()
+  }
+}
+
+async function connectSocket(url, { acceptDialog } = {}) {
   const socket = new WebSocket(url)
   await new Promise((resolve, reject) => {
     socket.addEventListener('open', resolve, { once: true })

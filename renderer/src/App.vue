@@ -2,16 +2,16 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { APP_NAME, type AppInfo } from '@shared/app-info'
 import type { AiStatus, SaveAiConfigPayload } from '@shared/ai'
-import type { Attachment, Branch, Entry, FieldValue, Role, Template } from '@shared/domain'
+import type { Attachment, Branch, Entry, Role, Template } from '@shared/domain'
 import { isSensitiveLevel } from '@shared/domain'
 import type { MirrorStatus, RefDetail, RoleStats, SideEntry, TemplateFieldPayload } from '@shared/ipc'
 import { roleColor } from './lib/colors'
 import { buildTreeNodes } from './lib/tree'
 import { NAV_WIDTH, type NavKey } from './lib/nav'
-import { prefillDates } from './lib/fields'
 import { lookupAttachment } from './lib/clipboard-images'
 import { usePasteImages } from './composables/usePasteImages'
 import { useEditorTabs } from './composables/useEditorTabs'
+import { useDraftProperties } from './composables/useDraftProperties'
 import { useTabActions } from './composables/useTabActions'
 import { useEditorSave } from './composables/useEditorSave'
 import { useEntrySession } from './composables/useEntrySession'
@@ -67,11 +67,11 @@ const {
   activate: activateTab,
   open: openInTab,
   openBlank,
-  ensureActiveTab,
+  ensureDraftTab,
   close: closeTab,
   markSaved,
   reset: resetTabs
-} = useEditorTabs()
+} = useEditorTabs(activeRoleId, activeBranchId)
 
 const running = ref(false)
 const error = ref<string | null>(null)
@@ -234,7 +234,8 @@ async function selectRole(roleId: string): Promise<void> {
   if (!confirmDiscardTabs()) return
   activeRoleId.value = roleId
   activeBranchId.value = ''
-  cancelEdit()
+  cancelCloseTab()
+  resetEditorForRole()
   await run(loadBranches)
 }
 
@@ -339,14 +340,13 @@ function openBranchPicker(): void {
 }
 
 function onFloatTreeSelect(branchId: string): void {
+  if (branchId === editorBranchId.value) return
+  ensureDraftTab()
   draft.primaryBranchId = branchId
 }
 
 function onEditorText(field: 'title' | 'bodyMd', value: string): void {
-  if (!activeTabId.value) {
-    draft.primaryBranchId ||= activeBranchId.value
-    ensureActiveTab(activeRoleId.value || null)
-  }
+  ensureDraftTab()
   draft[field] = value
 }
 
@@ -450,31 +450,9 @@ async function deleteBranch(branch: Branch): Promise<void> {
   })
 }
 
-function onTemplateChange(value: string): void {
-  draftTemplateId.value = value
-  const next: Record<string, FieldValue> = {}
-  for (const field of activeTemplate.value?.fields ?? []) {
-    if (field.key in draftFields.value) next[field.key] = draftFields.value[field.key] ?? null
-  }
-  draftFields.value = next
-  /*
-   * 反馈 #11：date 字段默认填今天，用户可改。只在新建态补 —— 编辑已有条目时
-   * 补"今天"会把用户当年记的日期改掉。补在这里是因为常见路径是"先新建、再选模板"。
-   */
-  if (editingEntryId.value === null) {
-    draftFields.value = prefillDates(activeTemplate.value, draftFields.value)
-  }
-}
-
-function onRoleToggle(payload: { roleId: string; on: boolean }): void {
-  draft.roleIds = payload.on
-    ? [...draft.roleIds, payload.roleId]
-    : draft.roleIds.filter((id) => id !== payload.roleId)
-}
-
-function onFieldUpdate(payload: { key: string; value: FieldValue }): void {
-  draftFields.value = { ...draftFields.value, [payload.key]: payload.value }
-}
+const { onSecurityChange, onTemplateChange, onRoleToggle, onFieldUpdate } = useDraftProperties({
+  draft, draftTemplateId, draftFields, editingEntryId, activeTemplate, ensureDraftTab
+})
 
 /**
  * 从文件选择器 / 拖拽加附件（#12 一起收进 usePasteImages）。
@@ -503,7 +481,7 @@ async function addRef(payload: { branchId: string; note: string | null }): Promi
 }
 
 /* 编辑会话（#8）：新建 / 打开 / 保存 / 清空，实现都在 useEntrySession.ts */
-const { newEntry, cancelEdit, editEntry, saveEntry } = useEntrySession({
+const { newEntry, resetEditorForRole, editEntry, saveEntry } = useEntrySession({
   readDraft,
   activeRoleId,
   activeBranchId,
@@ -521,11 +499,12 @@ const { newEntry, cancelEdit, editEntry, saveEntry } = useEntrySession({
 })
 
 const { saveFeedback, saveWithFeedback, saving, savingHere } = useEditorSave(
-  saveEntry, canSave, running, editorTabs, activeTabId, () => ensureActiveTab(activeRoleId.value || null)
+  saveEntry, canSave, running, editorTabs, activeTabId, ensureDraftTab
 )
 const busy = computed(() => running.value || saving.value)
 
-const { dirtyTabIds, selectTab, closeTab: closeEditorTab, saveThenCloseTab, discardCloseTab, confirmDiscard: confirmDiscardTabs } = useTabActions({
+const { dirtyTabIds, closingTabId, selectTab, requestCloseTab, cancelCloseTab, closeTab: closeEditorTab,
+  saveThenCloseTab, discardCloseTab, confirmDiscard: confirmDiscardTabs } = useTabActions({
   tabs: editorTabs,
   activeTabId,
   isDirty: isTabDirty,
@@ -540,13 +519,18 @@ const { dirtyTabIds, selectTab, closeTab: closeEditorTab, saveThenCloseTab, disc
   }
 })
 
+function cancelEdit(): void {
+  if (activeTabId.value) requestCloseTab(activeTabId.value)
+}
+
 async function deleteEntry(): Promise<void> {
   const entryId = editingEntryId.value
   if (!entryId) return
   if (!window.confirm('删除这条条目？（软删除，附件文件保留在磁盘上）')) return
   await run(async () => {
     await window.bridge.removeEntry(entryId)
-    cancelEdit()
+    const removedTab = editorTabs.value.find(tab => tab.entryId === entryId)
+    if (removedTab) closeEditorTab(removedTab.id)
     await Promise.all([loadEntries(), loadSide()])
   })
 }
@@ -806,9 +790,11 @@ onBeforeUnmount(() => {
           :tabs="editorTabs"
           :active-id="activeTabId"
           :dirty-ids="dirtyTabIds"
+          :closing-tab-id="closingTabId"
           :live-title="draft.title"
           @activate="selectTab"
-          @close="closeEditorTab"
+          @request-close="requestCloseTab"
+          @cancel-close="cancelCloseTab"
           @save-close="saveThenCloseTab"
           @discard-close="discardCloseTab"
         />
@@ -835,7 +821,7 @@ onBeforeUnmount(() => {
           :inspector-open="inspectorOpen"
           @title-change="onEditorText('title', $event)"
           @body-change="onEditorText('bodyMd', $event)"
-          @security-change="draft.security = $event"
+          @security-change="onSecurityChange"
           @template-change="onTemplateChange"
           @role-toggle="onRoleToggle"
           @field-update="onFieldUpdate"

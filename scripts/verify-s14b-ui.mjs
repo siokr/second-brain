@@ -331,6 +331,15 @@ async function main(session) {
   )
 
   /* 多标签（#8）：接着编辑器跑，不影响别的节 */
+  const branchDraft = '[data-test="tab-new"]'
+  const draftCreated = await waitFor(`Boolean(document.querySelector('${branchDraft} .dot'))`)
+  check('浮层新建分支后为空编辑器保留待保存的目标', draftCreated === true)
+  if (draftCreated) {
+    await evaluate(`document.querySelector('${branchDraft} .tab-x')?.click()`)
+    if (await waitFor(`Boolean(document.querySelector('[data-test="tab-discard-close"]'))`)) {
+      await evaluate(`document.querySelector('[data-test="tab-discard-close"]')?.click()`)
+    }
+  }
   await runEditorTabChecks({ ev: evaluate, sleep, check, waitFor })
 
   /* 编辑区缩放（#13） */

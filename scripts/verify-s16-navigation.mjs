@@ -1,15 +1,12 @@
-import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { connectToElectron, sleep, stopElectron } from './electron-ui-cdp.mjs'
+import { sleep } from './electron-ui-cdp.mjs'
+import { withElectronFixture } from './electron-ui-fixture.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const require = createRequire(import.meta.url)
-const ELECTRON = require('electron')
-const PORT = 9488
-const TMP = join(ROOT, 'tmp')
 const NAV_LABELS = ['记忆', '搜索', '关系视图', '保险库', '导出']
 const NAV_TOGGLE = '[data-test="nav-toggle"]'
 const TREE = '.side .tree-part'
@@ -326,18 +323,11 @@ async function captureScreenshots(cdp) {
 }
 
 async function main() {
-  mkdirSync(TMP, { recursive: true })
-  const data = mkdtempSync(join(TMP, 'verify-s16-navigation-'))
-  let child
-  let cdp
-  try {
-    const deepBranch = seed(data)
-    const env = { ...process.env, SECOND_BRAIN_USER_DATA: data, SECOND_BRAIN_DISABLE_GPU: '1' }
-    delete env.ELECTRON_RUN_AS_NODE
-    delete env.NODE_OPTIONS
-    child = spawn(ELECTRON, [ROOT, `--remote-debugging-port=${PORT}`, `--user-data-dir=${data}`], { cwd: ROOT, env, stdio: 'ignore' })
-    child.on('error', (error) => { console.error(error); process.exitCode = 1 })
-    cdp = await connectToElectron(PORT)
+  await withElectronFixture({
+    root: ROOT,
+    label: 's16-navigation',
+    seed: ({ userData }) => seed(userData)
+  }, async (cdp, { userData, seeded: deepBranch }) => {
     await cdp.send('Page.enable')
     await cdp.send('Runtime.enable')
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false })
@@ -345,15 +335,10 @@ async function main() {
     await verifyNavigation(cdp)
     await verifySidebar(cdp)
     await verifySplitCancellation(cdp)
-    await verifyDeepBranch(cdp, data, deepBranch)
+    await verifyDeepBranch(cdp, userData, deepBranch)
     check('整轮操作控制台零报错', cdp.consoleErrors.length === 0, cdp.consoleErrors.join(' ｜ '))
     if (failed === 0 && process.argv.includes('--screenshot')) await captureScreenshots(cdp)
-  } finally {
-    cdp?.close()
-    await stopElectron(child)
-    if (dirname(data) !== TMP) throw new Error(`意外的临时目录：${data}`)
-    rmSync(data, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 })
-  }
+  })
 }
 
 await main()

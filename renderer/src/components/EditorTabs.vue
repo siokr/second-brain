@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import NavIcon from './NavIcon.vue'
 import type { EditorTab } from '../composables/useEditorTabs'
 
@@ -8,6 +8,7 @@ const props = defineProps<{
   activeId: string | null
   /** 每条标签是否脏（判断逻辑在 useEditorTabs，这里只负责显示） */
   dirtyIds: string[]
+  closingTabId: string | null
   /**
    * 激活标签的**实时**标题。
    * 标签里存的 title 只在切走时才更新（flush），不传这个的话
@@ -18,17 +19,15 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (event: 'activate', tabId: string): void
-  (event: 'close', tabId: string): void
+  (event: 'request-close', tabId: string): void
+  (event: 'cancel-close'): void
   /** 脏标签：保存后关闭 */
   (event: 'save-close', tabId: string): void
   /** 脏标签：放弃改动直接关 */
   (event: 'discard-close', tabId: string): void
 }>()
 
-/** 正在问"要不要保留改动"的那条标签 */
-const askingId = ref<string | null>(null)
-
-const askingTab = computed(() => props.tabs.find((tab) => tab.id === askingId.value) ?? null)
+const askingTab = computed(() => props.tabs.find((tab) => tab.id === props.closingTabId) ?? null)
 
 function labelOf(tab: EditorTab): string {
   /* 激活那条用实时标题，其它用标签里存的那份 */
@@ -40,36 +39,6 @@ function isDirty(tabId: string): boolean {
   return props.dirtyIds.includes(tabId)
 }
 
-/**
- * 点 ×：干净的直接关；脏的先问。
- *
- * 为什么不在关的时候直接 `window.confirm`：那是二选一（丢 / 不丢），
- * 而这里的正确答案有三个（存了再关 / 丢掉 / 反悔）。二选一会逼用户在
- * "为了保住改动而放弃关标签"和"为了关标签而丢改动"之间做选择。
- */
-function requestClose(tabId: string): void {
-  if (isDirty(tabId)) {
-    askingId.value = tabId
-    return
-  }
-  emit('close', tabId)
-}
-
-function discard(): void {
-  const id = askingId.value
-  askingId.value = null
-  if (id) emit('discard-close', id)
-}
-
-function saveThenClose(): void {
-  const id = askingId.value
-  askingId.value = null
-  if (id) emit('save-close', id)
-}
-
-function cancel(): void {
-  askingId.value = null
-}
 </script>
 
 <template>
@@ -93,7 +62,7 @@ function cancel(): void {
           class="btn-ghost tool-button tab-x"
           :title="`关闭 ${labelOf(tab)}`"
           :aria-label="`关闭 ${labelOf(tab)}`"
-          @click.stop="requestClose(tab.id)"
+          @click.stop="emit('request-close', tab.id)"
         >
           <NavIcon name="close" :size="10" />
         </button>
@@ -108,13 +77,13 @@ function cancel(): void {
       <span class="ask-text">
         「{{ labelOf(askingTab) }}」有未保存的改动
       </span>
-      <button type="button" class="btn-primary askbtn" data-test="tab-save-close" @click="saveThenClose">
+      <button type="button" class="btn-primary askbtn" data-test="tab-save-close" @click="emit('save-close', askingTab.id)">
         保存后关闭
       </button>
-      <button type="button" class="btn-danger askbtn" data-test="tab-discard-close" @click="discard">
+      <button type="button" class="btn-danger askbtn" data-test="tab-discard-close" @click="emit('discard-close', askingTab.id)">
         放弃改动
       </button>
-      <button type="button" class="btn-secondary askbtn" data-test="tab-cancel-close" @click="cancel">取消</button>
+      <button type="button" class="btn-secondary askbtn" data-test="tab-cancel-close" @click="emit('cancel-close')">取消</button>
     </div>
   </div>
 </template>

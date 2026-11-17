@@ -13,7 +13,7 @@
  *   切进来：把新标签内容**载入**单例
  * 代价是切标签时有一次同步写，好处是上面那 5 个地方一行都不用改。
  */
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, type Ref } from 'vue'
 import type { Entry, FieldValue, SecurityLevel } from '@shared/domain'
 
 /** 一个标签里"可编辑的那部分"，和 draft 单例的字段一一对应 */
@@ -62,7 +62,7 @@ function emptyContent(roleId: string | null, branchId = ''): TabContent {
   }
 }
 
-export function useEditorTabs() {
+export function useEditorTabs(activeRoleId: Ref<string>, activeBranchId: Ref<string>) {
   /*
    * 单例：编辑器直接绑这三个。
    * 它们**始终代表当前激活标签**的内容 —— 切标签时由 activate() 负责同步。
@@ -220,18 +220,14 @@ export function useEditorTabs() {
     if (next) {
       writeDraft(next.content)
     } else {
-      writeDraft(emptyContent(null))
+      writeDraft(emptyContent(activeRoleId.value || null))
     }
     return next
   }
 
-  /** 直接在空编辑器起草时，首次保存也生成一条标签。 */
-  function ensureActiveTab(roleId: string | null): EditorTab {
-    if (activeTab.value) return activeTab.value
-    const content = readDraft()
-    const tab = openBlank(roleId, content.primaryBranchId)
-    writeDraft(content)
-    return tab
+  /** 先用当前浏览位置建立草稿基线，再应用第一次编辑。 */
+  function ensureDraftTab(): EditorTab {
+    return activeTab.value ?? openBlank(activeRoleId.value || null, activeBranchId.value)
   }
 
   /** 写回提交时的标签。保存期间的切换和新输入仍然保留。 */
@@ -251,7 +247,7 @@ export function useEditorTabs() {
     }
   }
 
-  /** 切角色或取消编辑时清空。 */
+  /** 切换角色时清空。 */
   function reset(roleId: string | null): void {
     tabs.value = []
     activeTabId.value = null
@@ -274,7 +270,7 @@ export function useEditorTabs() {
     activate,
     open,
     openBlank,
-    ensureActiveTab,
+    ensureDraftTab,
     close,
     markSaved,
     reset,

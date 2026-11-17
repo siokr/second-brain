@@ -23,7 +23,7 @@ export async function withControlsCleanup(task, cleanup) {
   }
 
   if (errors.length === 1) throw errors[0]
-  if (errors.length > 1) throw new AggregateError(errors, 'S16 控件验收和资源清理遇到多项错误')
+  if (errors.length > 1) throw new AggregateError(errors, '验收和资源清理遇到多项错误')
 }
 
 export async function verifyControlsCleanup(root, check) {

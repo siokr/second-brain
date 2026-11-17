@@ -1,17 +1,16 @@
-import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { connectToElectron, sleep, stopElectron } from './electron-ui-cdp.mjs'
+import { sleep } from './electron-ui-cdp.mjs'
+import { withElectronFixture } from './electron-ui-fixture.mjs'
 import { verifyEditorControls } from './verify-s16-editor-controls.mjs'
-import { removeWorkspace, verifyControlsCleanup, withControlsCleanup } from './s16-controls-cleanup.mjs'
+import { verifyControlsCleanup } from './s16-controls-cleanup.mjs'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const TMP = join(ROOT, 'tmp')
 const require = createRequire(import.meta.url)
 const { openAppDatabase } = require('../out/verify/main/db/index.js')
-const PORT = 9489
 const BRANCH = '读书笔记'
 const EMPTY = '待整理'
 const PARENT = '学习'
@@ -314,26 +313,18 @@ async function verifyBranchActions(cdp, file, ids) {
 async function main() {
   mkdirSync(TMP, { recursive: true })
   await verifyControlsCleanup(TMP, check)
-  const data = mkdtempSync(join(TMP, 'verify-s16-controls-'))
-  const file = join(data, 'second-brain.db')
-  let child
-  let cdp
-  await withControlsCleanup(async () => {
-    const ids = seed(file)
-    const env = { ...process.env, SECOND_BRAIN_USER_DATA: data, SECOND_BRAIN_DISABLE_GPU: '1' }
-    delete env.ELECTRON_RUN_AS_NODE
-    delete env.NODE_OPTIONS
-    child = spawn(require('electron'), [
-      join(ROOT, 'scripts/fixtures/s16-controls-main.cjs'),
-      `--remote-debugging-port=${PORT}`, `--user-data-dir=${data}`
-    ], { cwd: ROOT, env, stdio: 'ignore' })
-    cdp = await connectToElectron(PORT, {
-      acceptDialog: (dialog) => {
-        beforeConfirm?.(dialog)
-        dialogs.push(dialog)
-        return accept
-      }
-    })
+  await withElectronFixture({
+    root: ROOT,
+    label: 's16-controls',
+    app: join(ROOT, 'scripts/fixtures/s16-controls-main.cjs'),
+    seed: ({ userData }) => seed(join(userData, 'second-brain.db')),
+    acceptDialog: (dialog) => {
+      beforeConfirm?.(dialog)
+      dialogs.push(dialog)
+      return accept
+    }
+  }, async (cdp, { userData, seeded: ids }) => {
+    const file = join(userData, 'second-brain.db')
     await cdp.send('Page.enable')
     await cdp.send('Runtime.enable')
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false })
@@ -352,7 +343,7 @@ async function main() {
       writeFileSync(join(ROOT, 'docs/assets/s16-controls.png'), png)
       console.log(`实拍 docs/assets/s16-controls.png（${png.length} 字节）`)
     }
-  }, [() => cdp?.close(), () => stopElectron(child), () => removeWorkspace(TMP, data)])
+  })
 }
 
 await main()

@@ -4,12 +4,17 @@ const { join } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
 
 const controls = process.env.SECOND_BRAIN_EDITOR_TEST_CONTROLS
-const hold = join(controls, 'hold-update')
-const pending = join(controls, 'update-pending')
 const handle = ipcMain.handle.bind(ipcMain)
+const controlled = new Map([
+  ['data:entries:update', 'update'],
+  ['data:entries:remove', 'remove']
+])
 
 ipcMain.handle = (channel, listener) => {
-  if (channel !== 'data:entries:update') return handle(channel, listener)
+  const operation = controlled.get(channel)
+  if (!operation) return handle(channel, listener)
+  const hold = join(controls, `hold-${operation}`)
+  const pending = join(controls, `${operation}-pending`)
   return handle(channel, async (event, ...args) => {
     if (existsSync(hold)) {
       writeFileSync(pending, '')
