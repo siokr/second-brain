@@ -1,47 +1,35 @@
 :root {
-  color-scheme: dark;
-
-  --bg: #0e1013;
-  --panel: #14171c;
-  --panel-2: #171b21;
-  --line: #23272f;
-  --line-strong: #2f343d;
-  --text: #e7e9ee;
-  --muted: #8b93a1;
-  --dim: #5d6470;
-  --accent: #d8a657;
-  /*
-   * accent 的透明变体（#3）。
-   *
-   * 换主题时只改 --accent 是**不够的**：全仓曾有 22 处写死 rgba(216,166,87,α)
-   * （金色 + 不同透明度），它们不跟着变，换主题会留下满屏金色残影。
-   * 现在按语义收成四档：faint=选中底色 / soft=悬停 / ring=焦点环 / line=描边。
-   */
-  --accent-faint: rgba(216, 166, 87, 0.1);
-  --accent-soft: rgba(216, 166, 87, 0.18);
-  --accent-ring: rgba(216, 166, 87, 0.35);
-  --accent-line: rgba(216, 166, 87, 0.5);
-  --ok: #6fbf8f;
-  --warn: #d98c5f;
-  --danger: #d97a7a;
-  /*
-   * 语义提示条的底色与文字（#3）。
-   * 之前 GraphPanel 和 TreeSuggester 各写一遍 #241c10 / #2a1414 / #e2c08a / #e5a3a3，
-   * 一共 8 处写死的深色 —— 亮色主题下它们会变成一块块黑斑。
-   * 现在按语义收成令牌，主题推导时从 --warn / --danger 混出来。
-   */
-  --warn-bg: #241c10;
-  --warn-line: #6a5330;
-  --warn-fg: #e2c08a;
-  --danger-bg: #2a1414;
-  --danger-line: #6a3535;
-  --danger-fg: #e5a3a3;
+  /* 主题模块执行前使用纸白，与 themes.ts 的纸白配色一致。 */
+  color-scheme: light;
+  --bg: #f2f3f5;
+  --panel: #fbfbfc;
+  --text: #20242a;
+  --accent: #506780;
+  --panel-2: color-mix(in srgb, var(--panel) 94%, var(--text));
+  --line: color-mix(in srgb, var(--panel) 90%, var(--text));
+  --line-strong: color-mix(in srgb, var(--panel) 82%, var(--text));
+  --muted: color-mix(in srgb, var(--text) 65%, var(--bg));
+  --dim: color-mix(in srgb, var(--text) 63%, var(--bg));
+  --accent-hover: color-mix(in srgb, var(--accent) 88%, var(--text));
+  --on-accent: var(--panel);
+  --accent-faint: color-mix(in srgb, var(--accent) 12%, transparent);
+  --accent-soft: color-mix(in srgb, var(--accent) 20%, transparent);
+  --accent-ring: color-mix(in srgb, var(--accent) 35%, transparent);
+  --accent-line: color-mix(in srgb, var(--accent) 50%, transparent);
+  --ok: color-mix(in srgb, #6fbf8f 52%, var(--text));
+  --warn: color-mix(in srgb, #d98c5f 52%, var(--text));
+  --danger: color-mix(in srgb, #d97a7a 52%, var(--text));
+  --warn-bg: color-mix(in srgb, var(--panel) 82%, #d98c5f);
+  --warn-line: color-mix(in srgb, #d98c5f 55%, var(--text));
+  --warn-fg: color-mix(in srgb, #d98c5f 45%, var(--text));
+  --danger-bg: color-mix(in srgb, var(--panel) 82%, #d97a7a);
+  --danger-line: color-mix(in srgb, #d97a7a 55%, var(--text));
+  --danger-fg: color-mix(in srgb, #d97a7a 45%, var(--text));
 
   /* 角色 hash 色板（U4） */
   --r1: #5b8dd6;
   --r2: #6fbf8f;
   --r3: #9b7fd4;
-  --r4: #d8a657;
   --r5: #4fb3bf;
 
   --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei',
@@ -53,8 +41,9 @@
    * inspector 让出的宽度（U19）：
    * 编辑器 padding-right 与 inspector 自身宽度必须同步，
    * 否则正文会被盖住或留出空白。只在这里定义一次，两处都引这个变量。
+   * 960px 窗口分给检查器 200px，宽窗恢复 300px。
    */
-  --inspector-w: 300px;
+  --inspector-w: clamp(200px, calc(100vw - 760px), 300px);
 
   /*
    * ── 控件外观令牌（S14b · 用户选的「C 卡片感」）──────────────
@@ -67,23 +56,23 @@
    * C 方向的特征：控件没有边框，靠「底色比面板亮一档」区分；
    * focus 时才出现强调色描边；圆角比过去大（8px），下拉浮起带阴影。
    */
-  --ctl-bg: #1c212a;
-  --ctl-bg-hover: #232934;
-  --ctl-bg-focus: #20262f;
+  --ctl-bg: color-mix(in srgb, var(--panel) 94%, var(--text));
+  --ctl-bg-hover: color-mix(in srgb, var(--panel) 90%, var(--text));
+  --ctl-bg-focus: color-mix(in srgb, var(--panel) 92%, var(--text));
   --ctl-line: transparent;
   --ctl-line-focus: var(--accent-line);
   /* 大块文本域（正文编辑区）的底色，比普通控件沉一档；亮色主题下要压得更深 */
-  --ctl-box: #171b21;
-  --ctl-fg: #e7e9ee;
-  --ctl-fg-dim: #8b93a1;
+  --ctl-box: var(--ctl-bg-hover);
+  --ctl-fg: var(--text);
+  --ctl-fg-dim: color-mix(in srgb, var(--text) 62%, var(--bg));
   --ctl-radius: 8px;
 
-  --menu-bg: #1c212a;
-  --menu-line: #2b323d;
+  --menu-bg: color-mix(in srgb, var(--panel) 88%, var(--text));
+  --menu-line: var(--line-strong);
   --menu-shadow: 0 16px 36px rgba(0, 0, 0, 0.5);
   --menu-radius: 10px;
-  --opt-hover: #2a313c;
-  --opt-on-bg: var(--accent-faint);
+  --opt-hover: color-mix(in srgb, var(--panel) 84%, var(--text));
+  --opt-on-bg: color-mix(in srgb, var(--accent) 14%, transparent);
 
   /*
    * 字号体系（用户 Q5/Q9：字号是「下拉兼输入、单位 px」，不是百分比档位）。
@@ -110,6 +99,9 @@
 
   /* 左栏图标大小（用户 Q9：与字号分开调） */
   --icon-size: 17px;
+  --nav-collapsed-w: 53px;
+  --nav-row-h: 39px;
+  --nav-expanded-w: 153px;
 }
 
 * {
@@ -263,12 +255,17 @@ input[type='checkbox']:checked {
   border-color: var(--accent);
 }
 
+input[type='checkbox']:checked:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
 input[type='checkbox']:checked::after {
   content: '';
   width: 7px;
   height: 4px;
-  border-left: 1.8px solid #0e1013;
-  border-bottom: 1.8px solid #0e1013;
+  border-left: 1.8px solid var(--on-accent);
+  border-bottom: 1.8px solid var(--on-accent);
   transform: rotate(-45deg) translate(0, -1px);
 }
 
@@ -406,15 +403,15 @@ button {
   background: var(--accent);
   border: 1px solid var(--accent);
   border-radius: var(--ctl-radius);
-  color: #0e1013;
+  color: var(--on-accent);
   font-size: var(--fs-sm);
   font-weight: 600;
   padding: 5px 14px;
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: #e3b768;
-  border-color: #e3b768;
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 /* 次要：透明底 + 描边（取消、模板管理） */
@@ -460,6 +457,60 @@ button {
 
 .btn-danger:hover:not(:disabled) {
   background: rgba(217, 122, 122, 0.12);
+}
+
+.ctl-menu-item.btn-danger {
+  padding: 6px 9px;
+  font-size: var(--fs-md);
+}
+
+.tool-button {
+  --tool-size: 28px;
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: var(--tool-size);
+  height: var(--tool-size);
+  border-radius: var(--ctl-radius);
+  padding: 0;
+}
+
+.btn-ghost.tool-button:hover:not(:disabled),
+.tool-button[aria-expanded='true'],
+.tool-button[aria-pressed='true'] {
+  background: var(--ctl-bg-hover);
+  color: var(--text);
+}
+
+.segmented {
+  display: inline-flex;
+  align-items: stretch;
+  padding: 2px;
+  gap: 2px;
+  background: var(--ctl-bg);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--ctl-radius);
+}
+
+.segmented > button {
+  padding: 3px 9px;
+  border-radius: calc(var(--ctl-radius) - 2px);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.segmented > button:hover {
+  background: var(--ctl-bg-hover);
+  color: var(--text);
+}
+
+.segmented > button[aria-pressed='true'] {
+  background: var(--opt-on-bg);
+  color: var(--accent);
+}
+
+.status-text {
+  color: var(--dim);
 }
 
 .btn-primary:disabled,

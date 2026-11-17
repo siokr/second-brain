@@ -32,7 +32,7 @@ const emit = defineEmits<{
   (event: 'move', payload: { branchId: string; parentId: string | null }): void
   (event: 'rename', payload: { branchId: string; name: string }): void
   (event: 'delete', branch: Branch): void
-  (event: 'create', name: string): void
+  (event: 'create', name: string, parentId: string | null): void
 }>()
 
 const style = ref<FloatTreeStyle>('vertical')
@@ -130,8 +130,10 @@ function clampIntoParent(): void {
 /** 新建分支（用户反馈 #5）：浮层内自持状态，建完把新分支选中并关闭浮层 */
 const creating = ref(false)
 const newName = ref('')
+const createParentId = ref<string | null>(null)
 
-function startCreate(): void {
+function startCreate(parentId = props.activeBranchId): void {
+  createParentId.value = parentId || null
   creating.value = true
   newName.value = ''
 }
@@ -144,7 +146,7 @@ function cancelCreate(): void {
 function onCreate(name: string): void {
   creating.value = false
   newName.value = ''
-  emit('create', name)
+  emit('create', name, createParentId.value)
 }
 
 function onHeadDown(event: MouseEvent): void {
@@ -251,7 +253,7 @@ onBeforeUnmount(() => {
         data-test="float-add-branch"
         title="新建分支（建在当前选中分支下）"
         @mousedown.stop
-        @click.stop="startCreate"
+        @click.stop="startCreate()"
       >
         <NavIcon name="plus" :size="12" />
       </button>

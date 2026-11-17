@@ -21,17 +21,14 @@
  * 不会出现"换了深色主题后边框还是旧的浅灰"。
  * Electron 45 的 Chromium 156 支持 color-mix。
  *
- * ## 每个主题的取向
- *
- * - 暖金（默认）：现在的样子，黄铜/羊皮纸感，长时间看不累
- * - 冷蓝：偏工具，像编辑器；对比度更高，夜里看更"清醒"
- * - 墨绿：低饱和，最不抢注意力，适合写长文
- * - 纸白：亮色，白天/强光环境用；这是唯一需要反过来压暗文字的主题
+ * 纸白为默认，中性暗色可选。旧主题继续识别，用于迁移本地设置。
  */
-export type ThemeKey = 'warm' | 'cool' | 'forest' | 'paper'
+export type ThemeKey = 'paper' | 'neutral-dark'
+export type LegacyThemeKey = 'warm' | 'cool' | 'forest'
+type StoredThemeKey = ThemeKey | LegacyThemeKey
 
-export interface ThemeDef {
-  key: ThemeKey
+interface ThemeDef<Key extends StoredThemeKey> {
+  key: Key
   label: string
   /** 在设置里显示的三个色块（纯展示用，取 base/surface/accent） */
   swatch: { base: string; surface: string; accent: string }
@@ -67,6 +64,10 @@ function derive(base: string, surface: string, ink: string, accent: string, sche
    * 编辑区边界整个消失。深色主题不需要，那边已经够区分了。
    */
   const ctlBoxMix = scheme === 'dark' ? ctlMix : 10
+  const dimMix = scheme === 'dark' ? 55 : 63
+  const statusMix = scheme === 'dark' ? 82 : 52
+  const bannerMix = scheme === 'dark' ? 72 : 45
+  const bannerBase = scheme === 'dark' ? base : surface
 
   return {
     '--theme-base': base,
@@ -78,8 +79,10 @@ function derive(base: string, surface: string, ink: string, accent: string, sche
     '--line-strong': `color-mix(in srgb, ${surface} ${100 - lineStrongMix}%, ${ink} ${lineStrongMix}%)`,
     '--text': ink,
     '--muted': `color-mix(in srgb, ${ink} 65%, ${base} 35%)`,
-    '--dim': `color-mix(in srgb, ${ink} 42%, ${base} 58%)`,
+    '--dim': `color-mix(in srgb, ${ink} ${dimMix}%, ${base})`,
     '--accent': accent,
+    '--accent-hover': `color-mix(in srgb, ${accent} 88%, ${ink})`,
+    '--on-accent': scheme === 'dark' ? base : surface,
     '--accent-faint': `color-mix(in srgb, ${accent} 12%, transparent)`,
     '--accent-soft': `color-mix(in srgb, ${accent} 20%, transparent)`,
     '--accent-ring': `color-mix(in srgb, ${accent} 35%, transparent)`,
@@ -104,68 +107,62 @@ function derive(base: string, surface: string, ink: string, accent: string, sche
     '--opt-on-bg': `color-mix(in srgb, ${accent} 14%, transparent)`,
 
     /* 语义色：跟主题走一遍色相，否则深色主题里会显得脏 */
-    '--ok': 'color-mix(in srgb, #6fbf8f 82%, ' + ink + ' 18%)',
-    '--warn': 'color-mix(in srgb, #d98c5f 82%, ' + ink + ' 18%)',
-    '--danger': 'color-mix(in srgb, #d97a7a 82%, ' + ink + ' 18%)',
+    '--ok': `color-mix(in srgb, #6fbf8f ${statusMix}%, ${ink})`,
+    '--warn': `color-mix(in srgb, #d98c5f ${statusMix}%, ${ink})`,
+    '--danger': `color-mix(in srgb, #d97a7a ${statusMix}%, ${ink})`,
 
     /*
      * 提示条（告示 / 警告 / 危险）的底色、描边、文字。
      * 这些也在主题里推导，否则亮色主题下会冒出几块深色斑。
      * 亮色主题里"底色"要往白处混（浅），深色主题里往黑处混（暗）。
      */
-    '--warn-bg': `color-mix(in srgb, ${scheme === 'dark' ? base : surface} 82%, #d98c5f 18%)`,
+    '--warn-bg': `color-mix(in srgb, ${bannerBase} 82%, #d98c5f)`,
     '--warn-line': 'color-mix(in srgb, #d98c5f 55%, ' + ink + ' 45%)',
-    '--warn-fg': 'color-mix(in srgb, #d98c5f 72%, ' + ink + ' 28%)',
-    '--danger-bg': `color-mix(in srgb, ${scheme === 'dark' ? base : surface} 82%, #d97a7a 18%)`,
+    '--warn-fg': `color-mix(in srgb, #d98c5f ${bannerMix}%, ${ink})`,
+    '--danger-bg': `color-mix(in srgb, ${bannerBase} 82%, #d97a7a)`,
     '--danger-line': 'color-mix(in srgb, #d97a7a 55%, ' + ink + ' 45%)',
-    '--danger-fg': 'color-mix(in srgb, #d97a7a 72%, ' + ink + ' 28%)',
+    '--danger-fg': `color-mix(in srgb, #d97a7a ${bannerMix}%, ${ink})`,
 
     'color-scheme': scheme
   }
 }
 
-export const THEMES: ThemeDef[] = [
-  {
-    key: 'warm',
-    label: '暖金',
-    swatch: { base: '#0e1013', surface: '#14171c', accent: '#d8a657' },
-    vars: derive('#0e1013', '#14171c', '#e7e9ee', '#d8a657', 'dark')
-  },
-  {
-    key: 'cool',
-    label: '冷蓝',
-    swatch: { base: '#0c1017', surface: '#121821', accent: '#63a4e8' },
-    vars: derive('#0c1017', '#121821', '#e4ecf7', '#63a4e8', 'dark')
-  },
-  {
-    key: 'forest',
-    label: '墨绿',
-    swatch: { base: '#0d1210', surface: '#131a17', accent: '#7fbf9a' },
-    vars: derive('#0d1210', '#131a17', '#e6efe9', '#7fbf9a', 'dark')
-  },
-  {
-    /*
-     * 纸白是唯一亮色主题。
-     * 注意这里 base 和 surface 的关系反过来了：**页面要比面板暗一点点**
-     * （亮色主题里"面板比页面亮"会看起来发灰），所以 surface 用纯白、base 用极浅灰。
-     */
-    key: 'paper',
-    label: '纸白',
-    swatch: { base: '#eef0f3', surface: '#fbfcfd', accent: '#b07d2e' },
-    vars: derive('#eef0f3', '#fbfcfd', '#1f2429', '#b07d2e', 'light')
-  }
+function defineTheme<Key extends StoredThemeKey>(
+  key: Key, label: string, base: string, surface: string, ink: string, accent: string, scheme: 'dark' | 'light'
+): ThemeDef<Key> {
+  return { key, label, swatch: { base, surface, accent }, vars: derive(base, surface, ink, accent, scheme) }
+}
+
+export const VISIBLE_THEMES: readonly ThemeDef<ThemeKey>[] = [
+  defineTheme('paper', '纸白', '#f2f3f5', '#fbfbfc', '#20242a', '#506780', 'light'),
+  defineTheme('neutral-dark', '中性暗色', '#111318', '#181b21', '#e4e7eb', '#8298b0', 'dark')
+]
+
+// 保留旧主题定义与键。应用前统一迁移为纸白。
+const LEGACY_THEMES: readonly ThemeDef<LegacyThemeKey>[] = [
+  defineTheme('warm', '暖金', '#0e1013', '#14171c', '#e7e9ee', '#d8a657', 'dark'),
+  defineTheme('cool', '冷蓝', '#0c1017', '#121821', '#e4ecf7', '#63a4e8', 'dark'),
+  defineTheme('forest', '墨绿', '#0d1210', '#131a17', '#e6efe9', '#7fbf9a', 'dark')
 ]
 
 export const THEME_KEY = 'second-brain:theme'
-export const THEME_DEFAULT: ThemeKey = 'warm'
+export const THEME_DEFAULT: ThemeKey = 'paper'
 
-export function isThemeKey(value: unknown): value is ThemeKey {
-  return typeof value === 'string' && THEMES.some((theme) => theme.key === value)
+function isThemeKey(value: unknown): value is ThemeKey {
+  return VISIBLE_THEMES.some(theme => theme.key === value)
+}
+
+export function isStoredThemeKey(value: unknown): value is StoredThemeKey {
+  return isThemeKey(value) || LEGACY_THEMES.some(theme => theme.key === value)
+}
+
+export function normalizeThemeKey(value: unknown): ThemeKey {
+  return isThemeKey(value) ? value : THEME_DEFAULT
 }
 
 /** 把一个主题的所有变量写到 documentElement 上 */
 export function applyTheme(key: ThemeKey): void {
-  const theme = THEMES.find((item) => item.key === key) ?? THEMES[0]
+  const theme = VISIBLE_THEMES.find(item => item.key === key) ?? VISIBLE_THEMES[0]
   const root = document.documentElement
   for (const [name, value] of Object.entries(theme.vars)) {
     root.style.setProperty(name, value)

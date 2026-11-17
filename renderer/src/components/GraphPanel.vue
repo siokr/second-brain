@@ -492,7 +492,7 @@ defineExpose({ reload: load })
   cursor: pointer;
 }
 
-.node rect {
+.node > rect {
   fill: var(--panel);
   stroke: currentColor;
   stroke-width: 1.2;
@@ -505,14 +505,18 @@ defineExpose({ reload: load })
   pointer-events: none;
 }
 
+.node .count,
+.node.is-locked > text {
+  fill: color-mix(in srgb, var(--muted) 75%, var(--text));
+}
+
 .node .count {
-  fill: var(--dim);
   font-size: var(--fs-xs);
   font-family: var(--font-mono);
 }
 
-.node.is-role rect {
-  fill: #1b2028;
+.node.is-role > rect {
+  fill: color-mix(in srgb, var(--panel) 92%, currentColor);
   stroke-width: 1.6;
 }
 
@@ -521,24 +525,15 @@ defineExpose({ reload: load })
   font-size: var(--fs-md);
 }
 
-.node:hover rect {
-  fill: #1e242c;
-  stroke-width: 2;
-}
-
 /* 锁定：框灰一档 + 虚线，和"普通节点"区分开，但仍然可见 */
-.node.is-locked rect {
-  fill: #16191e;
+.node.is-locked > rect {
+  fill: var(--panel-2);
   stroke-dasharray: 4 3;
-  opacity: 0.85;
 }
 
-.node.is-locked text {
-  fill: var(--muted);
-}
-
-.node.is-locked .count {
-  fill: var(--dim);
+.node:hover > rect {
+  fill: var(--ctl-bg-hover);
+  stroke-width: 2;
 }
 
 .lock-badge rect {
@@ -566,7 +561,7 @@ defineExpose({ reload: load })
   list-style: none;
   border: 1px solid var(--line);
   border-radius: 5px;
-  background: rgba(14, 16, 19, 0.82);
+  background: var(--panel);
   font-size: var(--fs-xs);
   color: var(--muted);
 }

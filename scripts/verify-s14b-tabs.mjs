@@ -27,24 +27,11 @@ export async function runEditorTabChecks({ ev, sleep, check, waitFor }) {
     }
   })()`
 
-  /*
-   * 前置：找到一个至少两条条目的分支。
-   *
-   * 注意**每次点分支前都要重新展开树** —— 点分支会自动收起树（#9 的交互），
-   * 不展开的话循环从第二次开始就点不到行。这一条已经坑过三次，别再省。
-   */
-  const EXPAND = `(() => {
-    if (!document.querySelector('.side .tree .row')) document.querySelector('[data-test="tree-toggle"]')?.click()
-  })()`
-
-  await ev(EXPAND)
-  await sleep(450)
+  /* 找到一个至少两条条目的分支。 */
   const names = await ev(`[...document.querySelectorAll('.side .tree .row .name')].map((el) => el.textContent.trim())`)
 
   let cards = false
   for (const name of names) {
-    await ev(EXPAND)
-    await sleep(350)
     const wanted = JSON.stringify(name)
     await ev(`(() => {
       const rows = [...document.querySelectorAll('.side .tree .row')]

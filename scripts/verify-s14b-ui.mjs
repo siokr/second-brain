@@ -16,25 +16,23 @@
  *
  * 用法：npm run build && npm run verify:s14b:ui
  */
-import { spawn } from 'node:child_process'
+import { sleep } from './electron-ui-cdp.mjs'
+import { withS14bElectron } from './s14b-electron-fixture.mjs'
 import { runActionButtonChecks } from './verify-s14b-actions.mjs'
 import { runSettingsCategoryChecks } from './verify-s14b-settings.mjs'
-import { runThemeChecks } from './verify-s14b-theme.mjs'
+import { runThemeChecks, runThemeStartupChecks } from './verify-s14b-theme.mjs'
 import { runPasteImageChecks } from './verify-s14b-paste.mjs'
 import { runEditorTabChecks } from './verify-s14b-tabs.mjs'
 import { runUiScaleChecks } from './verify-s14b-uiscale.mjs'
 import { runEditorZoomChecks } from './verify-s14b-zoom.mjs'
 import { BARE_BUTTONS_PROBE, runButtonMaterialChecks } from './verify-s14b-buttons.mjs'
 import { createRequire } from 'node:module'
-import { mkdirSync, rmSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const ELECTRON = join(ROOT, 'node_modules/electron/dist/electron.exe')
-const PORT = 9477
-const DATA = join(ROOT, 'tmp/verify-s14b')
-const USER_DATA = join(DATA, 'userData')
+const THEME_ONLY = process.argv.includes('--theme-only')
 
 let passed = 0
 const failures = []
@@ -49,111 +47,49 @@ function check(label, ok, detail = '') {
   }
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-
 /* ── 种子：两个角色、四个分支、两条条目（带模板字段，好让复选框/日期/下拉都出现）── */
-rmSync(DATA, { recursive: true, force: true })
-mkdirSync(USER_DATA, { recursive: true })
-
-const require = createRequire(import.meta.url)
-const { openAppDatabase } = require(join(ROOT, 'out/verify/main/db/index.js'))
-{
-  const app = openAppDatabase(join(USER_DATA, 'second-brain.db'))
+function seed(userData) {
+  const require = createRequire(import.meta.url)
+  const { openAppDatabase } = require(join(ROOT, 'out/verify/main/db/index.js'))
+  const app = openAppDatabase(join(userData, 'second-brain.db'))
   const { roles, branches, entries, templates } = app.repos
-  const gamer = roles.create({ name: 'gamer', sort: 1 })
-  const work = roles.create({ name: 'work', sort: 2 })
-  const game = branches.create({ roleId: gamer.id, name: '游戏', sort: 1 })
-  const genshin = branches.create({ roleId: gamer.id, parentId: game.id, name: '原神', sort: 1 })
-  const gacha = branches.create({ roleId: gamer.id, parentId: genshin.id, name: '抽卡', sort: 1 })
-  const tpl = templates.list().find((item) => item.name === '抽卡记录')
-  entries.create({
-    primaryBranchId: gacha.id,
-    title: '胡桃池抽卡记录',
-    bodyMd: '80 抽，歪了一次七七。',
-    roleIds: [gamer.id, work.id],
-    templateId: tpl?.id ?? null,
-    fields: { game: '原神', pulls: 80, got: true, mood: 3 }
-  })
-  entries.create({ primaryBranchId: gacha.id, title: '小保底垫到 60 抽', bodyMd: '以后只垫 60。', roleIds: [gamer.id] })
-  app.close()
-}
-
-const env = { ...process.env }
-delete env.ELECTRON_RUN_AS_NODE
-env.SECOND_BRAIN_USER_DATA = USER_DATA
-env.SECOND_BRAIN_DISABLE_GPU = '1'
-
-const child = spawn(ELECTRON, [ROOT, `--remote-debugging-port=${PORT}`, '--no-sandbox', '--disable-gpu'], {
-  cwd: ROOT,
-  env,
-  stdio: ['ignore', 'pipe', 'pipe']
-})
-
-let ws
-let seq = 0
-const pending = new Map()
-const consoleErrors = []
-
-async function connect() {
-  for (let i = 0; i < 120; i += 1) {
-    try {
-      const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()
-      const page = list.find((t) => t.type === 'page' && t.webSocketDebuggerUrl)
-      if (page) return page
-    } catch {
-      /* 还没起来 */
-    }
-    await sleep(250)
-  }
-  throw new Error('连不上 Electron 的调试端口')
-}
-
-function wire(socket) {
-  ws = socket
-  ws.onmessage = (event) => {
-    const message = JSON.parse(event.data)
-    if (message.id && pending.has(message.id)) {
-      pending.get(message.id)(message)
-      pending.delete(message.id)
-      return
-    }
-    if (message.method === 'Runtime.exceptionThrown') {
-      consoleErrors.push(message.params?.exceptionDetails?.text ?? 'exception')
-    }
-    if (message.method === 'Runtime.consoleAPICalled' && message.params?.type === 'error') {
-      consoleErrors.push(message.params.args?.map((a) => a.value ?? a.description).join(' ') ?? 'console.error')
-    }
+  try {
+    const gamer = roles.create({ name: '玩家小林', sort: 1 }) // 哈希命中旧暖金槽
+    const work = roles.create({ name: 'work', sort: 2 })
+    const game = branches.create({ roleId: gamer.id, name: '游戏', sort: 1 })
+    const genshin = branches.create({ roleId: gamer.id, parentId: game.id, name: '原神', sort: 1 })
+    const gacha = branches.create({ roleId: gamer.id, parentId: genshin.id, name: '抽卡', sort: 1 })
+    branches.create({ roleId: gamer.id, name: '加密演示分支', securityOverride: 'encrypted', sort: 2 })
+    const tpl = templates.list().find((item) => item.name === '抽卡记录')
+    entries.create({
+      primaryBranchId: gacha.id,
+      title: '胡桃池抽卡记录',
+      bodyMd: '80 抽，歪了一次七七。',
+      roleIds: [gamer.id, work.id],
+      templateId: tpl?.id ?? null,
+      fields: { game: '原神', pulls: 80, got: true, mood: 3 }
+    })
+    entries.create({ primaryBranchId: gacha.id, title: '小保底垫到 60 抽', bodyMd: '以后只垫 60。', roleIds: [gamer.id] })
+    writeFileSync(join(userData, 'import-job.json'), JSON.stringify({
+      id: 'verify-theme-errors',
+      createdAt: Date.now(),
+      roleId: gamer.id,
+      branchId: gacha.id,
+      items: [
+        { id: 'ready', path: join(userData, 'ready.md'), name: 'ready.md', kind: 'text', status: 'ready', selected: false },
+        { id: 'failed', path: join(userData, 'failed.md'), name: 'failed.md', kind: 'text', status: 'failed', selected: false, error: '验收用文件错误' }
+      ]
+    }))
+  } finally {
+    app.close()
   }
 }
 
-const send = (method, params = {}) =>
-  new Promise((res) => {
-    const id = ++seq
-    pending.set(id, res)
-    ws.send(JSON.stringify({ id, method, params }))
-  })
+let cdp
 
-async function evaluate(expression) {
-  const reply = await send('Runtime.evaluate', {
-    expression,
-    returnByValue: true,
-    awaitPromise: true,
-    userGesture: true
-  })
-  if (reply.result?.exceptionDetails) {
-    return { __error: reply.result.exceptionDetails.exception?.description ?? 'eval error' }
-  }
-  return reply.result?.result?.value
-}
-
-async function waitFor(expression, ms = 9000) {
-  const deadline = Date.now() + ms
-  while (Date.now() < deadline) {
-    if ((await evaluate(`(() => { try { return Boolean(${expression}) } catch { return false } })()`)) === true) return true
-    await sleep(90)
-  }
-  return false
-}
+const evaluate = (expression) => cdp.evaluate(expression)
+const send = (method, params) => cdp.send(method, params)
+const waitFor = (expression, ms) => cdp.waitFor(expression, ms)
 
 /** 三处代表性的文字：标题（fs-xl）、元信息（fs-sm）、列表卡片标题（fs-md） */
 const FONT_PROBE = `(() => {
@@ -176,11 +112,22 @@ async function reloadPage() {
   await sleep(900)
 }
 
-async function main() {
-  const page = await connect()
-  const socket = new WebSocket(page.webSocketDebuggerUrl)
-  await new Promise((r) => (socket.onopen = r))
-  wire(socket)
+function verifyThemeSettings() {
+  return runThemeChecks({ ev: evaluate, send, sleep, check, waitFor })
+}
+
+function verifyThemeStartup() {
+  return runThemeStartupChecks({ ev: evaluate, send, check, reload: reloadPage })
+}
+
+function checkConsole() {
+  const { consoleErrors } = cdp
+  check('控制台没有报错', consoleErrors.length === 0, consoleErrors.slice(0, 2).join(' | ') || '无')
+}
+
+async function main(session) {
+  cdp = session
+  if (process.argv.includes('--fail-after-launch')) throw new Error('注入验收失败')
 
   await send('Page.enable')
   await send('Runtime.enable')
@@ -194,11 +141,11 @@ async function main() {
 
   /* ── 1. 打开到"有模板字段的条目" ───────────────────── */
   await waitFor(`document.querySelectorAll('.card').length >= 1`)
+  const firstTheme = await evaluate(`document.documentElement.dataset.theme`)
+  check('首次启动使用纸白', firstTheme === 'paper', firstTheme)
   await sleep(600)
 
-  /* 树现在折叠在记忆栏里（#9）：先展开、选分支、它会自动收起 */
-  await evaluate(`document.querySelector('.side [data-test="tree-toggle"]')?.click()`)
-  await sleep(350)
+  /* 从记忆栏的分支树选分支。 */
   await evaluate(`(() => {
     const rows = [...document.querySelectorAll('.side .tree .row')]
     rows.find((r) => (r.querySelector('.name')?.textContent ?? '').includes('抽卡'))?.click()
@@ -216,6 +163,15 @@ async function main() {
   const opened = await evaluate(`document.querySelector('.title-input')?.value ?? ''`)
   check('打开到带模板字段的条目', opened === '胡桃池抽卡记录', `标题「${opened}」`)
 
+  if (THEME_ONLY) {
+    await evaluate(`document.querySelector('.rail .nav-btn[title="设置"]')?.click()`)
+    await waitFor(`document.querySelector('[data-test="cat-look"]')`)
+    await verifyThemeSettings()
+    await verifyThemeStartup()
+    checkConsole()
+    return
+  }
+
   /* ── 2. 原生控件已绝迹 ─────────────────────────────── */
   const natives = await evaluate(`(() => ({
     select: document.querySelectorAll('select').length,
@@ -229,6 +185,7 @@ async function main() {
   check('页面上没有原生 <select>', natives.select === 0, `${natives.select} 个`)
   check('复选框是自绘的（appearance: none）', natives.checkbox === 0, `未覆盖的 ${natives.checkbox} 个`)
 
+  await evaluate(`document.querySelector('[data-test="editor-properties-toggle"]')?.click()`)
   /* ── 3. 自绘下拉：打开 / 选中 / 关闭 ────────────────── */
   await evaluate(`document.querySelector('.ed-meta .is-pill .trigger')?.click()`)
   const menuOpened = await waitFor(`document.querySelector('[data-popover]') !== null`, 4000)
@@ -292,7 +249,7 @@ async function main() {
 
   /* 分类切换（#10）与主题（#3）单独成模块；两者都从设置面板里操作 */
   await runSettingsCategoryChecks({ ev: evaluate, sleep, check, waitFor })
-  await runThemeChecks({ ev: evaluate, sleep, check, waitFor })
+  await verifyThemeSettings()
   await runButtonMaterialChecks({ ev: evaluate, check })
 
   /* 字号 / 图标可调（D-S14b-5/6，拆到 verify-s14b-uiscale.mjs） */
@@ -300,8 +257,6 @@ async function main() {
 
   /* ── 7. 分支块尺寸 ─────────────────────────────────── */
   await waitFor(`document.querySelectorAll('.card').length >= 1`)
-  await evaluate(`document.querySelector('.side [data-test="tree-toggle"]')?.click()`)
-  await sleep(500)
   const treeWidth = await evaluate(`(() => {
     const tree = document.querySelector('.side .tree')
     const side = tree?.closest('.side')
@@ -376,6 +331,15 @@ async function main() {
   )
 
   /* 多标签（#8）：接着编辑器跑，不影响别的节 */
+  const branchDraft = '[data-test="tab-new"]'
+  const draftCreated = await waitFor(`Boolean(document.querySelector('${branchDraft} .dot'))`)
+  check('浮层新建分支后为空编辑器保留待保存的目标', draftCreated === true)
+  if (draftCreated) {
+    await evaluate(`document.querySelector('${branchDraft} .tab-x')?.click()`)
+    if (await waitFor(`Boolean(document.querySelector('[data-test="tab-discard-close"]'))`)) {
+      await evaluate(`document.querySelector('[data-test="tab-discard-close"]')?.click()`)
+    }
+  }
   await runEditorTabChecks({ ev: evaluate, sleep, check, waitFor })
 
   /* 编辑区缩放（#13） */
@@ -398,29 +362,23 @@ async function main() {
     }
   })
 
+  await verifyThemeStartup()
+
   /* ── 9. 控制台零错误 ───────────────────────────────── */
-  check('控制台没有报错', consoleErrors.length === 0, consoleErrors.slice(0, 2).join(' | ') || '无')
+  checkConsole()
 }
 
 try {
-  await main()
+  await withS14bElectron(ROOT, seed, main, check)
 } catch (error) {
   console.log(`\n❌ 验收脚本自身出错：${error?.message ?? error}`)
   process.exitCode = 1
-} finally {
-  try {
-    ws?.close()
-  } catch {
-    /* 已经断了 */
-  }
-  child.kill()
-  await sleep(200)
 }
 
 if (failures.length) {
   console.log(`\n❌ S14b 验收失败：${failures.length} 项`)
   for (const item of failures) console.log(`   · ${item}`)
   process.exitCode = 1
-} else {
-  console.log(`\n✅ S14b 验收：${passed}/${passed} 项通过`)
+} else if (!process.exitCode) {
+  console.log(`\n✅ ${THEME_ONLY ? 'S16 主题' : 'S14b'} 验收：${passed}/${passed} 项通过`)
 }

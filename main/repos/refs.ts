@@ -3,6 +3,7 @@ import type { Ref } from '../../shared/domain'
 import type { Database } from '../db/database'
 import { camelize, camelizeAll, toParams } from '../db/rows'
 import { resolveWeight } from '../../shared/weight'
+import { findActiveBranch } from './branches'
 import type { WeightRepo } from './weights'
 
 export interface AddRefInput {
@@ -36,6 +37,16 @@ export function createRefRepo(db: Database, now: () => number, weights: WeightRe
     return camelize<Ref>(db.prepare('SELECT * FROM ref WHERE id = :id AND deleted_at IS NULL').get({ id }))
   }
 
+  function requireTarget(branchId: string): void {
+    if (!findActiveBranch(db, branchId)) throw new Error(`branch not found: ${branchId}`)
+  }
+
+  function assertActiveRefTarget(id: string): void {
+    const ref = get(id)
+    if (!ref) throw new Error(`ref not found: ${id}`)
+    requireTarget(ref.branchId)
+  }
+
   function withWeight(ref: Ref): RefWithWeight {
     const autoWeight = weights.autoWeight('entry', ref.entryId)
     return { ...ref, autoWeight, weight: resolveWeight(ref.weightManual, autoWeight) }
@@ -46,11 +57,10 @@ export function createRefRepo(db: Database, now: () => number, weights: WeightRe
   }
 
   return {
-    add(input) {
+    add: (input) => db.transaction(() => {
       const entry = db.prepare('SELECT id FROM entry WHERE id = :id AND deleted_at IS NULL').get({ id: input.entryId })
-      const branch = db.prepare('SELECT id FROM branch WHERE id = :id AND deleted_at IS NULL').get({ id: input.branchId })
       if (!entry) throw new Error(`entry not found: ${input.entryId}`)
-      if (!branch) throw new Error(`branch not found: ${input.branchId}`)
+      requireTarget(input.branchId)
 
       const existing = db
         .prepare(
@@ -62,26 +72,23 @@ export function createRefRepo(db: Database, now: () => number, weights: WeightRe
 
       const id = randomUUID()
       const ts = now()
-      db.transaction(() => {
-        db.prepare(
-          `INSERT INTO ref (id, entry_id, branch_id, weight_manual, note, created_at, updated_at)
-           VALUES (:id, :entryId, :branchId, :weightManual, :note, :ts, :ts)`
-        ).run(
-          toParams({
-            id,
-            entryId: input.entryId,
-            branchId: input.branchId,
-            weightManual: input.weightManual ?? null,
-            note: input.note ?? null,
-            ts
-          })
-        )
-        weights.addRefIn('entry', input.entryId, 1)
-        weights.addRefIn('branch', input.branchId, 1)
-      })
-
+      db.prepare(
+        `INSERT INTO ref (id, entry_id, branch_id, weight_manual, note, created_at, updated_at)
+         VALUES (:id, :entryId, :branchId, :weightManual, :note, :ts, :ts)`
+      ).run(
+        toParams({
+          id,
+          entryId: input.entryId,
+          branchId: input.branchId,
+          weightManual: input.weightManual ?? null,
+          note: input.note ?? null,
+          ts
+        })
+      )
+      weights.addRefIn('entry', input.entryId, 1)
+      weights.addRefIn('branch', input.branchId, 1)
       return withWeight(get(id) as Ref)
-    },
+    }),
 
     get,
 
@@ -105,32 +112,32 @@ export function createRefRepo(db: Database, now: () => number, weights: WeightRe
       )
     },
 
-    setWeight(id, weightManual) {
+    setWeight: (id, weightManual) => db.transaction(() => {
+      assertActiveRefTarget(id)
       db.prepare('UPDATE ref SET weight_manual = :weightManual, updated_at = :ts WHERE id = :id').run({
         id,
         weightManual,
         ts: now()
       })
       return withWeight(get(id) as Ref)
-    },
+    }),
 
-    setNote(id, note) {
+    setNote: (id, note) => db.transaction(() => {
+      assertActiveRefTarget(id)
       db.prepare('UPDATE ref SET note = :note, updated_at = :ts WHERE id = :id').run({ id, note, ts: now() })
       return withWeight(get(id) as Ref)
-    },
+    }),
 
-    softDelete(id) {
+    softDelete: (id) => db.transaction(() => {
       const ref = get(id)
       if (!ref) return
       const ts = now()
-      db.transaction(() => {
-        db.prepare('UPDATE ref SET deleted_at = :ts, updated_at = :ts WHERE id = :id AND deleted_at IS NULL').run({
-          id,
-          ts
-        })
-        weights.addRefIn('entry', ref.entryId, -1)
-        weights.addRefIn('branch', ref.branchId, -1)
+      db.prepare('UPDATE ref SET deleted_at = :ts, updated_at = :ts WHERE id = :id AND deleted_at IS NULL').run({
+        id,
+        ts
       })
-    }
+      weights.addRefIn('entry', ref.entryId, -1)
+      weights.addRefIn('branch', ref.branchId, -1)
+    })
   }
 }

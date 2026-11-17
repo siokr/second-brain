@@ -1,102 +1,217 @@
-/**
- * S14b 验收 · #3 主题色。
- *
- * 拆出来的理由：这一节的排查方式是"切主题 → 量十几个 CSS 变量 → 看有没有
- * 哪个还是旧值"，和主脚本量控件外观的方式不同。
- *
- * 依赖由调用方注入：ev / sleep / check / waitFor。
- */
-export async function runThemeChecks({ ev, sleep, check, waitFor }) {
-  /*
-   * 用户原话（一星）：「界面主题单一容易视觉疲劳」。
-   *
-   * 这里不只验"有四个按钮"，而是验三件真正会翻车的事：
-   * ① 切主题后基础色真的变了 ② **派生色也跟着变**（换 --accent 忘了 rgba 变体
-   * 会留下满屏金色残影）③ 亮色主题的正文控件和面板要能区分开。
-   */
-  await ev(`document.querySelector('[data-test="cat-look"]')?.click()`)
-  await sleep(350)
+/** 在真实窗口中检查主题切换、控件颜色、首帧和旧偏好迁移。 */
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { runThemeSurfaceChecks } from './verify-s14b-theme-surfaces.mjs'
+import { contrast, luminance, overlay, toRgba, verifyColorMeasurements } from './verify-theme-colors.mjs'
 
-  const cards = await ev(`[...document.querySelectorAll('.theme-card')].map((c) => c.innerText.trim())`)
-  check('设置里有 4 个主题', cards.length === 4, cards.join(' / '))
-  check('主题是 暖金 / 冷蓝 / 墨绿 / 纸白', cards.join(',') === '暖金,冷蓝,墨绿,纸白', cards.join(','))
+const themeKey = 'second-brain:theme'
+const palettes = {
+  paper: ['#f2f3f5', '#fbfbfc', '#20242a', '#506780', 'light'],
+  'neutral-dark': ['#111318', '#181b21', '#e4e7eb', '#8298b0', 'dark']
+}
 
-  const readVars = `(() => {
-    const cs = getComputedStyle(document.documentElement)
-    const get = (name) => cs.getPropertyValue(name).trim()
-    return {
-      theme: document.documentElement.dataset.theme,
-      bg: get('--bg'),
-      panel: get('--panel'),
-      accent: get('--accent'),
-      accentLine: get('--accent-line'),
-      ctl: get('--ctl-bg'),
-      ctlBox: get('--ctl-box'),
-      body: (() => { const el = document.querySelector('.body-input, textarea'); return el ? getComputedStyle(el).backgroundColor : 'none' })()
-    }
-  })()`
-
-  /* 逐个切过去，量基础色与派生色 */
-  const measured = {}
-  for (const key of ['warm', 'cool', 'forest', 'paper']) {
-    await ev(`document.querySelector('[data-test="theme-${key}"]')?.click()`)
-    await sleep(420)
-    measured[key] = await ev(readVars)
-    check(`切到「${key}」主题生效`, measured[key]?.theme === key, measured[key]?.theme ?? '未变')
+const readPalette = () => {
+  const { style } = document.documentElement
+  const read = () => {
+    const css = getComputedStyle(document.documentElement)
+    return ['--bg', '--panel', '--text', '--accent', 'color-scheme'].map(name => css.getPropertyValue(name).trim())
   }
+  // 暂时还原 CSS 后备值，模拟主题模块应用内联变量之前。
+  const active = read()
+  const inline = style.cssText
+  style.cssText = ''
+  const fallback = read()
+  style.cssText = inline
+  return { active, fallback }
+}
 
-  /* 四个主题的底色必须各不相同 —— 否则"四个按钮"是假的 */
-  const bgs = ['warm', 'cool', 'forest', 'paper'].map((key) => measured[key]?.bg)
-  check('四个主题的底色互不相同', new Set(bgs).size === 4, bgs.join(' / '))
+const readControls = rgba => {
+  const root = getComputedStyle(document.documentElement)
+  const button = getComputedStyle(document.getElementById('verify-theme-primary'))
+  const box = document.getElementById('verify-theme-checkbox')
+  const token = name => root.getPropertyValue(name).trim()
+  const body = document.querySelector('.body-input')
+  const selected = document.querySelector('.theme-card[aria-checked="true"]') ?? document.body
+  const avatar = getComputedStyle(document.querySelector('.avatar'))
+  const branch = document.querySelector('.side .tree .row.on')
+  const currentBranch = document.querySelector('.crumbs .cur')
+  return {
+    panel: rgba(token('--panel')),
+    text: rgba(token('--text')),
+    muted: rgba(token('--muted')),
+    dim: rgba(token('--dim')),
+    accent: rgba(token('--accent')),
+    accentLine: rgba(token('--accent-line')),
+    derivedAccentLine: rgba(`color-mix(in srgb, ${token('--accent')} 50%, transparent)`),
+    hover: rgba(token('--accent-hover')),
+    derivedHover: rgba(`color-mix(in srgb, ${token('--accent')} 88%, ${token('--text')})`),
+    onAccent: rgba(token('--on-accent')),
+    buttonBg: rgba(button.backgroundColor),
+    buttonText: rgba(button.color),
+    buttonBorder: rgba(button.borderTopColor),
+    selectedCardText: rgba(getComputedStyle(selected).color),
+    selectedCardBg: rgba(getComputedStyle(selected).backgroundColor),
+    checkboxBg: rgba(getComputedStyle(box).backgroundColor),
+    checkboxTick: rgba(getComputedStyle(box, '::after').borderLeftColor),
+    avatarBg: rgba(avatar.backgroundColor),
+    avatarFg: rgba(avatar.color),
+    branchBg: branch ? rgba(getComputedStyle(branch).backgroundColor) : [],
+    branchFg: branch ? rgba(getComputedStyle(branch.querySelector('.name')).color) : [],
+    currentBranchFg: currentBranch ? rgba(getComputedStyle(currentBranch).color) : [],
+    statusColors: ['--ok', '--warn', '--danger'].map(name => rgba(token(name))),
+    banners: ['warn', 'danger'].map(name => [rgba(token(`--${name}-fg`)), rgba(token(`--${name}-bg`))]),
+    bodyBg: body ? rgba(getComputedStyle(body).backgroundColor) : []
+  }
+}
 
-  /* 派生色必须跟着走：这是这一节最重要的一条 */
-  const accentLines = ['warm', 'cool', 'forest', 'paper'].map((key) => measured[key]?.accentLine)
-  check(
-    'accent 的透明变体也跟着主题变（不留残影）',
-    new Set(accentLines).size === 4,
-    accentLines.map((v) => (v ?? '').slice(0, 24)).join(' | ')
-  )
+const equal = (left, right) => Array.isArray(left) && Array.isArray(right) && left.join() === right.join()
 
-  /*
-   * 亮色主题：正文框必须比面板沉，否则白底叠白底、编辑区边界消失。
-   * 这里用「亮度换算」比较 —— 直接比 rgb 字符串比不出来。
-   */
-  await ev(`document.querySelector('[data-test="theme-paper"]')?.click()`)
-  await sleep(420)
-  const paperLight = await ev(`(() => {
-    const lum = (value) => {
-      if (!value) return null
-      let r = null, g = null, b = null
-      if (value.startsWith('#')) {
-        /* #rrggbb → 0..1 */
-        const hex = value.slice(1)
-        r = parseInt(hex.slice(0, 2), 16) / 255
-        g = parseInt(hex.slice(2, 4), 16) / 255
-        b = parseInt(hex.slice(4, 6), 16) / 255
-      } else {
-        const m = value.match(/[\\d.]+/g)
-        if (!m || m.length < 3) return null
-        const n = m.slice(0, 3).map(Number)
-        /* color(srgb r g b) 是 0..1；rgb() 是 0..255 */
-        const scale = n.some((v) => v > 1) ? 255 : 1
-        r = n[0] / scale; g = n[1] / scale; b = n[2] / scale
-      }
-      return r * 0.299 + g * 0.587 + b * 0.114
+async function capture(send, key) {
+  if (!process.argv.includes('--theme-screenshots')) return
+  const { result } = await send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: false })
+  const png = Buffer.from(result.data, 'base64')
+  if (png.length > 100 * 1024) throw new Error(`截图超过 100KB：${key} (${png.length} B)`)
+  const directory = new URL('../docs/assets/', import.meta.url)
+  mkdirSync(directory, { recursive: true })
+  writeFileSync(new URL(`s16-theme-${key}.png`, directory), png)
+  console.log(`实拍 docs/assets/s16-theme-${key}.png — ${png.length} B`)
+}
+
+export async function runThemeChecks({ ev, send, sleep, check, waitFor }) {
+  await verifyColorMeasurements(ev, check)
+  await ev(`document.querySelector('[data-test="cat-look"]')?.click()`)
+  await waitFor(`document.querySelector('.theme-card')`)
+
+  const options = await ev(`(() => {
+    const cards = [...document.querySelectorAll('.theme-card')]
+    return {
+      keys: cards.map(card => card.dataset.test),
+      labels: cards.map(card => card.innerText.trim()),
+      columns: getComputedStyle(cards[0].parentElement).gridTemplateColumns.split(' ').length
     }
-    const panelRaw = getComputedStyle(document.documentElement).getPropertyValue('--panel').trim()
-    const el = document.querySelector('.body-input, textarea')
-    const bodyRaw = el ? getComputedStyle(el).backgroundColor : null
-    return { panelLum: lum(panelRaw), bodyLum: lum(bodyRaw), panelRaw, bodyRaw }
   })()`)
-  check(
-    '纸白主题下正文框比面板暗（编辑区边界可见）',
-    paperLight.bodyLum !== null && paperLight.panelLum !== null && paperLight.bodyLum < paperLight.panelLum - 0.01,
-    `面板 ${(paperLight.panelLum ?? 0).toFixed(3)} / 正文 ${(paperLight.bodyLum ?? 0).toFixed(3)}`
-  )
+  check('设置只提供纸白和中性暗色',
+    equal(options.keys, ['theme-paper', 'theme-neutral-dark']) && equal(options.labels, ['纸白', '中性暗色']),
+    options.labels.join(' / '))
+  check('主题卡片分两列', options.columns === 2, String(options.columns))
 
-  /* 切回暖金，避免影响后续断言 */
-  await ev(`document.querySelector('[data-test="theme-warm"]')?.click()`)
-  await sleep(300)
-  const back = await ev(`document.documentElement.dataset.theme`)
-  check('能切回暖金', back === 'warm', back)
+  await ev(`(() => {
+    const fixture = document.createElement('div')
+    fixture.id = 'verify-theme-controls'
+    fixture.style.position = 'fixed'
+    fixture.style.left = '-1000px'
+    fixture.innerHTML = '<button class="btn-primary" id="verify-theme-primary">保存</button><input type="checkbox" id="verify-theme-checkbox" checked>'
+    document.body.append(fixture)
+  })()`)
+  await send('DOM.enable')
+  await send('CSS.enable')
+  const measure = () => ev(`(${readControls})((${toRgba})())`)
+
+  for (const key of ['neutral-dark', 'paper']) {
+    await ev(`document.querySelector('[data-test="theme-${key}"]')?.click()`)
+    await sleep(300)
+    const state = await ev(`({
+      active: document.documentElement.dataset.theme,
+      selected: document.querySelector('.theme-card[aria-checked="true"]')?.dataset.test,
+      stored: localStorage.getItem(${JSON.stringify(themeKey)})
+    })`)
+    check(`切到「${key}」并记住选择`, state.active === key && state.selected === `theme-${key}` && state.stored === key, JSON.stringify(state))
+
+    const palette = await ev(`(${readPalette})()`)
+    check(`${key} 使用约定基色`, equal(palette.active, palettes[key]), palette.active.join(' / '))
+    check('主题脚本加载前使用纸白', equal(palette.fallback, palettes.paper), palette.fallback.join(' / '))
+    const colors = await measure()
+    check(`${key} 半透明描边跟随强调色`, equal(colors.accentLine, colors.derivedAccentLine) && colors.accentLine[3] === 128)
+    check(`${key} 主按钮使用强调色和相应文字色`,
+      equal(colors.buttonBg, colors.accent) && equal(colors.buttonBorder, colors.accent) && equal(colors.buttonText, colors.onAccent))
+    check(`${key} 选中复选框使用强调色和相应勾色`,
+      equal(colors.checkboxBg, colors.accent) && equal(colors.checkboxTick, colors.onAccent) && contrast(colors.checkboxTick, colors.checkboxBg) >= 3)
+    const cardContrast = contrast(colors.selectedCardText, overlay(colors.selectedCardBg, colors.panel))
+    check(`${key} 面板文字和当前主题名对比度至少 4.5:1`,
+      [colors.text, colors.muted, colors.dim].every(color => contrast(color, colors.panel) >= 4.5) &&
+      cardContrast >= 4.5,
+      [colors.text, colors.muted, colors.dim].map(color => contrast(color, colors.panel).toFixed(2)).join(' / ') +
+      ` / 主题名 ${cardContrast.toFixed(2)}`)
+    check(`${key} 正文框与面板分层且正文对比度至少 4.5:1`,
+      (key === 'paper' ? -1 : 1) * (luminance(colors.bodyBg) - luminance(colors.panel)) > 0.01 &&
+      contrast(colors.text, colors.bodyBg) >= 4.5)
+    check(`${key} 角色头像与选中分支可读`,
+      equal(colors.avatarBg, [189, 137, 160, 255]) && contrast(colors.avatarFg, colors.avatarBg) >= 4.5 &&
+      contrast(colors.branchFg, overlay(colors.branchBg, colors.panel)) >= 4.5,
+      `角色色 ${colors.avatarBg?.join() ?? 'invalid'} / 头像 ${contrast(colors.avatarFg, colors.avatarBg).toFixed(2)} / 分支 ${contrast(colors.branchFg, overlay(colors.branchBg, colors.panel)).toFixed(2)}`)
+    const currentBranchContrast = contrast(colors.currentBranchFg, colors.panel)
+    check(`${key} 当前分支名保留角色色且对比度至少 4.5:1`,
+      currentBranchContrast >= 4.5 && !equal(colors.currentBranchFg, colors.text), currentBranchContrast.toFixed(2))
+    const statusContrast = [
+      ...colors.statusColors.map(color => contrast(color, colors.panel)),
+      ...colors.banners.map(([fg, bg]) => contrast(fg, bg))
+    ]
+    check(`${key} 状态文字对比度至少 4.5:1`, statusContrast.every(ratio => ratio >= 4.5),
+      statusContrast.map(ratio => ratio.toFixed(2)).join(' / '))
+
+    const { result: { root } } = await send('DOM.getDocument')
+    const { result: { nodeId } } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: '#verify-theme-primary' })
+    const { result: { nodeId: checkboxId } } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: '#verify-theme-checkbox' })
+    await send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover'] })
+    await send('CSS.forcePseudoState', { nodeId: checkboxId, forcedPseudoClasses: ['hover'] })
+    await sleep(160)
+    const hovered = await measure()
+    check(`${key} 主按钮悬停使用主题悬停色`,
+      equal(hovered.buttonBg, hovered.hover) && equal(hovered.buttonBorder, hovered.hover) &&
+      equal(hovered.hover, colors.derivedHover) && !equal(hovered.hover, colors.accent), hovered.buttonBg?.join() ?? 'invalid')
+    check(`${key} 选中复选框悬停使用主题悬停色`,
+      equal(hovered.checkboxBg, hovered.hover) && contrast(hovered.checkboxTick, hovered.checkboxBg) >= 3)
+    check(`${key} 主按钮默认和悬停文字对比度至少 4.5:1`,
+      contrast(colors.buttonText, colors.buttonBg) >= 4.5 && contrast(hovered.buttonText, hovered.buttonBg) >= 4.5,
+      `${contrast(colors.buttonText, colors.buttonBg).toFixed(2)} / ${contrast(hovered.buttonText, hovered.buttonBg).toFixed(2)}`)
+    await send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] })
+    await send('CSS.forcePseudoState', { nodeId: checkboxId, forcedPseudoClasses: [] })
+    await capture(send, key)
+    await runThemeSurfaceChecks({ ev, send, sleep, check, waitFor }, key)
+  }
+  await ev(`document.getElementById('verify-theme-controls').remove()`)
+}
+
+export async function runThemeStartupChecks({ ev, send, check, reload }) {
+  const { result: { identifier } } = await send('Page.addScriptToEvaluateOnNewDocument', {
+    source: `(() => {
+      const key = ${JSON.stringify(themeKey)}
+      const probe = window.themeStartupProbe = { writes: [], themes: [] }
+      const set = Storage.prototype.setItem
+      Storage.prototype.setItem = function(name, value) {
+        if (this === localStorage && name === key) probe.writes.push(value)
+        return set.call(this, name, value)
+      }
+      new MutationObserver(records => {
+        for (const record of records) probe.themes.push(record.oldValue)
+      }).observe(document, { subtree: true, attributeFilter: ['data-theme'], attributeOldValue: true })
+    })()`
+  })
+  const read = () => ev(`({
+    stored: localStorage.getItem(${JSON.stringify(themeKey)}),
+    active: document.documentElement.dataset.theme,
+    ...window.themeStartupProbe
+  })`)
+  const startWith = async value => {
+    await ev(`localStorage.setItem(${JSON.stringify(themeKey)}, ${JSON.stringify(value)})`)
+    await reload()
+    return read()
+  }
+  try {
+    for (const legacy of ['warm', 'cool', 'forest']) {
+      const state = await startWith(legacy)
+      check(`旧偏好 ${legacy} 首次应用即为纸白并写回一次`,
+        state.active === 'paper' && state.stored === 'paper' &&
+        equal(state.writes, ['paper']) && state.themes.length === 1 && state.themes[0] === null,
+        JSON.stringify(state))
+    }
+    await reload()
+    const migrated = await read()
+    check('重载纸白不重复写回迁移', migrated.active === 'paper' && migrated.stored === 'paper' && migrated.writes.length === 0, JSON.stringify(migrated))
+    const persisted = await startWith('neutral-dark')
+    check('已存中性暗色在启动时保留', persisted.active === 'neutral-dark' && persisted.writes.length === 0, JSON.stringify(persisted))
+    const invalid = await startWith('invalid-theme')
+    check('非法主题偏好安全回退纸白', invalid.active === 'paper' && invalid.writes.length === 0, JSON.stringify(invalid))
+  } finally {
+    await send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+  }
 }

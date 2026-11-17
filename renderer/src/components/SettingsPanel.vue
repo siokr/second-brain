@@ -18,7 +18,7 @@ import {
   useUiScale
 } from '../composables/useUiScale'
 import { useTheme } from '../composables/useTheme'
-import { THEMES } from '../lib/themes'
+import { VISIBLE_THEMES } from '../lib/themes'
 
 const props = defineProps<{
   open: boolean
@@ -61,7 +61,7 @@ const PROVIDER_OPTIONS: SelectOption[] = [
  *
  * 用户原话：「建议现在就做好模块的分类，不然以后功能多了就十分乱」。
  * 所以这里不是简单分三块，而是留好"以后往哪儿加"的位置：
- * - 外观：字号、图标，将来加主题色也放这里
+ * - 外观：主题、字号和左栏图标
  * - AI：供应商 / 模型 / key
  * - 数据：真源库、只读镜像，将来加备份策略也放这里
  * - 关于：版本信息，不会长
@@ -146,7 +146,7 @@ function submit(): void {
             <div class="sub-label">主题</div>
             <div class="themes" role="radiogroup" aria-label="配色方案">
               <button
-                v-for="item in THEMES"
+                v-for="item in VISIBLE_THEMES"
                 :key="item.key"
                 type="button"
                 role="radio"
@@ -223,7 +223,7 @@ function submit(): void {
               />
             </label>
             <div class="ai-actions">
-              <button type="button" class="ctl-btn mini primary" :disabled="aiBusy" @click="submit">保存</button>
+              <button type="button" class="btn-primary mini" :disabled="aiBusy" @click="submit">保存</button>
               <span class="note">
                 {{
                   aiStatus?.encryptionAvailable === false
@@ -371,10 +371,10 @@ function submit(): void {
   margin-top: 4px;
 }
 
-/* 主题选择（#3）：四张卡片，每张三个色块代表 base / surface / accent */
+/* 主题色块依次代表页面底色、面板底色和强调色。 */
 .themes {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -541,18 +541,14 @@ function submit(): void {
 }
 
 /* 与控件同高（输入框 6px padding + 12px 字 ≈ 30px），否则按钮会显得又高又空 */
-/* 材质来自 .ctl-btn；这里只留尺寸（与控件同高）和 primary 变体 */
 .mini {
   height: 30px;
   font-size: var(--fs-sm);
   padding: 0 12px;
-  border-color: var(--line-strong);
 }
 
-.mini.primary {
-  background: var(--accent-soft);
-  border-color: var(--accent-line);
-  color: var(--accent);
+.ctl-btn.mini {
+  border-color: var(--line-strong);
 }
 
 .mini:disabled {

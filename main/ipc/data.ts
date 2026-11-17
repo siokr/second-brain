@@ -181,6 +181,10 @@ export function registerDataIpc(options: DataIpcOptions): void {
     return repos().branches.move(text(payload?.branchId, 'branchId', 64), payload?.parentId ?? null)
   })
 
+  ipcMain.handle(IPC.BRANCHES_IMPACT, (_event, branchId: string) => {
+    return repos().branches.impact(text(branchId, 'branchId', 64))
+  })
+
   ipcMain.handle(IPC.BRANCHES_REMOVE, (_event, branchId: string) => {
     repos().branches.remove(text(branchId, 'branchId', 64))
   })
@@ -251,6 +255,7 @@ export function registerDataIpc(options: DataIpcOptions): void {
   // ── 条目编辑 / 删除（S4 补上 S3 的遗留）──────────────
   ipcMain.handle(IPC.ENTRIES_UPDATE, (_event, payload: UpdateEntryPayload) => {
     return repos().entries.update(text(payload?.entryId, 'entryId', 64), {
+      primaryBranchId: payload?.primaryBranchId === undefined ? undefined : text(payload.primaryBranchId, 'primaryBranchId', 64),
       title: payload?.title === undefined ? undefined : text(payload.title, '标题', 200),
       bodyMd: typeof payload?.bodyMd === 'string' ? payload.bodyMd : undefined,
       templateId: payload?.templateId,

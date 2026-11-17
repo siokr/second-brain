@@ -5,12 +5,13 @@
  * 文件存在证明不了它能被打开，也证明不了内容对得上。
  * 所以每条都真的去打开副本、数行数、或者故意破坏再验证会红。
  */
-import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync, unlinkSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openAppDatabase } from '../main/db/index'
 import { LATEST_VERSION } from '../main/db/migrations'
 import { createTestEntryCrypto } from './lib/test-entry-crypto'
+import { verifyDatabaseOpening } from './fixtures/s80-database-opening'
 import {
   backupAndVerify,
   backupDatabase,
@@ -22,7 +23,7 @@ import {
 
 let checks = 0
 
-function assert(condition: unknown, message: string): void {
+function assert(condition: unknown, message: string): asserts condition {
   checks += 1
   if (!condition) throw new Error(`断言失败：${message}`)
 }
@@ -42,6 +43,8 @@ function main(): void {
   /* 加密分支里的条目需要加密层（S8.4）。快速适配器：真 AES-GCM，跳过 scrypt。 */
   const entryCrypto = createTestEntryCrypto()
   const app = openAppDatabase(dbPath, { crypto: entryCrypto })
+  equal(app.migration.from, 0, '新库仍然从空版本开始迁移')
+  equal(app.migration.to, LATEST_VERSION, '新库仍然迁移到最新版本')
   const { roles, branches, entries, templates, refs } = app.repos
 
   /* ── 造一点真实数据（空库备份没有意义，验证也会拒绝）── */
@@ -150,6 +153,7 @@ equal(first.result.manifest.schemaVersion, LATEST_VERSION, 'manifest 里记下 s
   /* ── 7. 空库备份 → 验证拒绝（0 行「一致」不算可用备份）──── */
   {
     const emptyPath = join(dir, 'empty.db')
+    writeFileSync(emptyPath, '')
     const emptyApp = openAppDatabase(emptyPath)
     const r = backupDatabase({ db: emptyApp.db, sourcePath: emptyPath, backupsRoot, now: Date.now() + 5000 })
     const v = verifyBackup(r.manifest)
@@ -214,12 +218,23 @@ equal(first.result.manifest.schemaVersion, LATEST_VERSION, 'manifest 里记下 s
 
   assert(statSync(dbPath).size > 0, '源库仍然存在')
 
+  const countsBeforeReopen = countAll(app.db)
   app.close()
+  const beforeReopen = readFileSync(dbPath)
+  const reopened = openAppDatabase(dbPath, { crypto: entryCrypto })
+  try {
+    equal(reopened.migration.applied, [], '重新打开合法现有库时不重复迁移')
+    equal(countAll(reopened.db), countsBeforeReopen, '重新打开合法现有库时保留此前数据')
+  } finally {
+    reopened.close()
+  }
+  assert(readFileSync(dbPath).equals(beforeReopen), '重新打开合法现有库时不改变文件字节')
   rmSync(dir, { recursive: true, force: true })
   console.log(`\n✅ S8.0 验收通过：${checks} 项断言`)
 }
 
 try {
+  checks += verifyDatabaseOpening()
   main()
 } catch (err) {
   console.error('\n❌ S8.0 验收失败：')

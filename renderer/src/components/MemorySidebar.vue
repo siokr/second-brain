@@ -1,24 +1,5 @@
 <script setup lang="ts">
-/**
- * 记忆栏（#9 合并后）：上面是可折叠的分支树，下面是条目列表。
- *
- * ## 为什么合并
- *
- * 「分支树」和「记忆」是同一个轴上的两种视图（分支 → 它的条目），
- * 之前做成两个互斥的导航项，代价是"换个分支看看它有哪些条目"要点三次、
- * 切两次面板，而且换完还得记得自己在哪一栏。
- *
- * ## 为什么树默认折叠
- *
- * 整理分支（建 / 改名 / 移动）是低频操作，翻条目是高频。
- * 常驻一棵树等于拿高频的屏幕空间补贴低频操作。所以默认收起成
- * 列表顶部那条面包屑，点右侧箭头才展开；**点完分支自动收起**，
- * 因为用户下一步一定是看条目。
- *
- * 展开状态刻意**不持久化**（每次都从折叠开始）：自动收起 + 持久化
- * 会变成"上次展开过，这次一进来就占掉一半侧栏"，与默认折叠的意图相反。
- * 但**拖过的高度要记住** —— 那是用户对"我一般想看多高的树"的表态。
- */
+/** 记忆栏同时显示分支树与当前分支的条目列表，并记住分隔条位置。 */
 import { computed, onBeforeUnmount, ref } from 'vue'
 import type { Branch } from '@shared/domain'
 import type { BranchNode } from '../lib/tree'
@@ -30,8 +11,6 @@ const props = defineProps<{
   activeBranchId: string
   weights: Record<string, number>
   accent: string
-  /** 树是否展开（由父组件持有，因为"点分支后自动收起"要和切分支在同一个动作里做） */
-  expanded: boolean
   creating: boolean
   newName: string
 }>()
@@ -42,7 +21,7 @@ const emit = defineEmits<{
   (event: 'move', payload: { branchId: string; parentId: string | null }): void
   (event: 'rename', payload: { branchId: string; name: string }): void
   (event: 'delete', branch: Branch): void
-  (event: 'start-create'): void
+  (event: 'start-create', parentId?: string): void
   (event: 'cancel-create'): void
   (event: 'update:new-name', value: string): void
   (event: 'create', name: string): void
@@ -54,47 +33,60 @@ const MAX_H = 560
 const DEFAULT_H = 280
 
 const treeHeight = ref(readNumber(HEIGHT_KEY, DEFAULT_H, MIN_H, MAX_H))
+const treePart = ref<HTMLElement | null>(null)
 
-const drag = { active: false, startY: 0, startH: 0 }
+let drag: { target: HTMLElement; pointerId: number; startY: number; startH: number } | null = null
+
+function selectTreeBranch(branchId: string): void {
+  if (branchId !== props.activeBranchId) emit('select', branchId)
+}
 
 function onSplitDown(event: PointerEvent): void {
-  drag.active = true
-  drag.startY = event.clientY
-  drag.startH = treeHeight.value
-  ;(event.target as HTMLElement).setPointerCapture?.(event.pointerId)
+  if (drag || event.button !== 0) return
+  const target = event.currentTarget as HTMLElement
+  target.setPointerCapture(event.pointerId)
+  // 矮窗口会压缩分支区，拖动从当前可见高度开始。
+  const startH = treePart.value?.getBoundingClientRect().height ?? treeHeight.value
+  drag = { target, pointerId: event.pointerId, startY: event.clientY, startH }
   document.body.classList.add('dragging-split')
   window.addEventListener('pointermove', onSplitMove)
-  window.addEventListener('pointerup', onSplitUp)
+  window.addEventListener('pointerup', onSplitEnd)
+  window.addEventListener('pointercancel', onSplitEnd)
+  target.addEventListener('lostpointercapture', onSplitEnd)
 }
 
 function onSplitMove(event: PointerEvent): void {
-  if (!drag.active) return
+  if (!drag || drag.pointerId !== event.pointerId) return
   const next = drag.startH + (event.clientY - drag.startY)
   /* 上下都留出余量：树不能高到把列表挤没，也不能低到只剩一行 */
   treeHeight.value = Math.min(MAX_H, Math.max(MIN_H, Math.round(next)))
 }
 
-function onSplitUp(): void {
-  if (!drag.active) return
-  drag.active = false
+function onSplitEnd(event: PointerEvent): void {
+  if (drag?.pointerId === event.pointerId) finishSplitDrag()
+}
+
+function finishSplitDrag(): void {
+  if (!drag) return
+  const { target, pointerId } = drag
+  drag = null
   document.body.classList.remove('dragging-split')
   window.removeEventListener('pointermove', onSplitMove)
-  window.removeEventListener('pointerup', onSplitUp)
+  window.removeEventListener('pointerup', onSplitEnd)
+  window.removeEventListener('pointercancel', onSplitEnd)
+  target.removeEventListener('lostpointercapture', onSplitEnd)
+  if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId)
   writeNumber(HEIGHT_KEY, treeHeight.value)
 }
 
-onBeforeUnmount(() => {
-  document.body.classList.remove('dragging-split')
-  window.removeEventListener('pointermove', onSplitMove)
-  window.removeEventListener('pointerup', onSplitUp)
-})
+onBeforeUnmount(finishSplitDrag)
 
 const treeStyle = computed(() => ({ height: `${treeHeight.value}px` }))
 </script>
 
 <template>
   <div class="mem">
-    <div v-if="expanded" class="tree-part" :style="treeStyle" data-test="mem-tree">
+    <div ref="treePart" class="tree-part" :style="treeStyle" data-test="mem-tree">
       <BranchTree
         :nodes="nodes"
         :active-branch-id="activeBranchId"
@@ -102,12 +94,12 @@ const treeStyle = computed(() => ({ height: `${treeHeight.value}px` }))
         :accent="accent"
         :creating="creating"
         :new-name="newName"
-        @select="emit('select', $event)"
+        @select="selectTreeBranch"
         @toggle="emit('toggle', $event)"
         @move="emit('move', $event)"
         @rename="emit('rename', $event)"
         @delete="emit('delete', $event)"
-        @start-create="emit('start-create')"
+        @start-create="emit('start-create', $event)"
         @cancel-create="emit('cancel-create')"
         @update:new-name="emit('update:new-name', $event)"
         @create="emit('create', $event)"
@@ -115,7 +107,6 @@ const treeStyle = computed(() => ({ height: `${treeHeight.value}px` }))
     </div>
 
     <div
-      v-if="expanded"
       class="split"
       data-test="mem-split"
       title="拖动调整分支树的高度"
@@ -137,7 +128,7 @@ const treeStyle = computed(() => ({ height: `${treeHeight.value}px` }))
 }
 
 .tree-part {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   min-height: 0;
   display: flex;
   border-bottom: 1px solid var(--line);
@@ -148,6 +139,7 @@ const treeStyle = computed(() => ({ height: `${treeHeight.value}px` }))
   flex: 0 0 5px;
   margin: -2px 0 0;
   cursor: ns-resize;
+  touch-action: none;
   background: transparent;
   position: relative;
   z-index: 3;
@@ -159,7 +151,7 @@ const treeStyle = computed(() => ({ height: `${treeHeight.value}px` }))
 
 .list-part {
   flex: 1;
-  min-height: 0;
+  min-height: 160px;
   display: flex;
 }
 </style>

@@ -19,7 +19,7 @@ export class Vault {
   private readonly store: VaultStore
   private readonly db: Database
   private masterKey: Buffer | null = null
-  private readonly branchKeys = new Map<string, Buffer>()
+  private readonly branchKeys = new Map<string, { wrapped: string; key: Buffer }>()
 
   constructor(store: VaultStore, db: Database) {
     this.store = store
@@ -83,7 +83,7 @@ export class Vault {
   lock(): void {
     if (this.masterKey) this.masterKey.fill(0)
     this.masterKey = null
-    for (const key of this.branchKeys.values()) key.fill(0)
+    for (const { key } of this.branchKeys.values()) key.fill(0)
     this.branchKeys.clear()
   }
 
@@ -138,41 +138,50 @@ export class Vault {
    * 而不是用自己这把去覆盖。这样多进程/并发调用都安全。
    */
   ensureBranchKey(branchId: string): Buffer {
-    const cached = this.branchKeys.get(branchId)
-    if (cached) return cached
-
     const master = this.requireMaster()
     const wrapped = this.readCryptoRef(branchId)
+    const cached = this.branchKeys.get(branchId)
+    // 创建分支密钥也可能随仓储事务回滚。只复用与当前库记录对应的缓存。
+    if (cached) {
+      if (cached.wrapped === wrapped) return cached.key
+      cached.key.fill(0)
+      this.branchKeys.delete(branchId)
+    }
 
     if (wrapped) {
       const key = unwrapBranchKey(master, branchId, wrapped)
-      this.branchKeys.set(branchId, key)
+      this.branchKeys.set(branchId, { wrapped, key })
       return key
     }
 
     const key = newBranchKey()
-    const ref = wrapBranchKey(master, branchId, key)
-    // 条件写：只有 crypto_ref 还是空的时候才写得进去
-    const result = this.db
-      .prepare(
-        'UPDATE branch SET crypto_ref = :ref, updated_at = :ts WHERE id = :id AND crypto_ref IS NULL'
-      )
-      .run({ ref, ts: Date.now(), id: branchId })
+    try {
+      const ref = wrapBranchKey(master, branchId, key)
+      // 条件写：只有 crypto_ref 还是空的时候才写得进去
+      const result = this.db
+        .prepare(
+          'UPDATE branch SET crypto_ref = :ref, updated_at = :ts WHERE id = :id AND crypto_ref IS NULL'
+        )
+        .run({ ref, ts: Date.now(), id: branchId })
 
-    if (result.changes === 0) {
-      // 别人先写了：用他那一把，绝不用自己的覆盖
-      const winner = this.readCryptoRef(branchId)
-      if (!winner) {
-        // 既写不进去、又读不到——分支被删了或被别的事务锁着
-        throw new VaultError('NO_KEY', `无法为分支建立密钥：分支 ${branchId} 当前不可写。`)
+      if (result.changes === 0) {
+        // 别人先写了：用他那一把，绝不用自己的覆盖
+        const winner = this.readCryptoRef(branchId)
+        if (!winner) {
+          // 既写不进去、又读不到——分支被删了或被别的事务锁着
+          throw new VaultError('NO_KEY', `无法为分支建立密钥：分支 ${branchId} 当前不可写。`)
+        }
+        const existing = unwrapBranchKey(master, branchId, winner)
+        this.branchKeys.set(branchId, { wrapped: winner, key: existing })
+        return existing
       }
-      const existing = unwrapBranchKey(master, branchId, winner)
-      this.branchKeys.set(branchId, existing)
-      return existing
-    }
 
-    this.branchKeys.set(branchId, key)
-    return key
+      this.branchKeys.set(branchId, { wrapped: ref, key })
+      return key
+    } finally {
+      // 只有收进缓存的密钥会由 lock() 清理，其余候选密钥在这里擦除。
+      if (this.branchKeys.get(branchId)?.key !== key) key.fill(0)
+    }
   }
 
   /** 已加密的分支名（只读，给界面画锁用；不解锁也能知道哪些分支有密钥） */

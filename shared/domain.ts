@@ -124,6 +124,19 @@ export interface Entry {
   deletedAt: number | null
 }
 
+/** 手动保存前留下的条目内容快照（D34）。归属、密级与关系不属于正文版本。 */
+export interface EntryHistory {
+  id: string
+  entryId: string
+  title: string
+  bodyMd: string
+  templateId: string | null
+  fields: Record<string, FieldValue>
+  /** 敏感历史锁定时内容清空，密文不会传到渲染进程。 */
+  locked?: boolean
+  createdAt: number
+}
+
 export interface Ref {
   id: string
   entryId: string

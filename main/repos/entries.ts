@@ -3,6 +3,7 @@ import {
   SECURITY_RANK,
   isSensitiveLevel,
   type Entry,
+  type EntryHistory,
   type FieldValue,
   type SecurityLevel
 } from '../../shared/domain'
@@ -11,6 +12,8 @@ import { camelize, camelizeAll, toParams } from '../db/rows'
 import { isSealed } from '../crypto/box'
 import { VaultError } from '../crypto/errors'
 import type { WeightRepo } from './weights'
+import { findActiveBranch } from './branches'
+import { parseMoveFields } from './entry-fields'
 import { ENTRY_FIELD_BODY, ENTRY_FIELD_TITLE, type EntryFieldCrypto } from './crypto'
 
 export interface CreateEntryInput {
@@ -24,6 +27,7 @@ export interface CreateEntryInput {
 }
 
 export interface UpdateEntryInput {
+  primaryBranchId?: string
   title?: string
   bodyMd?: string
   templateId?: string | null
@@ -49,11 +53,14 @@ export interface EntryRepo {
    * 用户没法从数字发现自己被误导了。
    */
   countByBranch(branchId: string): number
+  listHistory(entryId: string): EntryHistory[]
+  restoreHistory(entryId: string, historyId: string): Entry
   update(id: string, patch: UpdateEntryInput): Entry
   softDelete(id: string): void
 }
 
 type EntryRow = Omit<Entry, 'fields' | 'roleIds'> & { fields: string }
+type EntryHistoryRow = Omit<EntryHistory, 'fields'> & { fields: string }
 
 function parseFields(raw: string): Record<string, FieldValue> {
   try {
@@ -135,9 +142,13 @@ export function createEntryRepo(
         fields[key] = stored
         continue
       }
-      const opened = openSafely(() => crypto.openValue(branchId, entryId, key, stored))
-      if (opened === null) locked = true
-      else fields[key] = opened
+      try {
+        const opened = crypto.openValue(branchId, entryId, key, stored)
+        if (opened === undefined) locked = true
+        else fields[key] = opened
+      } catch {
+        locked = true
+      }
     }
 
     /* 锁定时把内容一律清空：密文不能漏给渲染进程，
@@ -155,10 +166,80 @@ export function createEntryRepo(
     return hydrate(mapped)
   }
 
-  /** 读原始行（不解密），写路径要用它保留未改动的密文 */
   function getRaw(id: string): EntryRow | null {
     const row = db.prepare('SELECT * FROM entry WHERE id = :id AND deleted_at IS NULL').get({ id })
     return camelize<EntryRow>(row)
+  }
+
+  function sameFields(a: Record<string, FieldValue>, b: Record<string, FieldValue>): boolean {
+    const left = Object.entries(a).sort(([x], [y]) => x.localeCompare(y))
+    const right = Object.entries(b).sort(([x], [y]) => x.localeCompare(y))
+    return JSON.stringify(left) === JSON.stringify(right)
+  }
+
+  function historyChanged(current: Entry, patch: UpdateEntryInput): boolean {
+    if (patch.title !== undefined && patch.title !== current.title) return true
+    if (patch.bodyMd !== undefined && patch.bodyMd !== current.bodyMd) return true
+    if (patch.templateId !== undefined && patch.templateId !== current.templateId) return true
+    if (patch.fields !== undefined && !sameFields(patch.fields, current.fields)) return true
+    return false
+  }
+
+  function insertHistory(current: EntryRow, ts: number): void {
+    db.prepare(
+      `INSERT INTO entry_history (id, entry_id, title, body_md, template_id, fields, created_at)
+       VALUES (:id, :entryId, :title, :bodyMd, :templateId, :fields, :createdAt)`
+    ).run(
+      toParams({
+        id: randomUUID(),
+        entryId: current.id,
+        title: current.title,
+        bodyMd: current.bodyMd,
+        templateId: current.templateId,
+        fields: current.fields,
+        createdAt: ts
+      })
+    )
+  }
+
+  function hydrateHistory(row: EntryHistoryRow, branchId: string): EntryHistory {
+    let title = row.title
+    let bodyMd = row.bodyMd
+    let locked = false
+    if (crypto) {
+      try {
+        const opened = crypto.open(branchId, row.entryId, ENTRY_FIELD_TITLE, row.title)
+        if (opened === null) locked = true
+        else title = opened
+      } catch {
+        locked = true
+      }
+      try {
+        const opened = crypto.open(branchId, row.entryId, ENTRY_FIELD_BODY, row.bodyMd)
+        if (opened === null) locked = true
+        else bodyMd = opened
+      } catch {
+        locked = true
+      }
+    }
+
+    const fields: Record<string, FieldValue> = {}
+    for (const [key, stored] of Object.entries(parseFields(row.fields))) {
+      if (!crypto) {
+        fields[key] = stored
+        continue
+      }
+      try {
+        const opened = crypto.openValue(branchId, row.entryId, key, stored)
+        if (opened === undefined) locked = true
+        else fields[key] = opened
+      } catch {
+        locked = true
+      }
+    }
+    return locked
+      ? { ...row, title: '', bodyMd: '', fields: {}, locked: true }
+      : { ...row, title, bodyMd, fields }
   }
 
   function setRoles(entryId: string, roleIds: string[]): void {
@@ -243,7 +324,7 @@ export function createEntryRepo(
       }
       if (typeof stored === 'string' && isSealed(stored)) {
         const opened = requireCrypto().openValue(branchId, entryId, key, stored)
-        if (opened === null) {
+        if (opened === undefined) {
           throw new VaultError('NO_KEY', '要把密级改回公开，需要先解锁保险库。')
         }
         out[key] = opened
@@ -254,11 +335,9 @@ export function createEntryRepo(
     return JSON.stringify(out)
   }
 
-  return {
-    create(input) {
-      const branch = db
-        .prepare('SELECT security FROM branch WHERE id = :id AND deleted_at IS NULL')
-        .get<{ security: SecurityLevel }>({ id: input.primaryBranchId })
+  const repo: EntryRepo = {
+    create: (input) => db.transaction(() => {
+      const branch = findActiveBranch(db, input.primaryBranchId)
       if (!branch) throw new Error(`branch not found: ${input.primaryBranchId}`)
 
       const security = input.security ?? branch.security
@@ -279,28 +358,25 @@ export function createEntryRepo(
         ? storedFields(input.primaryBranchId, id, {}, input.fields ?? {}, true)
         : JSON.stringify(input.fields ?? {})
 
-      db.transaction(() => {
-        db.prepare(
-          `INSERT INTO entry (id, primary_branch_id, title, body_md, template_id, fields, security, created_at, updated_at)
-           VALUES (:id, :primaryBranchId, :title, :bodyMd, :templateId, :fields, :security, :ts, :ts)`
-        ).run(
-          toParams({
-            id,
-            primaryBranchId: input.primaryBranchId,
-            title,
-            bodyMd,
-            templateId: input.templateId ?? null,
-            fields: fieldsJson,
-            security,
-            ts
-          })
-        )
-        setRoles(id, roleIds)
-        weights.addRefIn('branch', input.primaryBranchId, 1)
-      })
-
+      db.prepare(
+        `INSERT INTO entry (id, primary_branch_id, title, body_md, template_id, fields, security, created_at, updated_at)
+         VALUES (:id, :primaryBranchId, :title, :bodyMd, :templateId, :fields, :security, :ts, :ts)`
+      ).run(
+        toParams({
+          id,
+          primaryBranchId: input.primaryBranchId,
+          title,
+          bodyMd,
+          templateId: input.templateId ?? null,
+          fields: fieldsJson,
+          security,
+          ts
+        })
+      )
+      setRoles(id, roleIds)
+      weights.addRefIn('branch', input.primaryBranchId, 1)
       return get(id) as Entry
-    },
+    }),
 
     get,
 
@@ -342,64 +418,118 @@ export function createEntryRepo(
       return row ? Number(row.n) : 0
     },
 
-    update(id, patch) {
+    listHistory(entryId) {
+      const current = getRaw(entryId)
+      if (!current) throw new Error(`entry not found: ${entryId}`)
+      return camelizeAll<EntryHistoryRow>(
+        db
+          .prepare(
+            `SELECT * FROM entry_history
+              WHERE entry_id = :entryId
+              ORDER BY created_at DESC, rowid DESC`
+          )
+          .all({ entryId })
+      ).map((row) => hydrateHistory(row, current.primaryBranchId))
+    },
+
+    restoreHistory(entryId, historyId) {
+      const current = getRaw(entryId)
+      if (!current) throw new Error(`entry not found: ${entryId}`)
+      const raw = camelize<EntryHistoryRow>(
+        db
+          .prepare('SELECT * FROM entry_history WHERE id = :historyId AND entry_id = :entryId')
+          .get({ historyId, entryId })
+      )
+      if (!raw) throw new Error(`entry history not found: ${historyId}`)
+      const history = hydrateHistory(raw, current.primaryBranchId)
+      if (history.locked) throw new VaultError('NO_KEY', '查看或恢复加密历史前，需要先解锁保险库。')
+      return repo.update(entryId, {
+        title: history.title,
+        bodyMd: history.bodyMd,
+        templateId: history.templateId,
+        fields: history.fields
+      })
+    },
+
+    update: (id, patch) => db.transaction(() => {
       const current = getRaw(id)
       if (!current) throw new Error(`entry not found: ${id}`)
 
-      const branch = db
-        .prepare('SELECT security FROM branch WHERE id = :id AND deleted_at IS NULL')
-        .get<{ security: SecurityLevel }>({ id: current.primaryBranchId })
+      const branchId = patch.primaryBranchId ?? current.primaryBranchId
+      const moving = branchId !== current.primaryBranchId
+      const branch = findActiveBranch(db, branchId)
+      if (!branch) throw new Error(`branch not found: ${branchId}`)
+      const source = moving ? findActiveBranch(db, current.primaryBranchId) : branch
+      if (!source) throw new Error(`source branch not found: ${current.primaryBranchId}`)
+
       const security = patch.security ?? current.security
-      if (branch) assertSecurity(branch.security, security)
-
+      assertSecurity(branch.security, security)
       const sensitive = isSensitiveLevel(security)
-      const branchId = current.primaryBranchId
+      if (moving) parseMoveFields(current.fields)
+      if ((moving || security !== current.security) &&
+          (isSensitiveLevel(current.security) || isSensitiveLevel(source.security)) &&
+          !requireCrypto().isUnlocked()) {
+        throw new VaultError('NO_KEY', '源分支尚未解锁，请先解锁保险库再移动或更改密级。')
+      }
+      const currentView = hydrate(current)
+      if (moving && currentView.locked) throw new VaultError('NO_KEY', '源分支未解锁或条目内容损坏，请先解锁；仍失败时先备份数据库。')
+      const keepHistory = historyChanged(currentView, patch)
 
-      const title = storedText(branchId, id, ENTRY_FIELD_TITLE, current.title, patch.title, sensitive)
-      const bodyMd = storedText(branchId, id, ENTRY_FIELD_BODY, current.bodyMd, patch.bodyMd, sensitive)
-      const fieldsJson = storedFields(
-        branchId,
-        id,
-        parseFields(current.fields),
-        patch.fields,
-        sensitive
-      )
+      const title = storedText(branchId, id, ENTRY_FIELD_TITLE, current.title, moving ? patch.title ?? currentView.title : patch.title, sensitive)
+      const bodyMd = storedText(branchId, id, ENTRY_FIELD_BODY, current.bodyMd, moving ? patch.bodyMd ?? currentView.bodyMd : patch.bodyMd, sensitive)
+      const fieldsJson = storedFields(branchId, id, parseFields(current.fields), moving ? patch.fields ?? currentView.fields : patch.fields, sensitive)
 
-      db.transaction(() => {
-        db.prepare(
-          `UPDATE entry
-              SET title = :title, body_md = :bodyMd, template_id = :templateId,
-                  fields = :fields, security = :security, updated_at = :ts
-            WHERE id = :id`
-        ).run(
-          toParams({
-            id,
-            title,
-            bodyMd,
-            templateId: patch.templateId === undefined ? current.templateId : patch.templateId,
-            fields: fieldsJson,
-            security,
-            ts: now()
-          })
+      const ts = now()
+      if (keepHistory) insertHistory(current, ts)
+      if (moving) {
+        const histories = camelizeAll<EntryHistoryRow>(
+          db.prepare('SELECT * FROM entry_history WHERE entry_id = :entryId').all({ entryId: id })
         )
-        if (patch.roleIds) setRoles(id, patch.roleIds)
-      })
-
+        for (const row of histories) {
+          parseMoveFields(row.fields)
+          const view = hydrateHistory(row, current.primaryBranchId)
+          if (view.locked) throw new VaultError('NO_KEY', '源分支未解锁或历史内容损坏，请先解锁；仍失败时先备份数据库。')
+          const historyTitle = storedText(branchId, id, ENTRY_FIELD_TITLE, row.title, view.title, sensitive)
+          const historyBody = storedText(branchId, id, ENTRY_FIELD_BODY, row.bodyMd, view.bodyMd, sensitive)
+          const historyFields = storedFields(branchId, id, {}, view.fields, sensitive)
+          db.prepare('UPDATE entry_history SET title = :title, body_md = :bodyMd, fields = :fields WHERE id = :id')
+            .run({ id: row.id, title: historyTitle, bodyMd: historyBody, fields: historyFields })
+        }
+        weights.addRefIn('branch', current.primaryBranchId, -1)
+        weights.addRefIn('branch', branchId, 1)
+      }
+      db.prepare(
+        `UPDATE entry
+            SET primary_branch_id = :branchId, title = :title, body_md = :bodyMd, template_id = :templateId,
+                fields = :fields, security = :security, updated_at = :ts
+          WHERE id = :id`
+      ).run(
+        toParams({
+          id,
+          branchId,
+          title,
+          bodyMd,
+          templateId: patch.templateId === undefined ? current.templateId : patch.templateId,
+          fields: fieldsJson,
+          security,
+          ts
+        })
+      )
+      if (patch.roleIds) setRoles(id, patch.roleIds)
       return get(id) as Entry
-    },
+    }),
 
-    softDelete(id) {
+    softDelete: (id) => db.transaction(() => {
       const current = getRaw(id)
       if (!current) return
       const ts = now()
-      db.transaction(() => {
-        db.prepare('UPDATE entry SET deleted_at = :ts, updated_at = :ts WHERE id = :id AND deleted_at IS NULL').run({
-          id,
-          ts
-        })
-        // 主路径移走，分支的"挂了多少条目"要跟着减；旁支引用各自在 ref 里维护
-        weights.addRefIn('branch', current.primaryBranchId, -1)
+      db.prepare('UPDATE entry SET deleted_at = :ts, updated_at = :ts WHERE id = :id AND deleted_at IS NULL').run({
+        id,
+        ts
       })
-    }
+      // 主路径移走，分支的"挂了多少条目"要跟着减；旁支引用各自在 ref 里维护
+      weights.addRefIn('branch', current.primaryBranchId, -1)
+    })
   }
+  return repo
 }

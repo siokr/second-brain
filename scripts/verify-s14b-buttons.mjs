@@ -1,20 +1,13 @@
 /**
  * S14b 验收 · 按钮材质不漏。
  *
- * `.ctl-btn` 提供底色，组件类只给尺寸。漏写 ctl-btn 的按钮会变成
- * 一个"看不见的框"（宽度还在、底色没了）。
- *
- * 这类漏网真实发生过两次：
- * ① tidy 时我改三个图标按钮里的两个，第三个因为 class 里多了个 `accent` 没被替换到；
- * ② 右上角的 `.segbtn` / `.head-btn` 是另一套类名，一直没被改。
- *
- * 所以这里不看"有没有 ctl-btn 这个字符串"，而是**量实际渲染色**：
- * 工具类按钮的背景不能是透明的。
+ * 测量实际渲染色。旧控件继续使用共用底色，分段选择由容器和选中项承载底色，
+ * 编辑器工具使用低强调色，展开或按下时显示底色。
  *
  * 依赖由调用方注入：ev / check。
  */
 export const BARE_BUTTONS_PROBE = `(() => {
-  const picked = document.querySelectorAll('.icon-btn, .segbtn, .head-btn, .sbtn, .mini')
+  const picked = document.querySelectorAll('.icon-btn, .sbtn, .mini, .ed-head .zoom-btn, .ed-head .segmented, .ed-head .segmented [aria-pressed="true"]')
   return [...picked]
     .filter((el) => {
       const bg = getComputedStyle(el).backgroundColor
@@ -25,5 +18,11 @@ export const BARE_BUTTONS_PROBE = `(() => {
 
 export async function runButtonMaterialChecks({ ev, check }) {
   const bare = await ev(BARE_BUTTONS_PROBE)
-  check('按钮没有漏掉材质（.ctl-btn 齐全）', bare.length === 0, bare.join(' / ') || '无')
+  check('按钮与分段组共用材质', bare.length === 0, bare.join(' / ') || '无')
+  const tools = await ev(`[...document.querySelectorAll('.ed-head button.tool-button')].map(button => {
+    const active = ['aria-expanded', 'aria-pressed'].some(state => button.getAttribute(state) === 'true')
+    const style = getComputedStyle(button)
+    return button.classList.contains('btn-ghost') && (style.backgroundColor !== 'rgba(0, 0, 0, 0)') === active
+  })`)
+  check('编辑器工具底色随展开或按下状态显隐', tools.length === 3 && tools.every(Boolean))
 }

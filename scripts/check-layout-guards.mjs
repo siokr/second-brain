@@ -14,6 +14,9 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { NodeTypes } from '@vue/compiler-dom'
+import { parse } from 'vue/compiler-sfc'
+import ts from 'typescript'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const SRC = join(ROOT, 'renderer/src')
@@ -23,13 +26,13 @@ const checks = []
 const fail = (rule, file, detail) => failures.push({ rule, file, detail })
 const pass = (rule, detail) => checks.push({ rule, detail })
 
-/** 递归收集 .vue / .css */
-function walk(dir) {
+/** 递归收集检查范围内的文件。 */
+function walk(dir, pattern = /\.(vue|css)$/) {
   const out = []
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry)
-    if (statSync(full).isDirectory()) out.push(...walk(full))
-    else if (/\.(vue|css)$/.test(entry)) out.push(full)
+    if (statSync(full).isDirectory()) out.push(...walk(full, pattern))
+    else if (pattern.test(entry)) out.push(full)
   }
   return out
 }
@@ -238,6 +241,198 @@ if (hardFontSizes.length === 0) {
     fail('字号一律走 --fs-* 令牌', f, '改成 var(--fs-xs|sm|md|lg|xl)，否则调字号时这一处不会变')
   }
 }
+
+/* ── 工作台控件语义 ───────────────────────────────────────── */
+function staticClasses(node) {
+  return node.props.find(prop => prop.type === NodeTypes.ATTRIBUTE && prop.name === 'class')
+    ?.value?.content.split(/\s+/) ?? []
+}
+
+const legacyClasses = ['ctl-btn', 'mini', 'primary']
+const guardedClasses = new Set([...legacyClasses, 'status-text'])
+const noClasses = { tokens: [], conditions: new Map() }
+
+function parseExpression(text) {
+  if (!text) return
+  const source = ts.createSourceFile('template-binding.ts', `(${text})`, ts.ScriptTarget.Latest, true)
+  const statement = source.statements[0]
+  if (statement && ts.isExpressionStatement(statement)) return unwrap(statement.expression)
+}
+
+function unwrap(expression) {
+  while (ts.isParenthesizedExpression(expression)) expression = expression.expression
+  return expression
+}
+
+function tokensVariant(text) {
+  return { ...noClasses, tokens: text.split(/\s+/).filter(token => guardedClasses.has(token)) }
+}
+
+function combineClasses(groups, next) {
+  return groups.flatMap(group => next.flatMap(extra => {
+    for (const [name, value] of extra.conditions) {
+      if (group.conditions.has(name) && group.conditions.get(name) !== value) return []
+    }
+    return [{ tokens: [...group.tokens, ...extra.tokens], conditions: new Map([...group.conditions, ...extra.conditions]) }]
+  }))
+}
+
+function identifierCondition(expression, expected = true) {
+  expression = unwrap(expression)
+  if (ts.isIdentifier(expression)) return [expression.text, expected]
+  if (ts.isPrefixUnaryExpression(expression) && expression.operator === ts.SyntaxKind.ExclamationToken) {
+    return identifierCondition(expression.operand, !expected)
+  }
+}
+
+function conditionalClasses(condition, yes, no = [noClasses]) {
+  const predicate = unwrap(condition)
+  if (predicate.kind === ts.SyntaxKind.TrueKeyword) return yes
+  if (predicate.kind === ts.SyntaxKind.FalseKeyword) return no
+  const symbol = identifierCondition(predicate)
+  if (!symbol) return [...yes, ...no]
+  const [name, value] = symbol
+  const when = matches => [{ ...noClasses, conditions: new Map([[name, matches]]) }]
+  return [...combineClasses(yes, when(value)), ...combineClasses(no, when(!value))]
+}
+
+function classVariants(expression) {
+  expression = unwrap(expression)
+  if (ts.isStringLiteralLike(expression)) return [tokensVariant(expression.text)]
+  if (ts.isSpreadElement(expression)) return classVariants(expression.expression)
+  if (ts.isArrayLiteralExpression(expression)) {
+    return expression.elements.reduce((groups, item) => combineClasses(groups, classVariants(item)), [noClasses])
+  }
+  if (ts.isObjectLiteralExpression(expression)) {
+    return expression.properties.reduce((groups, property) => {
+      if (ts.isSpreadAssignment(property)) return combineClasses(groups, classVariants(property.expression))
+      if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) return groups
+      const name = ts.isComputedPropertyName(property.name) ? property.name.expression : property.name
+      if (!ts.isIdentifier(name) && !ts.isStringLiteralLike(name)) return groups
+      const variant = tokensVariant(name.text)
+      if (!variant.tokens.length) return groups
+      const enabled = ts.isShorthandPropertyAssignment(property) ? property.name : unwrap(property.initializer)
+      if (enabled.kind === ts.SyntaxKind.FalseKeyword) return groups
+      return combineClasses(groups, conditionalClasses(enabled, [variant]))
+    }, [noClasses])
+  }
+  if (ts.isConditionalExpression(expression)) {
+    return conditionalClasses(expression.condition, classVariants(expression.whenTrue), classVariants(expression.whenFalse))
+  }
+  if (ts.isBinaryExpression(expression)) {
+    if (expression.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
+      return conditionalClasses(expression.left, classVariants(expression.right))
+    }
+    if ([ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(expression.operatorToken.kind)) {
+      return [...classVariants(expression.left), ...classVariants(expression.right)]
+    }
+  }
+  return [noClasses]
+}
+
+function possibleClasses(node, tokens) {
+  const binding = node.props.find(prop => prop.name === 'bind' && prop.arg?.content === 'class')?.exp?.content
+  const expression = parseExpression(binding)
+  if (!expression) return [tokens]
+  return classVariants(expression).map(variant => [...tokens, ...variant.tokens])
+}
+
+function isUnexpectedBranchRowControl(node, tokens) {
+  const click = node.props.find(prop => prop.name === 'on' && prop.arg?.content === 'click' && prop.exp)
+  if (node.tag === 'input' && tokens.includes('rename')) return false
+  if (node.tag === 'button' && tokens.includes('name') && !click) return false
+  if (node.tag === 'button' && tokens.includes('chev') &&
+    /^emit\(\s*['"]toggle['"]\s*,/.test(click?.exp.content ?? '')) return false
+  const controlRole = node.props.some(prop => prop.name === 'role' && ['button', 'menuitem'].includes(prop.value?.content))
+  return Boolean(click || controlRole || ['button', 'a', 'input'].includes(node.tag))
+}
+
+function hasLabelValue(expression) {
+  if (!expression) return false
+  expression = unwrap(expression)
+  if (ts.isStringLiteralLike(expression)) return Boolean(expression.text.trim())
+  if (ts.isConditionalExpression(expression)) {
+    return hasLabelValue(expression.whenTrue) || hasLabelValue(expression.whenFalse)
+  }
+  return expression.kind !== ts.SyntaxKind.NullKeyword && expression.kind !== ts.SyntaxKind.FalseKeyword &&
+    !(ts.isIdentifier(expression) && expression.text === 'undefined')
+}
+
+function hasLabel(node) {
+  const attr = ['aria-label', 'aria-labelledby', 'title']
+  return node.props.some(prop => {
+    if (prop.type === NodeTypes.ATTRIBUTE) return attr.includes(prop.name) && Boolean(prop.value?.content.trim())
+    if (prop.name !== 'bind' || !attr.includes(prop.arg?.content)) return false
+    return hasLabelValue(parseExpression(prop.exp?.content))
+  })
+}
+
+function hasText(node) {
+  if (node.type === NodeTypes.TEXT) return Boolean(node.content.trim())
+  if (node.type === NodeTypes.INTERPOLATION) return true
+  if (node.type !== NodeTypes.ELEMENT || ['NavIcon', 'svg'].includes(node.tag)) return false
+  if (node.props.some(prop => prop.name === 'aria-hidden' && prop.value?.content === 'true')) return false
+  return node.children.some(hasText)
+}
+
+function hasIcon(node) {
+  return node.type === NodeTypes.ELEMENT &&
+    (['NavIcon', 'svg', 'img'].includes(node.tag) || node.children.some(hasIcon))
+}
+
+const controlRules = [
+  ['控件不使用旧实心样式', '主操作使用 .btn-primary'],
+  ['图标按钮有名称', '提供 aria-label、aria-labelledby 或 title'],
+  ['分支行操作集中到菜单', '将改名和删除交给 BranchMenu'],
+  ['只读状态使用文字', '将 .status-text 放在非按钮元素上']
+]
+
+for (const file of files.filter(file => file.endsWith('.vue'))) {
+  const { descriptor } = parse(readFileSync(file, 'utf8'), { filename: file })
+  const template = descriptor.template?.ast
+  if (!template) continue
+  for (const child of template.children) inspectControl(child, file)
+}
+
+function inspectControl(node, file, inBranchRow = false) {
+  if (node.type !== NodeTypes.ELEMENT) return
+  const tokens = staticClasses(node)
+  const isBranchRow = inBranchRow || (file.endsWith('BranchTree.vue') && tokens.includes('row'))
+  const location = `${rel(file)}:${node.loc.start.line}`
+  function report(index) {
+    const [rule, detail] = controlRules[index]
+    fail(rule, location, detail)
+  }
+  if (inBranchRow && isUnexpectedBranchRowControl(node, tokens)) report(2)
+  if (node.tag === 'button') {
+    const variants = possibleClasses(node, tokens)
+    if (variants.some(group => legacyClasses.every(token => group.includes(token)))) report(0)
+    if (hasIcon(node) && !hasText(node) && !hasLabel(node)) report(1)
+    if (variants.some(group => group.includes('status-text'))) report(3)
+  }
+  for (const child of node.children) inspectControl(child, file, isBranchRow)
+}
+
+for (const [rule, detail] of controlRules) {
+  if (!failures.some(failure => failure.rule === rule)) pass(rule, detail)
+}
+
+const warmAccentRule = '渲染不使用旧暖金强调色'
+const warmAccent = /#(?:d8a657|e3b768)(?:[\da-f]{2})?\b|rgba?\(\s*216(?:\s*,\s*|\s+)166(?:\s*,\s*|\s+)87\b/gi
+// 只扫应用的渲染源码、入口模板和窗口配置。测试夹具与迁移注释可以引用旧颜色。
+const themeSources = [...walk(SRC, /\.(vue|css|ts)$/), join(ROOT, 'renderer/index.html'), join(ROOT, 'main/index.ts')]
+for (const file of themeSources) {
+  const raw = readFileSync(file, 'utf8')
+  let source = file.endsWith('.html')
+    ? raw.replace(/<!--[^]*?-->/g, '').replace(/\/\*[^]*?\*\//g, '')
+    : stripComments(raw)
+  if (rel(file) === 'renderer/src/lib/themes.ts') {
+    source = source.replace(/^\s*defineTheme\('warm', [^\n]*, '#d8a657', 'dark'\),$/m, '')
+  }
+  const matches = source.match(warmAccent)
+  if (matches) fail(warmAccentRule, rel(file), `改用主题令牌（发现 ${[...new Set(matches)].join(' / ')}）`)
+}
+if (!failures.some(failure => failure.rule === warmAccentRule)) pass(warmAccentRule, '强调色跟随当前主题')
 
 /* ── 输出 ──────────────────────────────────────────────── */
 console.log(`检查文件：${files.length} 个\n`)

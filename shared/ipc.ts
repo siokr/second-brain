@@ -48,6 +48,7 @@ export const IPC = {
   BRANCHES_RENAME: 'data:branches:rename',
   BRANCHES_MOVE: 'data:branches:move',
   BRANCHES_REMOVE: 'data:branches:remove',
+  BRANCHES_IMPACT: 'data:branches:impact',
   BRANCH_WEIGHTS: 'data:branches:weights',
   ENTRIES_CREATE: 'data:entries:create',
   ENTRIES_LIST: 'data:entries:list',
@@ -156,6 +157,7 @@ export interface CreateEntryPayload {
 
 export interface UpdateEntryPayload {
   entryId: string
+  primaryBranchId?: string
   title?: string
   bodyMd?: string
   templateId?: string | null
@@ -250,6 +252,12 @@ export interface SideEntry {
   entry: Entry
 }
 
+export interface BranchImpact {
+  childBranches: number
+  entries: number
+  sideRefs: number
+}
+
 /** preload 通过 contextBridge 暴露给渲染进程的全部能力。 */
 export interface BridgeApi {
   getAppInfo(): Promise<AppInfo>
@@ -263,6 +271,7 @@ export interface BridgeApi {
   createBranch(input: CreateBranchPayload): Promise<Branch>
   renameBranch(input: RenameBranchPayload): Promise<Branch>
   moveBranch(input: MoveBranchPayload): Promise<Branch>
+  branchImpact(branchId: string): Promise<BranchImpact>
   removeBranch(branchId: string): Promise<void>
   /** 分支 id → 自动权重（0–1），用来画分支热度的细条 */
   branchWeights(roleId: string): Promise<Record<string, number>>

@@ -29,13 +29,18 @@ export interface PopoverOptions {
   maxHeight?: number
   /** 打开后要做的事（比如把选中项滚进视野） */
   onOpened?: () => void
+  align?: 'end'
+  popoverEl?: Ref<HTMLElement | null>
+  triggerEl?: Ref<HTMLElement | null>
+  closeWhenHidden?: boolean
 }
 
 export function usePopover(options: PopoverOptions = {}): Popover {
   const maxHeight = options.maxHeight ?? 260
   const open = ref(false)
-  const triggerEl = ref<HTMLElement | null>(null)
+  const triggerEl = options.triggerEl ?? ref<HTMLElement | null>(null)
   const style = ref<Record<string, string>>({})
+  let visibility: IntersectionObserver | null = null
 
   function reposition(): void {
     const el = triggerEl.value
@@ -47,7 +52,9 @@ export function usePopover(options: PopoverOptions = {}): Popover {
     /* 下方放不下、上方更宽裕时向上弹 —— 否则靠近窗口底部的下拉会跑到屏幕外 */
     const flip = below < Math.min(maxHeight, 180) && above > below
     style.value = {
-      left: `${Math.round(rect.left)}px`,
+      ...(options.align === 'end'
+        ? { right: `${Math.round(Math.max(4, window.innerWidth - rect.right))}px` }
+        : { left: `${Math.round(rect.left)}px` }),
       minWidth: `${Math.round(rect.width)}px`,
       maxHeight: `${Math.min(maxHeight, Math.max(120, flip ? above : below))}px`,
       ...(flip
@@ -61,7 +68,10 @@ export function usePopover(options: PopoverOptions = {}): Popover {
     if (!open.value) return
     const target = event.target as Node
     if (triggerEl.value?.contains(target)) return
-    if ((target as HTMLElement)?.closest?.('[data-popover]')) return
+    const insidePopover = options.popoverEl
+      ? options.popoverEl.value?.contains(target)
+      : (target as HTMLElement)?.closest?.('[data-popover]')
+    if (insidePopover) return
     closePopover(false)
   }
 
@@ -73,6 +83,8 @@ export function usePopover(options: PopoverOptions = {}): Popover {
     document.removeEventListener('pointerdown', onDocPointerDown)
     window.removeEventListener('resize', onViewportChange)
     window.removeEventListener('scroll', onViewportChange, true)
+    visibility?.disconnect()
+    visibility = null
   }
 
   function attach(): void {
@@ -80,6 +92,12 @@ export function usePopover(options: PopoverOptions = {}): Popover {
     window.addEventListener('resize', onViewportChange)
     /* capture=true：侧栏、编辑器内部滚动也要重新定位 */
     window.addEventListener('scroll', onViewportChange, true)
+    if (!options.closeWhenHidden || !triggerEl.value) return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (visibility === observer && entry?.intersectionRatio === 0) closePopover(false)
+    })
+    visibility = observer
+    observer.observe(triggerEl.value)
   }
 
   function openPopover(): void {

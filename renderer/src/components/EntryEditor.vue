@@ -4,7 +4,7 @@
  *
  * S4.6 的三处改动：
  * - 分支名从死文字 `<span class="pill">` 变成可点按钮，唤出浮层树（U16）
- * - 标题栏右侧加 inspector 开关；打开时编辑器让出 300px（U19）
+ * - 标题栏右侧加 inspector 开关；打开时编辑器给检查器让出空间（U19）
  * - 「删除条目」从动作条移进右上角 ⋯ 菜单；动作条只留一个主要按钮（U14 / U11）
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
@@ -13,7 +13,9 @@ import { SECURITY_LABEL } from '../lib/format'
 import { roleColor } from '../lib/colors'
 import { renderMarkdown } from '../lib/markdown'
 import { attachmentCacheVersion, imageFilesFrom } from '../lib/clipboard-images'
+import { readBool, writeBool } from '../lib/storage'
 import { useEditorZoom } from '../composables/useEditorZoom'
+import type { SaveFeedback } from '../composables/useEditorSave'
 import FieldTable from './FieldTable.vue'
 import NavIcon from './NavIcon.vue'
 import SelectField, { type SelectOption } from './SelectField.vue'
@@ -30,9 +32,11 @@ const props = defineProps<{
   activeTemplate: Template | null
   canSave: boolean
   busy: boolean
+  saving: boolean
   editing: boolean
   branchName: string
-  savedTitle: string | null
+  dirty: boolean
+  saveFeedback: SaveFeedback | null
   /** 有选中条目时才允许开 inspector（没条目就没有附件/引用可看） */
   canInspect: boolean
   inspectorOpen: boolean
@@ -56,6 +60,16 @@ const emit = defineEmits<{
   (event: 'toggle-inspector'): void
 }>()
 
+const PROPS_OPEN_KEY = 'second-brain:editor-properties-open'
+const propertiesOpen = ref(readBool(PROPS_OPEN_KEY, false))
+const saveStatus = computed(() => {
+  if (props.saveFeedback?.failed) return props.saveFeedback.message
+  return props.dirty ? '未保存' : props.saveFeedback?.message
+})
+function toggleProperties(): void {
+  propertiesOpen.value = !propertiesOpen.value
+  writeBool(PROPS_OPEN_KEY, propertiesOpen.value)
+}
 const preview = ref(false)
 /* 编辑区缩放（#13）：只放大正文/预览，不动侧栏 */
 const { percent: zoomPercent, reset: resetZoom, onWheel: onEditorWheel } = useEditorZoom()
@@ -159,71 +173,78 @@ onBeforeUnmount(() => {
     <div class="ed-head">
       <input class="title-input bare" :value="title" placeholder="标题" maxlength="200" @input="onTitle" />
 
-      <button type="button" class="ctl-btn segbtn" :class="{ on: !preview }" @click="preview = false">编辑</button>
-      <button type="button" class="ctl-btn segbtn" :class="{ on: preview }" @click="preview = true">预览</button>
+      <span v-if="saveStatus" class="save-status status-text" role="status">{{ saveStatus }}</span>
+      <div class="ed-actions">
+        <button type="button" class="btn-primary" data-test="editor-save" :disabled="!canSave || busy" :aria-busy="saving" @click="emit('save')">{{ saving ? '保存中…' : '保存' }}</button>
+        <button type="button" class="btn-ghost tool-button" data-test="editor-properties-toggle" :title="propertiesOpen ? '收起属性' : '展开属性'" :aria-label="propertiesOpen ? '收起属性' : '展开属性'" :aria-expanded="propertiesOpen" @click="toggleProperties"><NavIcon name="chevron" :size="14" /></button>
+        <div class="segmented" role="group" aria-label="编辑模式">
+          <button type="button" :aria-pressed="!preview" @click="preview = false">编辑</button>
+          <button type="button" :aria-pressed="preview" @click="preview = true">预览</button>
+        </div>
 
-      <!--
-        编辑区缩放（#13）：点一下复位。倍率直接写在按钮上，
-        比藏在设置里更容易发现"原来这里能缩放"。
-      -->
-      <button
-        type="button"
-        class="ctl-btn head-btn zoom-btn"
-        :class="{ zoomed: zoomPercent !== 100 }"
-        data-test="zoom-reset"
-        :title="`正文缩放 ${zoomPercent}%（Ctrl + 滚轮调整，点击复位）`"
-        @click="resetZoom"
-      >
-        {{ zoomPercent }}%
-      </button>
-
-      <button
-        type="button"
-        class="ctl-btn head-btn"
-        :class="{ on: inspectorOpen }"
-        :disabled="!canInspect"
-        :title="canInspect ? (inspectorOpen ? '收起附件与引用（Esc）' : '展开附件与引用') : '先保存或选中一条条目'"
-        :aria-pressed="inspectorOpen"
-        data-test="inspector-toggle"
-        @click="emit('toggle-inspector')"
-      >
-        <NavIcon name="panel" :size="14" />
-      </button>
-
-      <div ref="menuWrap" class="menu-wrap">
+        <!--
+          编辑区缩放（#13）：点一下复位。倍率直接写在按钮上，
+          比藏在设置里更容易发现"原来这里能缩放"。
+        -->
         <button
           type="button"
-          class="ctl-btn head-btn"
-          title="更多"
-          aria-haspopup="menu"
-          :aria-expanded="menuOpen"
-          data-test="editor-menu"
-          @click="menuOpen = !menuOpen"
+          class="btn-ghost zoom-btn"
+          :class="{ zoomed: zoomPercent !== 100 }"
+          data-test="zoom-reset"
+          :title="`正文缩放 ${zoomPercent}%（Ctrl + 滚轮调整，点击复位）`"
+          @click="resetZoom"
         >
-          <NavIcon name="more" :size="14" />
+          {{ zoomPercent }}%
         </button>
-        <div v-if="menuOpen" class="menu" role="menu">
-          <button type="button" class="menu-item" role="menuitem" @click="emit('open-templates'); menuOpen = false">
-            <NavIcon name="pencil" :size="12" />模板管理
-          </button>
+
+        <button
+          type="button"
+          class="btn-ghost tool-button"
+          :disabled="!canInspect"
+          :title="canInspect ? (inspectorOpen ? '收起附件与引用（Esc）' : '展开附件与引用') : '先保存或选中一条条目'"
+          :aria-pressed="inspectorOpen"
+          data-test="inspector-toggle"
+          @click="emit('toggle-inspector')"
+        >
+          <NavIcon name="panel" :size="14" />
+        </button>
+
+        <div ref="menuWrap" class="menu-wrap">
           <button
-            v-if="editing"
             type="button"
-            class="menu-item"
-            role="menuitem"
-            @click="menuOpen = false; emit('cancel')"
+            class="btn-ghost tool-button"
+            title="更多"
+            aria-haspopup="menu"
+            :aria-expanded="menuOpen"
+            data-test="editor-menu"
+            @click="menuOpen = !menuOpen"
           >
-            取消编辑
+            <NavIcon name="more" :size="14" />
           </button>
-          <div v-if="editing" class="menu-sep" />
-          <button v-if="editing" type="button" class="menu-item danger" role="menuitem" @click="onDelete">
-            <NavIcon name="trash" :size="12" />删除条目
-          </button>
+          <div v-if="menuOpen" class="menu" role="menu">
+            <button type="button" class="menu-item" role="menuitem" @click="emit('open-templates'); menuOpen = false">
+              <NavIcon name="pencil" :size="12" />模板管理
+            </button>
+            <button
+              v-if="editing"
+              type="button"
+              class="menu-item"
+              role="menuitem"
+              @click="menuOpen = false; emit('cancel')"
+            >
+              取消编辑
+            </button>
+            <div v-if="editing" class="menu-sep" />
+            <button v-if="editing" type="button" class="menu-item danger" role="menuitem" @click="onDelete">
+              <NavIcon name="trash" :size="12" />删除条目
+            </button>
+          </div>
         </div>
       </div>
     </div>
 
-    <div class="ed-meta">
+    <div v-show="propertiesOpen" class="ed-meta" data-test="editor-properties">
+      <span class="meta-label">角色</span>
       <button
         v-for="role in roles"
         :key="role.id"
@@ -236,6 +257,7 @@ onBeforeUnmount(() => {
         <i class="d" :style="{ background: roleColor(role) }" />{{ role.name }}
       </button>
 
+      <span class="meta-label">分支</span>
       <!-- 分支名：可点，唤出浮层树（U16） -->
       <button
         type="button"
@@ -290,16 +312,6 @@ onBeforeUnmount(() => {
       @update="(key, value) => emit('field-update', { key, value })"
     />
 
-    <!-- 动作条：全屏一个主要按钮（U14 四层分级） -->
-    <div class="actions">
-      <button type="button" class="btn-primary" :disabled="!canSave || busy" @click="emit('save')">
-        {{ busy ? '保存中…' : editing ? '保存修改' : '保存条目' }}
-      </button>
-      <span v-if="savedTitle && !editing" class="hint">已存：{{ savedTitle }}</span>
-      <span v-else-if="!editing" class="hint">正文可空，标题与分支必填</span>
-      <!-- 「改完点保存」和左边那个按钮说的是同一件事，删掉；删除藏在 ⋯ 里，那句留着 -->
-      <span v-else class="hint">删除在右上角 ⋯ 里</span>
-    </div>
   </section>
 </template>
 
@@ -316,10 +328,33 @@ onBeforeUnmount(() => {
   position: relative;
 }
 
+.save-status {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-sm);
+}
+
 .ed-head {
+  min-height: 28px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.ed-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: inherit;
+  max-width: 100%;
+  margin-left: auto;
+}
+
+.ed-actions > * {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 /*
@@ -328,6 +363,8 @@ onBeforeUnmount(() => {
  * 它是"告知当前倍率 + 复位"，不是主操作。
  */
 .zoom-btn {
+  height: 28px;
+  background: var(--ctl-bg);
   width: auto;
   min-width: 44px;
   padding: 0 6px;
@@ -343,7 +380,7 @@ onBeforeUnmount(() => {
 }
 
 .title-input {
-  flex: 1;
+  flex: 1 1 9ch;
   min-width: 0;
   font-size: var(--fs-xl);
   font-weight: 600;
@@ -357,40 +394,6 @@ onBeforeUnmount(() => {
 .title-input::placeholder {
   color: var(--dim);
   font-weight: 500;
-}
-
-/*
- * 右上角的「编辑 / 预览」分段按钮：用户说「右上角按钮也没改」。
- * 之前是 10px 字 + 2px 7px 内边距的细边框小按钮，比新的控件小一截。
- * 材质（底色 / 圆角 / hover）来自 base.css 的 .ctl-btn，这里只留尺寸与选中态。
- */
-.segbtn {
-  height: 28px;
-  font-size: var(--fs-md);
-  padding: 0 11px;
-}
-
-.segbtn.on {
-  color: var(--accent);
-  border-color: var(--accent-line);
-  background: var(--opt-on-bg);
-}
-
-/* 面板开关 / 更多：28px，与列表头图标按钮一致 */
-.head-btn {
-  width: 28px;
-  height: 28px;
-  flex: 0 0 28px;
-}
-
-.head-btn.on {
-  color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.head-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
 }
 
 /*
@@ -530,15 +533,4 @@ onBeforeUnmount(() => {
   color: var(--accent);
 }
 
-.actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 0 0 auto;
-}
-
-.hint {
-  font-size: var(--fs-xs);
-  color: var(--dim);
-}
 </style>

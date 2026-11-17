@@ -9,6 +9,7 @@
 import type { Branch, Entry } from '@shared/domain'
 import { SECURITY_CLASS, SECURITY_LABEL, fieldCount, formatShortDate } from '../lib/format'
 import NavIcon from './NavIcon.vue'
+import SelectField from './SelectField.vue'
 
 const props = defineProps<{
   entries: Entry[]
@@ -28,8 +29,6 @@ const props = defineProps<{
    * 得给他两个能点的下一步：用 AI 起一棵树 / 手动建第一个。
    */
   branchCount?: number
-  /** 分支树是否展开（#9：合并后由这里控制折叠态） */
-  treeOpen?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -41,78 +40,62 @@ const emit = defineEmits<{
   (event: 'select-branch', branchId: string): void
   (event: 'suggest-tree'): void
   (event: 'create-branch'): void
-  (event: 'toggle-tree'): void
 }>()
 
-const SORT_LABEL: Record<'title' | 'updated' | 'fields', string> = {
-  title: '标题',
-  updated: '修改时间',
-  fields: '字段数'
-}
+const sortOptions = [
+  { value: 'updated', label: '修改时间' },
+  { value: 'title', label: '标题' },
+  { value: 'fields', label: '字段数' }
+] as const
 
-function isActive(key: 'title' | 'updated' | 'fields'): boolean {
-  return props.sortKey === key
-}
-
-function cycleSort(): void {
-  const order: ('updated' | 'title' | 'fields')[] = ['updated', 'title', 'fields']
-  const index = order.indexOf(props.sortKey as 'updated' | 'title' | 'fields')
-  emit('sort', order[(index + 1) % order.length] ?? 'updated')
+function pickSort(value: string): void {
+  const option = sortOptions.find(option => option.value === value)
+  if (option && option.value !== props.sortKey) emit('sort', option.value)
 }
 </script>
 
 <template>
   <div class="list-area" :class="variant ?? 'panel'">
-    <!--
-      面包屑 + 条数 + 展开分支树的箭头（#9 合并后）。
-      路径本身可点：点任意上级直接跳过去，不用展开树 —— 这是"少点两下"的关键。
-    -->
-    <nav class="crumbs" :style="{ '--role-accent': accent }">
-      <template v-for="(crumb, index) in path" :key="crumb.id">
-        <a v-if="index < path.length - 1" href="#" @click.prevent="emit('select-branch', crumb.id)">
+    <nav v-if="path.length > 1" class="branch-path" aria-label="上级分支">
+      <template v-for="(crumb, index) in path.slice(0, -1)" :key="crumb.id">
+        <span v-if="index > 0" class="sep" aria-hidden="true">/</span>
+        <a href="#" @click.prevent="emit('select-branch', crumb.id)">
           {{ crumb.name }}
         </a>
-        <span v-if="index < path.length - 1" class="sep">/</span>
       </template>
-      <span class="cur">{{ path[path.length - 1]?.name ?? '未选分支' }}</span>
-      <span class="spacer" />
-      <span class="count">{{ entries.length }} 条</span>
+    </nav>
+    <div class="crumbs" :style="{ '--role-accent': accent }">
+      <span class="cur" :title="path.at(-1)?.name">{{ path.at(-1)?.name ?? '未选分支' }}</span>
+      <span class="count status-text">{{ entries.length }} 条</span>
+      <SelectField
+        class="sort-key"
+        :model-value="sortKey"
+        :options="[...sortOptions]"
+        variant="pill"
+        aria-label="排序依据"
+        @update:model-value="pickSort"
+      />
       <button
         type="button"
-        class="ctl-btn tree-toggle"
-        :class="{ on: treeOpen }"
-        data-test="tree-toggle"
-        :title="treeOpen ? '收起分支树' : '展开分支树（整理结构）'"
-        :aria-expanded="treeOpen"
-        @click="emit('toggle-tree')"
+        class="btn-ghost sort-btn"
+        aria-label="降序排列"
+        :aria-pressed="sortDir === 'desc'"
+        @click="emit('sort', sortKey)"
       >
-        <NavIcon name="chevron" :size="10" class="chev" />
-      </button>
-    </nav>
-
-    <!--
-      工具条（#6）：用户说导入和 AI 提取「不明显」——
-      原来三个 icon-only 按钮挤在排序后面，只能靠 tooltip 分辨谁是谁。
-      现在分两行：第一行只剩排序，第二行三个带文字的按钮各占一份宽度。
-      （展开分支树的入口只在面包屑行那个箭头上，不要在这里再放一个——
-      两个入口会让人不知道该点哪个。）
-    -->
-    <div class="tools-row">
-      <button type="button" class="sort-btn" :title="`当前按${SORT_LABEL[sortKey]}，点击切换`" @click="cycleSort">
-        按{{ SORT_LABEL[sortKey] }}{{ sortDir === 'desc' ? '↓' : '↑' }}
+        {{ sortDir === 'desc' ? '降序' : '升序' }}
       </button>
     </div>
 
     <div class="action-row">
-      <button type="button" class="ctl-btn action-btn" data-test="act-import" @click="emit('import')">
+      <button type="button" class="btn-secondary action-btn" data-test="act-import" @click="emit('import')">
         <NavIcon name="import" :size="13" />
         <span>导入</span>
       </button>
-      <button type="button" class="ctl-btn action-btn" data-test="act-ai" @click="emit('ai')">
+      <button type="button" class="btn-secondary action-btn" data-test="act-ai" @click="emit('ai')">
         <NavIcon name="ai" :size="13" />
         <span>AI 提取</span>
       </button>
-      <button type="button" class="ctl-btn action-btn accent" data-test="act-new" @click="emit('new')">
+      <button type="button" class="action-btn" :class="entries.length ? 'btn-primary' : 'btn-secondary'" data-test="act-new" @click="emit('new')">
         <NavIcon name="plus" :size="13" />
         <span>新建</span>
       </button>
@@ -131,10 +114,10 @@ function cycleSort(): void {
       >
         <span class="ct" :title="entry.title">{{ entry.title }}</span>
         <span class="cm">
-          <span class="mono">{{ formatShortDate(entry.updatedAt) }}</span>
+          <span class="mono status-text">{{ formatShortDate(entry.updatedAt) }}</span>
           <span class="sepdot" />
           <span>{{ fieldCount(entry) || 0 }} 字段</span>
-          <span class="sec" :class="SECURITY_CLASS[entry.security]">{{ SECURITY_LABEL[entry.security] }}</span>
+          <span class="sec status-text" :class="SECURITY_CLASS[entry.security]">{{ SECURITY_LABEL[entry.security] }}</span>
         </span>
       </button>
       <p v-if="!entries.length && branchCount === 0" class="empty first-run">
@@ -160,9 +143,14 @@ function cycleSort(): void {
     <!-- 四列宽表 -->
     <template v-else>
       <div class="thead">
-        <span :class="{ active: isActive('title') }" class="sortable" @click="emit('sort', 'title')">标题</span>
-        <span :class="{ active: isActive('updated') }" class="sortable" @click="emit('sort', 'updated')">修改</span>
-        <span :class="{ active: isActive('fields') }" class="sortable" @click="emit('sort', 'fields')">字段</span>
+        <button
+          v-for="option in sortOptions"
+          :key="option.value"
+          type="button"
+          class="btn-ghost sortable"
+          :aria-pressed="sortKey === option.value"
+          @click="emit('sort', option.value)"
+        >{{ option.label }}</button>
         <span>密级</span>
       </div>
       <div class="lbody">
@@ -175,9 +163,9 @@ function cycleSort(): void {
           @click="emit('select', entry)"
         >
           <span class="t">{{ entry.title }}</span>
-          <span class="m">{{ formatShortDate(entry.updatedAt) }}</span>
+          <span class="m status-text">{{ formatShortDate(entry.updatedAt) }}</span>
           <span class="f">{{ fieldCount(entry) || '—' }}</span>
-          <span class="s" :class="SECURITY_CLASS[entry.security]">{{ SECURITY_LABEL[entry.security] }}</span>
+          <span class="s status-text" :class="SECURITY_CLASS[entry.security]">{{ SECURITY_LABEL[entry.security] }}</span>
         </div>
         <div v-if="!entries.length" class="empty">这个分支还没有条目</div>
       </div>
@@ -209,23 +197,36 @@ function cycleSort(): void {
   white-space: nowrap;
 }
 
-.crumbs a {
-  color: var(--muted);
-  text-decoration: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.branch-path {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  padding: 5px 10px 2px;
+  overflow: auto hidden;
+  scrollbar-width: thin;
+  white-space: nowrap;
+  background: var(--panel);
+  font-size: var(--fs-sm);
 }
 
-.crumbs a:hover {
+.branch-path a {
+  flex: none;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.branch-path a:hover {
   color: var(--text);
 }
 
-.crumbs .sep {
+.branch-path .sep {
   color: var(--line-strong);
 }
 
 .crumbs .cur {
-  color: var(--role-accent, var(--text));
+  flex: 1;
+  min-width: 0;
+  color: color-mix(in srgb, var(--role-accent, var(--text)) 40%, var(--text));
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -238,53 +239,21 @@ function cycleSort(): void {
   color: var(--dim);
 }
 
-/* 展开/收起分支树：默认指向上方（展开 = 树从上面下来），展开后翻转 */
-.crumbs .tree-toggle {
-  width: 22px;
-  height: 22px;
-  flex: 0 0 22px;
+.sort-key {
+  flex: none;
 }
 
-.crumbs .tree-toggle .chev {
-  transform: rotate(-90deg);
-  transition: transform 140ms;
-}
-
-.crumbs .tree-toggle.on .chev {
-  transform: rotate(90deg);
-}
-
-.crumbs .tree-toggle.on {
-  color: var(--accent);
-  background: var(--opt-on-bg);
-}
-
-.tools-row {
-  height: 30px;
-  flex: 0 0 30px;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0 6px 0 10px;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel);
+.sort-key :deep(.trigger) {
+  padding: 0 5px;
+  gap: 4px;
+  font-size: var(--fs-sm);
 }
 
 .sort-btn {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  color: var(--dim);
+  flex: none;
+  padding-inline: 3px;
 }
 
-.sort-btn:hover {
-  color: var(--text);
-}
-
-.spacer {
-  flex: 1;
-}
-
-/*
 /*
  * 操作行（#6）：三个带文字的按钮平分宽度。
  * 之前是 28px 纯图标，用户原话「太小太不明显」——
@@ -303,9 +272,11 @@ function cycleSort(): void {
   flex: 1;
   min-width: 0;
   height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   gap: 4px;
-  font-size: var(--fs-sm);
-  border-color: var(--line-strong);
+  padding: 0 4px;
 }
 
 .action-btn span {
@@ -314,15 +285,6 @@ function cycleSort(): void {
   white-space: nowrap;
 }
 
-.action-btn.accent {
-  color: var(--accent);
-  border-color: var(--accent-line);
-  background: var(--opt-on-bg);
-}
-
-.action-btn.accent:hover:not(:disabled) {
-  background: var(--accent-soft);
-}
 .cards {
   flex: 1;
   min-height: 0;
@@ -402,20 +364,11 @@ function cycleSort(): void {
 }
 
 .sortable {
-  cursor: pointer;
+  text-align: left;
+  padding-inline: 0;
 }
 
-.sortable::after {
-  content: ' ↕';
-  opacity: 0.5;
-}
-
-.sortable.active {
-  color: var(--text);
-}
-
-.sortable.active::after {
-  content: ' ↓';
+.sortable[aria-pressed='true'] {
   color: var(--accent);
 }
 
