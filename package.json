@@ -26,6 +26,7 @@
     "verify:s14b:ui": "node scripts/verify-s14b-ui.mjs",
     "check:layout": "node scripts/check-layout-guards.mjs",
     "verify:s80": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s80.js",
+    "mutate:s80": "node scripts/mutate-s80.mjs",
     "verify:s81": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s81.js",
     "mutate:s81": "node scripts/mutate-s81.mjs",
     "check:crypto": "node scripts/check-crypto-guards.mjs",
