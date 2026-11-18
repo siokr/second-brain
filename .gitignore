@@ -87,6 +87,7 @@ tmp/
 temp/
 .cache/
 coverage/
+.superpowers/
 
 # ── 本地设计稿（留本机参考，不进仓库）──────────────────
 # 设计结论在 docs/decisions-ui-redesign.md，原型在 docs/ui-mockup.html；

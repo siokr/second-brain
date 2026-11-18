@@ -2,5 +2,4 @@
 # 提交前钩子：拦「太大的文件」，避免一次上传几千行让后续每次改动都很贵。
 #
 # 安装：npm run hooks:install（做的是 git config core.hooksPath .githooks）
-# 临时绕过：git commit --no-verify（只在确实需要时用，比如恢复历史文件）
 exec node scripts/check-file-size.mjs
