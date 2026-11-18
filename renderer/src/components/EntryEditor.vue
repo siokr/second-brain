@@ -1,25 +1,17 @@
 <script setup lang="ts">
 /** 条目编辑器及其属性、预览和附件检查器入口。 */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { type FieldValue, type Role, type SecurityLevel, type Template } from '@shared/domain'
+import { type SecurityLevel } from '@shared/domain'
 import { renderMarkdown } from '../lib/markdown'
 import { attachmentCacheVersion, imageFilesFrom } from '../lib/clipboard-images'
-import { readBool, writeBool } from '../lib/storage'
 import { useEditorZoom } from '../composables/useEditorZoom'
 import type { SaveFeedback } from '../composables/useEditorSave'
-import EntryProperties from './EntryProperties.vue'
 import NavIcon from './NavIcon.vue'
 
 const props = defineProps<{
   title: string
   bodyMd: string
   security: SecurityLevel
-  roleIds: string[]
-  templateId: string
-  fields: Record<string, FieldValue>
-  templates: Template[]
-  roles: Role[]
-  activeTemplate: Template | null
   canSave: boolean
   busy: boolean
   saving: boolean
@@ -28,8 +20,8 @@ const props = defineProps<{
   dirty: boolean
   saveFeedback: SaveFeedback | null
   /** 有选中条目时才允许开 inspector（没条目就没有附件/引用可看） */
-  canInspect: boolean
   inspectorOpen: boolean
+  propertiesOpen: boolean
   /** 把附件 sha256 换成 data URL（#12 内嵌图片）；父组件持有缓存 */
   resolveAttachment?: (sha256: string) => string | null
 }>()
@@ -38,28 +30,19 @@ const emit = defineEmits<{
   (event: 'title-change', value: string): void
   (event: 'body-change', value: string): void
   (event: 'paste-images', payload: { files: File[]; at: number }): void
-  (event: 'security-change', value: SecurityLevel): void
-  (event: 'template-change', value: string): void
-  (event: 'role-toggle', payload: { roleId: string; on: boolean }): void
-  (event: 'field-update', payload: { key: string; value: FieldValue }): void
   (event: 'save'): void
   (event: 'cancel'): void
   (event: 'delete'): void
   (event: 'open-templates'): void
   (event: 'open-branch-picker'): void
+  (event: 'open-properties'): void
   (event: 'toggle-inspector'): void
 }>()
 
-const PROPS_OPEN_KEY = 'second-brain:editor-properties-open'
-const propertiesOpen = ref(readBool(PROPS_OPEN_KEY, false))
 const saveStatus = computed(() => {
   if (props.saveFeedback?.failed) return props.saveFeedback.message
   return props.dirty ? '未保存' : props.saveFeedback?.message
 })
-function toggleProperties(): void {
-  propertiesOpen.value = !propertiesOpen.value
-  writeBool(PROPS_OPEN_KEY, propertiesOpen.value)
-}
 const preview = ref(false)
 /* 编辑区缩放（#13）：只放大正文/预览，不动侧栏 */
 const { percent: zoomPercent, reset: resetZoom, onWheel: onEditorWheel } = useEditorZoom()
@@ -144,7 +127,11 @@ onBeforeUnmount(() => {
       <span v-if="saveStatus" class="save-status status-text" role="status">{{ saveStatus }}</span>
       <div class="ed-actions">
         <button type="button" class="btn-primary" data-test="editor-save" :disabled="!canSave || busy" :aria-busy="saving" @click="emit('save')">{{ saving ? '保存中…' : '保存' }}</button>
-        <button type="button" class="btn-ghost tool-button" data-test="editor-properties-toggle" :title="propertiesOpen ? '收起属性' : '展开属性'" :aria-label="propertiesOpen ? '收起属性' : '展开属性'" :aria-expanded="propertiesOpen" @click="toggleProperties"><NavIcon name="chevron" :size="14" /></button>
+        <button type="button" class="btn-ghost branch-summary" data-test="branch-picker" :title="`选择分支（当前：${branchName || '未选'}）`" @click="emit('open-branch-picker')"><span class="bname">{{ branchName || '未选分支' }}</span></button>
+        <button type="button" class="btn-ghost property-trigger" data-test="editor-properties-toggle" title="编辑属性" aria-label="编辑属性" :aria-expanded="propertiesOpen" @click="emit('open-properties')">
+          <span class="property-summary">{{ security }}</span>
+          <NavIcon name="chevron" :size="12" />
+        </button>
         <div class="segmented" role="group" aria-label="编辑模式">
           <button type="button" :aria-pressed="!preview" @click="preview = false">编辑</button>
           <button type="button" :aria-pressed="preview" @click="preview = true">预览</button>
@@ -168,8 +155,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="btn-ghost tool-button"
-          :disabled="!canInspect"
-          :title="canInspect ? (inspectorOpen ? '收起附件与引用（Esc）' : '展开附件与引用') : '先保存或选中一条条目'"
+          :title="inspectorOpen ? '收起检查器（Esc）' : '展开检查器'"
           :aria-pressed="inspectorOpen"
           data-test="inspector-toggle"
           @click="emit('toggle-inspector')"
@@ -211,22 +197,6 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <EntryProperties
-      :security="security"
-      :role-ids="roleIds"
-      :template-id="templateId"
-      :fields="fields"
-      :templates="templates"
-      :roles="roles"
-      :active-template="activeTemplate"
-      :branch-name="branchName"
-      :expanded="propertiesOpen"
-      @security-change="emit('security-change', $event)"
-      @template-change="emit('template-change', $event)"
-      @role-toggle="emit('role-toggle', $event)"
-      @field-update="emit('field-update', $event)"
-      @open-branch-picker="emit('open-branch-picker')"
-    >
       <textarea
         v-if="!preview"
         ref="bodyEl"
@@ -237,7 +207,6 @@ onBeforeUnmount(() => {
         @paste="onPaste"
       />
       <div v-else class="preview" v-html="rendered" />
-    </EntryProperties>
 
   </section>
 </template>
@@ -282,6 +251,24 @@ onBeforeUnmount(() => {
 .ed-actions > * {
   flex-shrink: 0;
   white-space: nowrap;
+}
+
+.property-trigger {
+  max-width: 180px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--dim);
+}
+
+.branch-summary { max-width: 110px; height: 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-size: var(--fs-xs); }
+
+.property-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
 }
 
 /*

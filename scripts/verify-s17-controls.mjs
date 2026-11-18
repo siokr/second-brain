@@ -123,6 +123,72 @@ async function verifyPropertyForm() {
   })
 }
 
+async function verifyPropertySurfaces() {
+  await withElectronFixture({
+    root: ROOT,
+    label: 's17-property-surfaces',
+    seed: ({ userData }) => seed(join(userData, 'second-brain.db'))
+  }, async (cdp) => {
+    await cdp.send('Page.enable')
+    await cdp.send('Runtime.enable')
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 820,
+      deviceScaleFactor: 1,
+      mobile: false
+    })
+    if (!await cdp.waitFor(`Boolean([...document.querySelectorAll('.cards .card')].find(el => el.textContent.includes('测试条目')))`, 1500)) {
+      throw new Error('演示条目没有载入')
+    }
+    await requireClick(cdp, `[...document.querySelectorAll('.cards .card')].find(el => el.textContent.includes('测试条目'))`, '测试条目')
+    await requireClick(cdp, `document.querySelector('[data-test="editor-properties-toggle"]')`, '属性入口')
+    const popoverOpened = await cdp.waitFor(`Boolean(document.querySelector('[data-test="editor-properties-popover"]'))`, 500)
+
+    await requireClick(cdp, `document.querySelector('[data-test="properties-pin"]')`, '固定到侧栏')
+    const pinned = await cdp.waitFor(`Boolean(document.querySelector('[data-test="editor-inspector"]')) && !document.querySelector('[data-test="editor-properties-popover"]')`, 500)
+    const inspectorState = await cdp.evaluate(`(() => ({
+      inspectorCount: document.querySelectorAll('[data-test="editor-inspector"]').length,
+      tabs: [...document.querySelectorAll('[data-test^="inspector-tab-"]')].map(el => el.textContent.trim()),
+      properties: Boolean(document.querySelector('[data-test="inspector-properties"]'))
+    }))()`)
+
+    await requireClick(cdp, `document.querySelector('[data-test="inspector-tab-attachments"]')`, '附件页签')
+    const attachmentBody = await cdp.waitFor(`Boolean(document.querySelector('[data-test="inspector-attachments"]')?.offsetParent)`, 500)
+    await requireClick(cdp, `document.querySelector('[data-test="inspector-tab-references"]')`, '引用页签')
+    const referenceBody = await cdp.waitFor(`Boolean(document.querySelector('[data-test="inspector-references"]')?.offsetParent)`, 500)
+    await requireClick(cdp, `document.querySelector('[data-test="inspector-tab-properties"]')`, '属性页签')
+    await requireClick(cdp, `document.querySelector('[data-test="properties-unpin"]')`, '取消固定')
+    const unpinned = await cdp.waitFor(`!document.querySelector('[data-test="editor-inspector"]') && Boolean(document.querySelector('[data-test="editor-properties-popover"]'))`, 500)
+
+    await requireClick(cdp, `document.querySelector('[data-test="properties-pin"]')`, '再次固定')
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 880,
+      height: 820,
+      deviceScaleFactor: 1,
+      mobile: false
+    })
+    const narrowClosedInspector = await cdp.waitFor(`!document.querySelector('[data-test="editor-inspector"]')`, 500)
+    await requireClick(cdp, `document.querySelector('[data-test="editor-properties-toggle"]')`, '窄窗口属性入口')
+    const narrowUsesPopover = await cdp.waitFor(`Boolean(document.querySelector('[data-test="editor-properties-popover"]'))`, 500)
+    const storedPinned = await cdp.evaluate(`localStorage.getItem('second-brain:properties-pinned')`)
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 820,
+      deviceScaleFactor: 1,
+      mobile: false
+    })
+    const wideRestoresInspector = await cdp.waitFor(`Boolean(document.querySelector('[data-test="editor-inspector"]')) && !document.querySelector('[data-test="editor-properties-popover"]')`, 500)
+
+    check('属性浮层可固定为单列检查器', popoverOpened && pinned &&
+      inspectorState.inspectorCount === 1 && inspectorState.tabs.join(',') === '属性,附件,引用' && inspectorState.properties)
+    check('检查器页签切换对应内容', attachmentBody && referenceBody)
+    check('取消固定恢复浮层偏好', unpinned)
+    check('窄窗口临时使用浮层且保留固定偏好', narrowClosedInspector && narrowUsesPopover && storedPinned === 'true' && wideRestoresInspector,
+      JSON.stringify({ narrowClosedInspector, narrowUsesPopover, storedPinned, wideRestoresInspector }))
+    check('渲染进程无异常或 console.error', cdp.consoleErrors.length === 0, cdp.consoleErrors.join(' / '))
+  })
+}
+
 async function click(cdp, selector) {
   await cdp.evaluate(`document.querySelector(${q(selector)})?.click()`)
 }
@@ -218,8 +284,9 @@ const selectedCase = process.argv.includes('--case')
   ? process.argv[process.argv.indexOf('--case') + 1]
   : 'template-icons'
 
-if (!['template-icons', 'property-form'].includes(selectedCase)) throw new Error(`未知 S17 控件验收用例：${selectedCase}`)
+if (!['template-icons', 'property-form', 'property-surfaces'].includes(selectedCase)) throw new Error(`未知 S17 控件验收用例：${selectedCase}`)
 if (selectedCase === 'template-icons') await verifyTemplateIcons()
-else await verifyPropertyForm()
+else if (selectedCase === 'property-form') await verifyPropertyForm()
+else await verifyPropertySurfaces()
 console.log(`S17 控件验收：${passed}/${passed + failed} 项通过`)
 if (failed) process.exitCode = 1

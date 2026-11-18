@@ -15,11 +15,12 @@ import { useDraftProperties } from './composables/useDraftProperties'
 import { useTabActions } from './composables/useTabActions'
 import { useEditorSave } from './composables/useEditorSave'
 import { useEntrySession } from './composables/useEntrySession'
+import { useEditorInspectorState } from './composables/useEditorInspectorState'
 import EditorTabs from './components/EditorTabs.vue'
 import { useVaultStatus } from './composables/useVaultStatus'
 import AiExtractModal from './components/AiExtractModal.vue'
-import DetailPane from './components/DetailPane.vue'
 import EntryEditor from './components/EntryEditor.vue'
+import EditorSurfaces from './components/EditorSurfaces.vue'
 import EntryList from './components/EntryList.vue'
 import MemorySidebar from './components/MemorySidebar.vue'
 import OtherPanels from './components/OtherPanels.vue'
@@ -104,7 +105,10 @@ const paletteOpen = ref(false)
 /** 浮层树（U16）：列表模式下点「选择分支」唤出 */
 const floatTreeOpen = ref(false)
 /** 检查器（U19）：打开时编辑器让出检查器宽度 */
-const inspectorOpen = ref(false)
+const {
+  inspectorOpen, inspectorTab, propertiesPopoverOpen, inspectorVisible,
+  toggleInspector: toggleInspectorState, openProperties, pinProperties, unpinProperties
+} = useEditorInspectorState(activeTabId, editingEntryId)
 
 /** 保险库状态与徽标（useVaultStatus.ts） */
 const { vaultStatus, refreshVault, vaultLabel, vaultLocked, vaultLockTitle } = useVaultStatus()
@@ -317,7 +321,7 @@ async function onPaletteCreate(name: string): Promise<void> {
 }
 
 function toggleInspector(): void {
-  inspectorOpen.value = !inspectorOpen.value
+  toggleInspectorState()
   if (!inspectorOpen.value) focusInspectorTrigger()
 }
 
@@ -774,16 +778,12 @@ onBeforeUnmount(() => {
         </MemorySidebar>
       </aside>
 
-      <!-- 编辑器：inspector 打开时用 padding-right 让出空间 -->
-      <main class="center" :class="{ 'insp-open': inspectorOpen && !isGraphNav }">
+      <main class="center" :class="{ 'insp-open': inspectorVisible && !isGraphNav }">
         <!-- 关系视图占满整行（S12）：图要横向空间，280px 里画不出能读的树 -->
         <GraphPanel v-if="isGraphNav" @open-branch="openFromGraph" />
 
         <template v-else>
-        <!--
-          标签栏必须和编辑器**同一个纵向列**（#8）。
-          `.center` 是横向 flex：直接并列的话标签栏会被挤成编辑器左边一条窄列。
-        -->
+        <!-- 标签栏与编辑器保持同一纵向列（#8）。 -->
         <div class="editor-col">
         <!-- 多标签（#8）：编辑器上方一条标签栏 -->
         <EditorTabs
@@ -804,12 +804,6 @@ onBeforeUnmount(() => {
           :body-md="draft.bodyMd"
           :resolve-attachment="lookupAttachment"
           :security="draft.security"
-          :role-ids="draft.roleIds"
-          :template-id="draftTemplateId"
-          :fields="draftFields"
-          :templates="templates"
-          :roles="roles"
-          :active-template="activeTemplate"
           :can-save="canSave"
           :busy="busy"
           :saving="savingHere"
@@ -817,40 +811,31 @@ onBeforeUnmount(() => {
           :branch-name="editorBranch?.name ?? ''"
           :dirty="activeTabId !== null && dirtyTabIds.includes(activeTabId)"
           :save-feedback="saveFeedback"
-          :can-inspect="currentEntryId !== null"
-          :inspector-open="inspectorOpen"
+          :inspector-open="inspectorVisible"
+          :properties-open="propertiesPopoverOpen || (inspectorVisible && inspectorTab === 'properties')"
           @title-change="onEditorText('title', $event)"
           @body-change="onEditorText('bodyMd', $event)"
-          @security-change="onSecurityChange"
-          @template-change="onTemplateChange"
-          @role-toggle="onRoleToggle"
-          @field-update="onFieldUpdate"
+          @paste-images="pasteImages"
           @save="saveWithFeedback"
           @cancel="cancelEdit"
           @delete="deleteEntry"
           @open-templates="openTemplateModal(activeTemplate)"
+          @open-properties="openProperties"
           @open-branch-picker="openBranchPicker"
           @toggle-inspector="toggleInspector"
         />
         </div>
 
-        <DetailPane
-          v-if="inspectorOpen"
-          class="inspector"
-          :entry-id="currentEntryId"
-          :primary-branch-id="currentPrimaryBranchId"
-          :attachments="attachments"
-          :refs="refs"
-          :side-entries="sideEntries"
-          :branches="branches"
-          :busy="busy"
-          @add-files="attach"
-          @paste-images="pasteImages"
-          @add-ref="addRef"
-          @remove-ref="removeRef"
-          @set-weight="setRefWeight"
-          @select-entry="selectSideEntry"
-          @close="closeInspector"
+        <EditorSurfaces
+          :popover-open="propertiesPopoverOpen" :inspector-visible :inspector-tab :security="draft.security"
+          :role-ids="draft.roleIds" :template-id="draftTemplateId" :fields="draftFields" :templates :roles
+          :active-template :branch-name="editorBranch?.name ?? ''" :entry-id="currentEntryId"
+          :primary-branch-id="currentPrimaryBranchId" :attachments :refs :side-entries :branches :busy
+          @close-popover="propertiesPopoverOpen = false" @pin="pinProperties" @select-tab="inspectorTab = $event"
+          @close-inspector="closeInspector" @unpin="unpinProperties" @security-change="onSecurityChange"
+          @template-change="onTemplateChange" @role-toggle="onRoleToggle" @field-update="onFieldUpdate"
+          @open-branch-picker="openBranchPicker" @add-files="attach" @add-ref="addRef" @remove-ref="removeRef"
+          @set-weight="setRefWeight" @select-entry="selectSideEntry"
         />
 
         <!-- 浮层树（U16）-->
@@ -1045,12 +1030,7 @@ font-size: var(--fs-sm);
   padding-top: 8px;
 }
 
-/*
- * inspector 打开时让出宽度（U19：让出不是盖上）。
- * 用 padding-right 而不是给 DetailPane 留一个 flex 列，
- * 这样编辑器内容也跟着收窄，正文不会被盖住。
- * 宽度取 --inspector-w，与 DetailPane 的 width 同源（base.css 定义）。
- */
+/* inspector 打开时让出同源的 --inspector-w，避免覆盖正文。 */
 .center.insp-open {
   padding-right: var(--inspector-w);
 }

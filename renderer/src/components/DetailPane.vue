@@ -15,6 +15,7 @@ const props = defineProps<{
   sideEntries: SideEntry[]
   branches: Branch[]
   busy: boolean
+  section: 'attachments' | 'references'
 }>()
 
 const emit = defineEmits<{
@@ -23,7 +24,6 @@ const emit = defineEmits<{
   (event: 'remove-ref', refId: string): void
   (event: 'set-weight', payload: { refId: string; weight: number | null }): void
   (event: 'select-entry', entry: Entry): void
-  (event: 'close'): void
 }>()
 
 const refBranchId = ref('')
@@ -65,14 +65,8 @@ function pct(weight: number): string {
 </script>
 
 <template>
-  <aside class="detail" role="complementary" aria-label="附件与引用">
-    <div class="insp-head">
-      <span>附件 · 引用</span>
-      <button type="button" class="close" title="关闭（Esc）" aria-label="关闭" @click="emit('close')">
-        <NavIcon name="close" :size="12" />
-      </button>
-    </div>
-
+  <div class="detail">
+    <template v-if="section === 'attachments'">
     <!-- 只留「附件」：右边原来有个写死的 sha256 表头，底下根本没有这一列（de-slop 删除项） -->
     <div class="sec-h"><span>附件</span></div>
     <div class="dbox">
@@ -87,7 +81,9 @@ function pct(weight: number): string {
         <span class="sz">{{ formatSize(attachment.size) }}</span>
       </div>
     </div>
+    </template>
 
+    <template v-else>
     <div class="sec-h"><span>旁支引用</span><span class="mono">{{ refs.length }}</span></div>
     <div class="dbox">
       <div v-for="ref in refs" :key="ref.id" class="ref">
@@ -137,7 +133,8 @@ function pct(weight: number): string {
       </div>
       <p v-if="!sideEntries.length" class="empty">这个分支还没有旁支条目</p>
     </div>
-  </aside>
+    </template>
+  </div>
 </template>
 
 <style scoped>
