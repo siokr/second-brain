@@ -36,9 +36,10 @@
 | S14b–c | 体验收尾 | ✅ 完成 | 自绘控件、树合并、设置、图片、多标签、缩放；边界见 S14c 决策 |
 | S15 | 条目版本历史数据层 | ✅ 完成 | 手动保存产生历史版本；敏感历史保持加密；数据层验收 16 项 |
 | S16 | 工作台 UX 与一致性收尾 | ✅ 完成 | `npm run verify` 全绿；详细验收见计划 |
+| S17 | 控件与关系视图 | 📝 已定稿 | 控件收尾、3D/2D 探索与四种结构布局；见文档索引 |
 
 计划见 [`docs/m1-plan.md`](docs/m1-plan.md)；决策见 [`docs/decisions-memory-system.md`](docs/decisions-memory-system.md)。
-tag：`s0` … `s14c`；S16 已由 PR #1 合并，文档确认后补打 `s16`。
+tag：当前已存档至 `s16`。
 S14 两版被否的原因与 S14b 的结论见 [`docs/decisions-ux-s14b.md`](docs/decisions-ux-s14b.md)。
 
 ### 实测记录
@@ -363,10 +364,11 @@ docs/             决策记录、架构草案、M1 切片计划、协作者画�
 
 ## 文档
 
-- [`docs/decisions-memory-system.md`](docs/decisions-memory-system.md) — 决策记录（D1–D33）
+- [`docs/decisions-memory-system.md`](docs/decisions-memory-system.md) — 产品决策主记录（当前至 D40）
 - [`docs/architecture-draft.md`](docs/architecture-draft.md) — 架构 v0.2（已定稿，结论以决策记录为准）
-- [`docs/m1-plan.md`](docs/m1-plan.md) — M1 实施切片与验收标准（M1 完成，含 S14c 及后续体验修复状态）
+- [`docs/m1-plan.md`](docs/m1-plan.md) — 唯一的切片状态、tag、验收入口与下一阶段清单
 - [`docs/decisions-ux-s14c.md`](docs/decisions-ux-s14c.md) — 后续体验决策与已知边界
+- S17：[`关系图决策`](docs/decisions-graph-experience.md)、[`控件决策`](docs/decisions-ui-polish-s17.md)、[`完整规格与计划`](docs/superpowers/specs/2026-11-18-graph-and-editor-polish-design.md)
 - [`docs/collaborator-profile.md`](docs/collaborator-profile.md) — 协作方式与偏好
 - [`AGENTS.md`](AGENTS.md) — 与 AI 协作的硬性约定（含「规则 → 由什么拦住」对照表）
 
@@ -386,7 +388,7 @@ docs/             决策记录、架构草案、M1 切片计划、协作者画�
 | 字段重排 / 必填校验 | 未实现 | 字段表目前只做值的编辑；M1 不要求必填校验 |
 | 模板合并的预览 | 只有系统 `confirm()` 二次确认，没有逐字段对比预览 | 合并逻辑（同名对齐 + 独有字段追加）已有断言覆盖 |
 | 备份包的真实灾难恢复 | 只在小规模测试目录验证过「打包含 vault.json → 还原 → 逐表比对」；没在真实记忆库上做一次「删库 → 从 .sbbak 还原」的演练 | 演练会动真实数据，建议你自己择机做一次（`npm run verify:s10` 已覆盖同一套代码路径） |
-| 关系图在大库下的可读性 | 只测到 3 角色 / 8 分支；几十个分支时的排布没实测 | 有「不重叠 / 同一根图」断言，但没看过真实大图 |
+| 当前 S12 关系图在大库下的可读性 | 只测到 3 角色 / 8 分支；几十个分支时的排布没实测 | S17 已规划性能基准、渐进降级和 2D 兜底，实施后再补证据 |
 | S13 界面上限与后端上限是两份数字 | 面板里写 3 层 / 12 节点，`main/ai/tree.ts` 里也写一份 | 后端会重新校验，不会写坏数据；已知重复（D33） |
 | 建议树没有「在现有树上扩一枝」 | 只看角色名 + 一句描述，不读已有分支 | 首次使用够用；扩展属 M2 |
 

@@ -321,7 +321,7 @@ Chromium 不认识；而 data URL 内联不需要额外协议、也不经过网�
   这是"看不出来能点"，属于可发现性问题，不是 AI 味。
 - 顶栏右侧 `未设主密码` 的图标是打不开的锁，但整块没有可点的动线 —— 同理。
 
-规则已固化成 [`DESIGN.md`](DESIGN.md)（八条，每条带原因），避免下一轮又加回去。
+这些规则现在由 `renderer/src/styles/base.css` 的令牌与 `npm run check:layout` 守住；项目没有单独的 `DESIGN.md`。
 
 ---
 
