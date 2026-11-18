@@ -52,7 +52,7 @@ export function useEditorInspectorState(activeTabId: Ref<string | null>, editing
 
   function onResize(): void {
     narrowViewport.value = window.innerWidth <= NARROW_WIDTH
-    if (!narrowViewport.value && propertiesPinned.value && inspectorOpen.value) propertiesPopoverOpen.value = false
+    if (propertiesPinned.value && inspectorOpen.value) propertiesPopoverOpen.value = narrowViewport.value
   }
 
   onMounted(() => window.addEventListener('resize', onResize))

@@ -354,7 +354,6 @@ function onEditorText(field: 'title' | 'bodyMd', value: string): void {
   draft[field] = value
 }
 
-/** 全局快捷键：Ctrl+K 命令面板、Esc 关浮层 */
 function onGlobalKeydown(event: KeyboardEvent): void {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
@@ -363,7 +362,8 @@ function onGlobalKeydown(event: KeyboardEvent): void {
     return
   }
   if (event.key === 'Escape') {
-    if (paletteOpen.value) return // 面板自己处理
+    if (paletteOpen.value) return
+    if (propertiesPopoverOpen.value) { event.preventDefault(); propertiesPopoverOpen.value = false; return }
     if (inspectorOpen.value) {
       event.preventDefault()
       closeInspector()
@@ -1030,7 +1030,7 @@ font-size: var(--fs-sm);
   padding-top: 8px;
 }
 
-/* inspector 打开时让出同源的 --inspector-w，避免覆盖正文。 */
+/* inspector 打开时让出同源的 --inspector-w，避免覆盖正文 */
 .center.insp-open {
   padding-right: var(--inspector-w);
 }
