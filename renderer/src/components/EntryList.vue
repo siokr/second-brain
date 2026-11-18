@@ -1,11 +1,5 @@
 <script setup lang="ts">
-/**
- * 条目列表（U14：记忆面板，280px 侧栏）。
- *
- * S4.5 时它是中间区上半部分的四列宽表（会撑到 42% 高，只有 2 条也一样）；
- * S4.6 改成侧栏里的两行卡片：第一行标题、第二行「日期 · N 字段 · 密级」。
- * 宽表样式仍以 variant="wide" 保留在浮层/窄窗口场景可用。
- */
+/** 条目列表：侧栏卡片为默认形态，wide 形态供浮层和窄窗口使用。 */
 import type { Branch, Entry } from '@shared/domain'
 import { SECURITY_CLASS, SECURITY_LABEL, fieldCount, formatShortDate } from '../lib/format'
 import NavIcon from './NavIcon.vue'
@@ -101,7 +95,6 @@ function pickSort(value: string): void {
       </button>
     </div>
 
-    <!-- 两行卡片（侧栏） -->
     <div v-if="(variant ?? 'panel') === 'panel'" class="cards">
       <button
         v-for="entry in entries"
@@ -132,7 +125,6 @@ function pickSort(value: string): void {
       </p>
       <p v-else-if="!entries.length" class="empty empty-branch">
         <span class="first-run-title">这个分支还没有条目</span>
-        <!-- 原来这里还有一句"可以直接写一条，也可以把现有的东西导进来"——下面两个按钮就是这句话，删掉 -->
         <button type="button" class="btn-primary" @click="emit('new')">写第一条</button>
         <button type="button" class="btn-secondary" data-test="empty-import" @click="emit('import')">
           从别处导入
@@ -140,7 +132,6 @@ function pickSort(value: string): void {
       </p>
     </div>
 
-    <!-- 四列宽表 -->
     <template v-else>
       <div class="thead">
         <button

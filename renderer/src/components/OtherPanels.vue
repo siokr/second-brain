@@ -1,21 +1,5 @@
 <script setup lang="ts">
-/**
- * 侧栏里的三个单一面板（搜索 / 导出 / 保险库）。
- *
- * ## 为什么单独成文件
- *
- * App.vue 涨到 35KB，其中侧栏这一串 `v-if` 链占了很大一块：每个面板都是
- * 「一个头 + 一个组件 + 1~2 个事件」。这些面板彼此没有耦合，也不影响
- * 记忆栏（它有自己的 MemorySidebar），属于"换个导航项就换一个面板"的纯映射。
- *
- * 拆出去之后 App.vue 只剩「记忆栏 / 关系视图 / 这三个」三种情况在切，
- * 读的人不用在 700 行模板里找侧栏逻辑。
- *
- * ## 为什么不连记忆栏一起
- *
- * 记忆栏需要几十个 props 和事件（分支树 + 列表 + 树折叠状态），
- * 硬塞进来会让这个文件变成新的 App.vue。
- */
+/** 搜索、导出与保险库侧栏；记忆栏因交互密集由 MemorySidebar 独立负责。 */
 import type { NavKey } from '../lib/nav'
 import SearchPanel from './SearchPanel.vue'
 import ExportPanel from './ExportPanel.vue'
@@ -59,7 +43,6 @@ const emit = defineEmits<{
   flex-direction: column;
 }
 
-/* 与 App.vue 里 .side-head 保持同样的外观：一行小标题 + 下面接内容 */
 .panel-head {
   flex: 0 0 32px;
   height: 32px;

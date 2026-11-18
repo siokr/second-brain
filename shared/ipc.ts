@@ -475,8 +475,6 @@ export interface ExportResult {
   incompleteReason: string
 }
 
-export type ExportOutcome = ExportResult | VaultFailure
-
 /* ── 加密备份（S10）────────────────────────────────────── */
 
 export interface BackupConfigView {

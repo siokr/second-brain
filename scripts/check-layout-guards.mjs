@@ -1,16 +1,4 @@
-/**
- * 静态守卫：把「布局骨架」的几条硬约束变成会报错的检查。
- *
- * 为什么需要它：
- * S4.6 的两个真实现场都是「改一处、另一处静默不对」——
- *   1. inspector 宽度写在 DetailPane 的 width 与 App.vue 的 padding-right 两处，
- *      改一个就出现「正文被盖住 300px」，而 DOM 几何断言只在跑 UI 验收时才发现。
- *   2. 按钮曾是 5 种各自为政的 .btn 类，新加按钮的人只会照抄最近的那个文件。
- * 这类错没有类型错误、没有 lint 报错，只能靠读代码发现。那就让脚本读。
- *
- * 用法：node scripts/check-layout-guards.mjs
- * 退出码 0 = 全部通过；1 = 有违规（输出会写明该改用什么）。
- */
+/** 布局与控件静态守卫。退出码 0 表示通过，1 表示有违规。 */
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -48,18 +36,12 @@ function stripComments(text) {
     .replace(/\/\/[^\n]*/g, '')
 }
 
-/* ── 规则 1：inspector 宽度只能有一个来源 ───────────────────
- * 允许：base.css 里的 --inspector-w: NNpx
- * 禁止：其它地方出现 width: NNpx 给 .detail / .inspector，
- *       或 padding-right: NNpx 与 inspector 相关
- * 理由：两处不同步就会「正文被盖住」或「留白」，DOM 断言要跑整套 UI 才发现。
- */
+/* inspector 宽度只能来自 base.css 的 --inspector-w。 */
 const inspectorMagic = []
 for (const file of files) {
   const raw = readFileSync(file, 'utf8')
   const text = stripComments(raw)
 
-  // .detail / .inspector 规则块里的 width: <数字>px（不是 var(...)）
   const blockRe = /\.(detail|inspector)\b[^{]*\{([^}]*)\}/g
   let m
   while ((m = blockRe.exec(text)) !== null) {
@@ -71,9 +53,7 @@ for (const file of files) {
     }
   }
 
-  // 只有「让出 inspector 的那条规则」必须走变量：
-  // 命中 .center.insp-* / .insp-open / .editor 里带 padding-right 的块。
-  // 其它元素（比如树行的 padding-right: 10px）与 inspector 无关，不该报。
+  // 只检查让出 inspector 空间的 center/editor 规则，避免误报普通内边距。
   const padBlockRe = /\.(center|editor)[^{]*\{([^}]*)\}/g
   let pb
   while ((pb = padBlockRe.exec(text)) !== null) {
@@ -98,11 +78,7 @@ if (inspectorMagic.length === 0) {
   }
 }
 
-/* ── 规则 2：按钮只允许四层分级 + 旧 .btn 类不许复活 ───────
- * 允许：.btn-primary / .btn-secondary / .btn-ghost / .btn-danger
- * 禁止：class="btn"、class="btn primary"、.btn {} 等旧写法
- * 理由：S4.5 时有 5 种各自为政的 .btn 样式，新按钮会照抄最近的那个文件。
- */
+/* 按钮只允许四层分级，旧 .btn 类不许复活。 */
 const ALLOWED_BTN = ['btn-primary', 'btn-secondary', 'btn-ghost', 'btn-danger']
 const btnViolations = []
 for (const file of files) {
@@ -141,11 +117,7 @@ if (btnViolations.length === 0) {
   }
 }
 
-/* ── 规则 3：字符图标不许出现在界面代码里 ─────────────────
- * 禁止：⚙ ⋯ ▣ ▶ ✕ ✎ ⋮ 作为纯图标节点（注释与句子里的同名文字不算）
- * 例外：↳ 是旁支引用的行首装饰箭头，属排版符号而非控件图标，不在此列。
- * 理由：不同字体下宽高基线不同，DPI 变化会糊；统一走 NavIcon。
- */
+/* 字符控件图标统一走 NavIcon；旁支引用的排版箭头不在此列。 */
 const BANNED_GLYPHS = ['⚙', '⋯', '▣', '▶', '✕', '✎', '⋮']
 const glyphViolations = []
 for (const file of files) {
@@ -387,10 +359,27 @@ const controlRules = [
   ['只读状态使用文字', '将 .status-text 放在非按钮元素上']
 ]
 
+const componentRules = [
+  ['NavIcon 必须显式导入', '在 <script setup> 中导入 NavIcon.vue'],
+  ['表格行必须放进分组', '把 <tr> 放进 <thead>、<tbody> 或 <tfoot>']
+]
+
+function inspectComponentStructure(node, file, hasNavIconImport) {
+  if (node.type !== NodeTypes.ELEMENT) return
+  const location = `${rel(file)}:${node.loc.start.line}`
+  if (node.tag === 'NavIcon' && !hasNavIconImport) fail(componentRules[0][0], location, componentRules[0][1])
+  if (node.tag === 'table' && node.children.some(child => child.type === NodeTypes.ELEMENT && child.tag === 'tr')) {
+    fail(componentRules[1][0], location, componentRules[1][1])
+  }
+  for (const child of node.children) inspectComponentStructure(child, file, hasNavIconImport)
+}
+
 for (const file of files.filter(file => file.endsWith('.vue'))) {
   const { descriptor } = parse(readFileSync(file, 'utf8'), { filename: file })
   const template = descriptor.template?.ast
   if (!template) continue
+  const hasNavIconImport = /import\s+NavIcon\s+from\s+['"][^'"]*NavIcon\.vue['"]/.test(descriptor.scriptSetup?.content ?? '')
+  for (const child of template.children) inspectComponentStructure(child, file, hasNavIconImport)
   for (const child of template.children) inspectControl(child, file)
 }
 
@@ -414,6 +403,9 @@ function inspectControl(node, file, inBranchRow = false) {
 }
 
 for (const [rule, detail] of controlRules) {
+  if (!failures.some(failure => failure.rule === rule)) pass(rule, detail)
+}
+for (const [rule, detail] of componentRules) {
   if (!failures.some(failure => failure.rule === rule)) pass(rule, detail)
 }
 

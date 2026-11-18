@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { NAME_MAX_CHARS, TEMPLATE_FIELD_LABEL, type Template, type TemplateFieldType } from '@shared/domain'
 import type { TemplateFieldPayload } from '@shared/ipc'
+import NavIcon from './NavIcon.vue'
 import SelectField, { type SelectOption } from './SelectField.vue'
 
 interface FieldRow {

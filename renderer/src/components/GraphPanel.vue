@@ -19,6 +19,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { GraphEdgeView, GraphNodeView } from '@shared/ipc'
+import { clamp01 } from '@shared/weight'
 import { roleColor } from '../lib/colors'
 import NavIcon from './NavIcon.vue'
 
@@ -150,7 +151,7 @@ function refPath(edge: GraphEdgeView, index: number): string {
 
 /** 引用线粗细：权重 0–1 → 1–3px。看不出区别的线等于没画 */
 function refWidth(edge: GraphEdgeView): number {
-  return 1 + Math.max(0, Math.min(1, edge.weight ?? 0.5)) * 2
+  return 1 + clamp01(edge.weight ?? 0.5) * 2
 }
 
 function edgeTitle(edge: GraphEdgeView): string {

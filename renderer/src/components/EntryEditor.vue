@@ -1,12 +1,5 @@
 <script setup lang="ts">
-/**
- * 编辑器（U14 / U16 / U19）。
- *
- * S4.6 的三处改动：
- * - 分支名从死文字 `<span class="pill">` 变成可点按钮，唤出浮层树（U16）
- * - 标题栏右侧加 inspector 开关；打开时编辑器给检查器让出空间（U19）
- * - 「删除条目」从动作条移进右上角 ⋯ 菜单；动作条只留一个主要按钮（U14 / U11）
- */
+/** 条目编辑器及其属性、预览和附件检查器入口。 */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { SECURITY_LEVELS, type FieldValue, type Role, type SecurityLevel, type Template } from '@shared/domain'
 import { SECURITY_LABEL } from '../lib/format'
@@ -258,7 +251,6 @@ onBeforeUnmount(() => {
       </button>
 
       <span class="meta-label">分支</span>
-      <!-- 分支名：可点，唤出浮层树（U16） -->
       <button
         type="button"
         class="pill branch-pill"

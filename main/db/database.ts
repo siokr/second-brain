@@ -2,8 +2,7 @@
  * 数据库薄封装（D28）。
  *
  * 目的只有一个：把"用哪个 SQLite 驱动"关在这一个文件里。
- * 现在底下是 Node/Electron 内置的 `node:sqlite`；S8 接加密时要换成带 SQLCipher 的驱动
- * （或退化为字段级加密），届时只改这里，仓储层与业务代码不动。
+ * 底层使用 Node/Electron 内置的 `node:sqlite`；敏感内容由仓储层执行字段级加密。
  *
  * 注意：这一层不许 import electron，否则验收脚本没法脱离 GUI 跑。
  */

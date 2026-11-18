@@ -25,6 +25,7 @@
  * 加密分支的**名字**是明文的（D31 只加密条目内容，分支名/角色名不加密），
  * 所以节点可以照常显示。但节点上标一个锁标记，让用户知道里面的条目看不到。
  */
+import type { SecurityLevel } from '../../shared/domain'
 
 export interface GraphNode {
   id: string
@@ -37,7 +38,7 @@ export interface GraphNode {
   roleName: string
   /** 角色自定义色；null = 渲染层按角色名 hash */
   color: string | null
-  security: 'public' | 'shared' | 'encrypted' | 'strict'
+  security: SecurityLevel
   /** 该分支下的条目数（角色节点为所有分支之和） */
   entryCount: number
   /** 层级（0 = 角色） */
@@ -97,7 +98,7 @@ export function layoutGraph(input: {
     roleId: string
     parentId: string | null
     name: string
-    security: 'public' | 'shared' | 'encrypted' | 'strict'
+    security: SecurityLevel
     sort: number
   }[]
   /** 分支 id → 条目数 */

@@ -272,12 +272,14 @@ function submit(): void {
               敏感分支不上传云端。当前库：{{ roleCount }} 个角色 / {{ branchCount }} 个分支；当前分支 {{ entryCount }} 条。
             </p>
             <table class="kv">
-              <tr><td>应用</td><td class="mono">v{{ info?.version ?? '—' }}</td></tr>
-              <tr><td>阶段</td><td class="mono">{{ info?.stage ?? '—' }}</td></tr>
-              <tr><td>Electron</td><td class="mono">{{ info?.electron ?? '—' }}</td></tr>
-              <tr><td>Chromium</td><td class="mono">{{ info?.chrome ?? '—' }}</td></tr>
-              <tr><td>Node</td><td class="mono">{{ info?.node ?? '—' }}</td></tr>
-              <tr><td>平台</td><td class="mono">{{ info?.platform ?? '—' }}</td></tr>
+              <tbody>
+                <tr><td>应用</td><td class="mono">v{{ info?.version ?? '—' }}</td></tr>
+                <tr><td>阶段</td><td class="mono">{{ info?.stage ?? '—' }}</td></tr>
+                <tr><td>Electron</td><td class="mono">{{ info?.electron ?? '—' }}</td></tr>
+                <tr><td>Chromium</td><td class="mono">{{ info?.chrome ?? '—' }}</td></tr>
+                <tr><td>Node</td><td class="mono">{{ info?.node ?? '—' }}</td></tr>
+                <tr><td>平台</td><td class="mono">{{ info?.platform ?? '—' }}</td></tr>
+              </tbody>
             </table>
           </template>
         </div>

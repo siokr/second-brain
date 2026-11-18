@@ -83,6 +83,20 @@ const mutations = [
     guard: '控件不使用旧实心样式'
   },
   {
+    file: components + 'TemplateModal.vue',
+    from: "import NavIcon from './NavIcon.vue'\n",
+    to: '',
+    guard: 'NavIcon 必须显式导入'
+  },
+  {
+    file: components + 'SettingsPanel.vue',
+    edits: [
+      { from: '              <tbody>\n', to: '' },
+      { from: '              </tbody>\n', to: '' }
+    ],
+    guard: '表格行必须放进分组'
+  },
+  {
     file: menu,
     from: branchLabel,
     to: '    data-mutation="unlabelled"',

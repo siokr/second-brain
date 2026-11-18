@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import type { Attachment, Branch, Entry } from '@shared/domain'
 import type { RefDetail, SideEntry } from '@shared/ipc'
+import { clamp01 } from '@shared/weight'
 import { formatSize } from '../lib/format'
 import NavIcon from './NavIcon.vue'
 import SelectField, { type SelectOption } from './SelectField.vue'
@@ -59,7 +60,7 @@ function changeWeight(ref: RefDetail, event: Event): void {
 }
 
 function pct(weight: number): string {
-  return `${Math.round(Math.min(1, Math.max(0, weight)) * 100)}%`
+  return `${Math.round(clamp01(weight) * 100)}%`
 }
 </script>
 
