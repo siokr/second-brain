@@ -24,6 +24,7 @@ function seed(file) {
     app.repos.roles.create({ name: '写作者' })
     app.repos.branches.create({ roleId: role.id, name: '已归档' })
     const template = app.repos.templates.create({ name: '读书记录', fields: [{ key: 'author', label: '作者', type: 'text' }] })
+    app.repos.templates.create({ name: '研究笔记', fields: [{ key: 'topic', label: '主题', type: 'text' }] })
     const entry = app.repos.entries.create({
       primaryBranchId: branch.id,
       roleIds: [role.id],
@@ -56,36 +57,32 @@ async function verifyPropertyForm() {
     if (!await cdp.waitFor(`Boolean([...document.querySelectorAll('.cards .card')].find(el => el.textContent.includes('测试条目')))`, 1500)) {
       throw new Error('演示条目没有载入')
     }
-    await cdp.evaluate(`[...document.querySelectorAll('.cards .card')].find(el => el.textContent.includes('参照条目'))?.click()`)
-    await cdp.evaluate(`[...document.querySelectorAll('.cards .card')].find(el => el.textContent.includes('测试条目'))?.click()`)
+    await requireClick(cdp, `[...document.querySelectorAll('.cards .card')].find(el => el.textContent.includes('参照条目'))`, '参照条目')
+    await requireClick(cdp, `[...document.querySelectorAll('.cards .card')].find(el => el.textContent.includes('测试条目'))`, '测试条目')
     if (!await cdp.waitFor(`Boolean(document.querySelector('[data-test="editor-properties-toggle"]'))`, 1000)) {
       throw new Error('编辑器没有打开')
     }
-    await click(cdp, '[data-test="editor-properties-toggle"]')
+    await requireClick(cdp, `document.querySelector('[data-test="editor-properties-toggle"]')`, '属性展开按钮')
     const formExists = await cdp.waitFor(`Boolean(document.querySelector('[data-test="entry-properties-form"]'))`, 500)
     check('属性控件由 EntryProperties 表单承载', formExists)
     if (!formExists) return
 
-    await cdp.evaluate(`(() => {
-      const form = document.querySelector('[data-test="entry-properties-form"]')
-      ;[...form.querySelectorAll('.role-pill')].find(el => el.textContent.includes('写作者'))?.click()
-      form.querySelector('[role="combobox"][aria-label="密级"]')?.click()
-    })()`)
-    await cdp.evaluate(`[...document.querySelectorAll('[role="listbox"] [role="option"]')].find(el => el.textContent.includes('加密'))?.click()`)
-    await cdp.evaluate(`(() => {
-      document.querySelector('[data-test="branch-picker"]')?.click()
-    })()`)
-    await cdp.waitFor(`Boolean(document.querySelector('.float-tree'))`, 500)
-    await cdp.evaluate(`[...document.querySelectorAll('.float-tree .row')].find(el => el.querySelector('.name')?.textContent.trim() === '已归档')?.click()`)
-    await cdp.evaluate(`document.querySelector('[role="combobox"][aria-label="模板"]')?.click()`)
-    await cdp.evaluate(`[...document.querySelectorAll('[role="listbox"] [role="option"]')].find(el => el.textContent.trim().startsWith('无'))?.click()`)
-    await cdp.evaluate(`document.querySelector('[role="combobox"][aria-label="模板"]')?.click()`)
-    await cdp.evaluate(`[...document.querySelectorAll('[role="listbox"] [role="option"]')].find(el => el.textContent.includes('读书记录'))?.click()`)
-    await cdp.evaluate(`(() => {
-      const input = document.querySelector('#f-author')
-      input.value = '新作者'
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-    })()`)
+    await requireClick(cdp,
+      `[...document.querySelectorAll('[data-test="entry-properties-form"] .role-pill')].find(el => el.textContent.includes('写作者'))`,
+      '写作者角色')
+    await requireClick(cdp, `document.querySelector('[role="combobox"][aria-label="密级"]')`, '密级下拉')
+    await requireClick(cdp,
+      `[...document.querySelectorAll('[role="listbox"] [role="option"]')].find(el => el.textContent.includes('加密'))`,
+      '加密选项')
+    await requireClick(cdp, `document.querySelector('[data-test="branch-picker"]')`, '分支选择器')
+    await requireClick(cdp,
+      `[...document.querySelectorAll('.float-tree .row')].find(el => el.querySelector('.name')?.textContent.trim() === '已归档')`,
+      '已归档分支')
+    await requireClick(cdp, `document.querySelector('[role="combobox"][aria-label="模板"]')`, '模板下拉')
+    await requireClick(cdp,
+      `[...document.querySelectorAll('[role="listbox"] [role="option"]')].find(el => el.textContent.includes('研究笔记'))`,
+      '研究笔记模板')
+    await requireInput(cdp, `document.querySelector('#f-topic')`, '模板抽取', '主题字段')
 
     const beforeSwitch = await cdp.evaluate(`(() => {
       const active = document.querySelector('[data-test="tab-${seeded.entryId}"]')
@@ -95,20 +92,30 @@ async function verifyPropertyForm() {
         branch: document.querySelector('[data-test="branch-picker"]')?.textContent.trim(),
         security: document.querySelector('[role="combobox"][aria-label="密级"]')?.textContent.trim(),
         template: document.querySelector('[role="combobox"][aria-label="模板"]')?.textContent.trim(),
-        author: document.querySelector('#f-author')?.value
+        topic: document.querySelector('#f-topic')?.value,
+        oldFieldGone: !document.querySelector('#f-author')
       }
     })()`)
-    await click(cdp, `[data-test="tab-${seeded.siblingId}"]`)
-    await click(cdp, `[data-test="tab-${seeded.entryId}"]`)
+    await requireClick(cdp, `document.querySelector('[data-test="tab-${seeded.siblingId}"]')`, '参照条目标签')
+    await requireClick(cdp, `document.querySelector('[data-test="tab-${seeded.entryId}"]')`, '测试条目标签')
     const afterSwitch = await cdp.evaluate(`({
       dirty: Boolean(document.querySelector('[data-test="tab-${seeded.entryId}"] .dot')),
       roleOn: [...document.querySelectorAll('[data-test="entry-properties-form"] .role-pill')].some(el => el.textContent.includes('写作者') && el.classList.contains('on')),
       branch: document.querySelector('[data-test="branch-picker"]')?.textContent.trim(),
       security: document.querySelector('[role="combobox"][aria-label="密级"]')?.textContent.trim(),
       template: document.querySelector('[role="combobox"][aria-label="模板"]')?.textContent.trim(),
-      author: document.querySelector('#f-author')?.value
+      topic: document.querySelector('#f-topic')?.value,
+      oldFieldGone: !document.querySelector('#f-author')
     })`)
-    const expected = { dirty: true, roleOn: true, branch: '已归档', security: '加密', template: '读书记录', author: '新作者' }
+    const expected = {
+      dirty: true,
+      roleOn: true,
+      branch: '已归档',
+      security: '加密',
+      template: '研究笔记',
+      topic: '模板抽取',
+      oldFieldGone: true
+    }
     check('属性改动标记当前标签且切换标签后草稿保持',
       JSON.stringify(beforeSwitch) === JSON.stringify(expected) && JSON.stringify(afterSwitch) === JSON.stringify(expected),
       JSON.stringify({ beforeSwitch, afterSwitch }))
@@ -118,6 +125,29 @@ async function verifyPropertyForm() {
 
 async function click(cdp, selector) {
   await cdp.evaluate(`document.querySelector(${q(selector)})?.click()`)
+}
+
+async function requireClick(cdp, expression, label) {
+  if (!await cdp.waitFor(`Boolean(${expression})`, 1000)) throw new Error(`找不到${label}`)
+  const clicked = await cdp.evaluate(`(() => {
+    const element = ${expression}
+    if (!(element instanceof HTMLElement) || element.disabled) return false
+    element.click()
+    return true
+  })()`)
+  if (!clicked) throw new Error(`${label}不可点击`)
+}
+
+async function requireInput(cdp, expression, value, label) {
+  if (!await cdp.waitFor(`Boolean(${expression})`, 1000)) throw new Error(`找不到${label}`)
+  const filled = await cdp.evaluate(`(() => {
+    const input = ${expression}
+    if (!(input instanceof HTMLInputElement)) return false
+    input.value = ${q(value)}
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    return true
+  })()`)
+  if (!filled) throw new Error(`${label}不可输入`)
 }
 
 async function verifyTemplateIcons() {
