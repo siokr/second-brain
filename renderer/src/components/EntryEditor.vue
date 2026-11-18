@@ -1,17 +1,14 @@
 <script setup lang="ts">
 /** 条目编辑器及其属性、预览和附件检查器入口。 */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { SECURITY_LEVELS, type FieldValue, type Role, type SecurityLevel, type Template } from '@shared/domain'
-import { SECURITY_LABEL } from '../lib/format'
-import { roleColor } from '../lib/colors'
+import { type FieldValue, type Role, type SecurityLevel, type Template } from '@shared/domain'
 import { renderMarkdown } from '../lib/markdown'
 import { attachmentCacheVersion, imageFilesFrom } from '../lib/clipboard-images'
 import { readBool, writeBool } from '../lib/storage'
 import { useEditorZoom } from '../composables/useEditorZoom'
 import type { SaveFeedback } from '../composables/useEditorSave'
-import FieldTable from './FieldTable.vue'
+import EntryProperties from './EntryProperties.vue'
 import NavIcon from './NavIcon.vue'
-import SelectField, { type SelectOption } from './SelectField.vue'
 
 const props = defineProps<{
   title: string
@@ -105,28 +102,6 @@ function onPaste(event: ClipboardEvent): void {
   /* 光标位置；拿不到就追加到末尾 */
   const at = el?.selectionStart ?? props.bodyMd.length
   emit('paste-images', { files: images, at })
-}
-
-/** 模板下拉的选项：第一项「无」= 不挂模板 */
-const templateOptions = computed<SelectOption[]>(() => [
-  { value: '', label: '无' },
-  ...props.templates.map((template) => ({ value: template.id, label: template.name }))
-])
-
-const securityOptions = computed<SelectOption[]>(() =>
-  SECURITY_LEVELS.map((level) => ({ value: level, label: SECURITY_LABEL[level] }))
-)
-
-function onSecurityValue(value: string): void {
-  emit('security-change', value as SecurityLevel)
-}
-
-function onTemplateValue(value: string): void {
-  emit('template-change', value)
-}
-
-function toggleRole(roleId: string): void {
-  emit('role-toggle', { roleId, on: !props.roleIds.includes(roleId) })
 }
 
 function onDelete(): void {
@@ -236,73 +211,33 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div v-show="propertiesOpen" class="ed-meta" data-test="editor-properties">
-      <span class="meta-label">角色</span>
-      <button
-        v-for="role in roles"
-        :key="role.id"
-        type="button"
-        class="pill role-pill"
-        :class="{ on: roleIds.includes(role.id) }"
-        :title="`同时属于：${role.name}`"
-        @click="toggleRole(role.id)"
-      >
-        <i class="d" :style="{ background: roleColor(role) }" />{{ role.name }}
-      </button>
-
-      <span class="meta-label">分支</span>
-      <button
-        type="button"
-        class="pill branch-pill"
-        :title="`选择分支（当前：${branchName || '未选'}）`"
-        data-test="branch-picker"
-        @click="emit('open-branch-picker')"
-      >
-        <span class="bname">{{ branchName || '未选分支' }}</span>
-        <NavIcon name="chevron" :size="8" class="caret" />
-      </button>
-
-      <!--
-        模板 / 密级：标签在左、下拉在右，**只画一层胶囊边框**。
-        之前是「外层 .pill 有描边 + 内层下拉也有描边」，看着像双重边框 ——
-        现在外层只当排版容器，边框由真正的控件（下拉自己）画一次。
-      -->
-      <span class="meta-label">模板</span>
-      <SelectField
-        :model-value="templateId"
-        :options="templateOptions"
-        variant="pill"
-        ariaLabel="模板"
-        @update:model-value="onTemplateValue"
+    <EntryProperties
+      :security="security"
+      :role-ids="roleIds"
+      :template-id="templateId"
+      :fields="fields"
+      :templates="templates"
+      :roles="roles"
+      :active-template="activeTemplate"
+      :branch-name="branchName"
+      :expanded="propertiesOpen"
+      @security-change="emit('security-change', $event)"
+      @template-change="emit('template-change', $event)"
+      @role-toggle="emit('role-toggle', $event)"
+      @field-update="emit('field-update', $event)"
+      @open-branch-picker="emit('open-branch-picker')"
+    >
+      <textarea
+        v-if="!preview"
+        ref="bodyEl"
+        class="body-input"
+        :value="bodyMd"
+        placeholder="正文（Markdown）：写了什么、当时什么感觉、为什么重要"
+        @input="onBody"
+        @paste="onPaste"
       />
-
-      <span class="meta-label">密级</span>
-      <SelectField
-        :model-value="security"
-        :options="securityOptions"
-        variant="pill"
-        ariaLabel="密级"
-        @update:model-value="onSecurityValue"
-      />
-    </div>
-
-    <textarea
-      v-if="!preview"
-      ref="bodyEl"
-      class="body-input"
-      :value="bodyMd"
-      placeholder="正文（Markdown）：写了什么、当时什么感觉、为什么重要"
-      @input="onBody"
-      @paste="onPaste"
-    />
-    <div v-else class="preview" v-html="rendered" />
-
-    <FieldTable
-      v-if="activeTemplate"
-      :fields="activeTemplate.fields"
-      :model="fields"
-      @update="(key, value) => emit('field-update', { key, value })"
-    />
+      <div v-else class="preview" v-html="rendered" />
+    </EntryProperties>
 
   </section>
 </template>
@@ -394,70 +329,6 @@ onBeforeUnmount(() => {
  * 并排放着高矮不齐 —— 用户一眼就看出来了（「大小还是没统一」）。
  * 现在统一到 24px 高、12px 字，SelectField 的 pill 也按这一组值走。
  */
-.ed-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 0 10px;
-}
-
-/* 元信息行里的纯文字标签（模板 / 密级），不画边框 */
-.meta-label {
-  font-size: var(--fs-sm);
-  color: var(--dim);
-  padding-left: 2px;
-}
-
-.pill {
-  height: 24px;
-  padding: 0 10px;
-  font-size: var(--fs-md);
-  border-radius: 999px;
-  border: 1px solid var(--line-strong);
-  color: var(--muted);
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.role-pill {
-  opacity: 0.55;
-}
-
-.role-pill.on {
-  opacity: 1;
-  color: var(--text);
-  border-color: color-mix(in srgb, currentColor 40%, var(--line-strong));
-}
-
-.pill .d {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-}
-
-.branch-pill {
-  max-width: 200px;
-  cursor: pointer;
-}
-
-.branch-pill:hover {
-  color: var(--accent);
-  border-color: var(--accent-line);
-}
-
-.bname {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.caret {
-  transform: rotate(90deg);
-  opacity: 0.7;
-}
-
 /*
  * 模板 / 密级两个下拉：形状完全由 SelectField 的 pill 变体负责。
  * 外层不再包一层带边框的 .pill —— 那会变成"框中框"（用户指出的边框重复）。

@@ -21,11 +21,99 @@ function seed(file) {
   try {
     const role = app.repos.roles.create({ name: '学习者' })
     const branch = app.repos.branches.create({ roleId: role.id, name: '待整理' })
-    app.repos.templates.create({ name: '读书记录', fields: [{ key: 'author', label: '作者', type: 'text' }] })
-    app.repos.entries.create({ primaryBranchId: branch.id, roleIds: [role.id], title: '测试条目', bodyMd: '' })
+    app.repos.roles.create({ name: '写作者' })
+    app.repos.branches.create({ roleId: role.id, name: '已归档' })
+    const template = app.repos.templates.create({ name: '读书记录', fields: [{ key: 'author', label: '作者', type: 'text' }] })
+    const entry = app.repos.entries.create({
+      primaryBranchId: branch.id,
+      roleIds: [role.id],
+      templateId: template.id,
+      fields: { author: '旧作者' },
+      title: '测试条目',
+      bodyMd: ''
+    })
+    const sibling = app.repos.entries.create({ primaryBranchId: branch.id, roleIds: [role.id], title: '参照条目', bodyMd: '' })
+    return { entryId: entry.id, siblingId: sibling.id }
   } finally {
     app.close()
   }
+}
+
+async function verifyPropertyForm() {
+  await withElectronFixture({
+    root: ROOT,
+    label: 's17-property-form',
+    seed: ({ userData }) => seed(join(userData, 'second-brain.db'))
+  }, async (cdp, { seeded }) => {
+    await cdp.send('Page.enable')
+    await cdp.send('Runtime.enable')
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 820,
+      deviceScaleFactor: 1,
+      mobile: false
+    })
+    if (!await cdp.waitFor(`Boolean([...document.querySelectorAll('.cards .card')].find(el => el.textContent.includes('测试条目')))`, 1500)) {
+      throw new Error('演示条目没有载入')
+    }
+    await cdp.evaluate(`[...document.querySelectorAll('.cards .card')].find(el => el.textContent.includes('参照条目'))?.click()`)
+    await cdp.evaluate(`[...document.querySelectorAll('.cards .card')].find(el => el.textContent.includes('测试条目'))?.click()`)
+    if (!await cdp.waitFor(`Boolean(document.querySelector('[data-test="editor-properties-toggle"]'))`, 1000)) {
+      throw new Error('编辑器没有打开')
+    }
+    await click(cdp, '[data-test="editor-properties-toggle"]')
+    const formExists = await cdp.waitFor(`Boolean(document.querySelector('[data-test="entry-properties-form"]'))`, 500)
+    check('属性控件由 EntryProperties 表单承载', formExists)
+    if (!formExists) return
+
+    await cdp.evaluate(`(() => {
+      const form = document.querySelector('[data-test="entry-properties-form"]')
+      ;[...form.querySelectorAll('.role-pill')].find(el => el.textContent.includes('写作者'))?.click()
+      form.querySelector('[role="combobox"][aria-label="密级"]')?.click()
+    })()`)
+    await cdp.evaluate(`[...document.querySelectorAll('[role="listbox"] [role="option"]')].find(el => el.textContent.includes('加密'))?.click()`)
+    await cdp.evaluate(`(() => {
+      document.querySelector('[data-test="branch-picker"]')?.click()
+    })()`)
+    await cdp.waitFor(`Boolean(document.querySelector('.float-tree'))`, 500)
+    await cdp.evaluate(`[...document.querySelectorAll('.float-tree .row')].find(el => el.querySelector('.name')?.textContent.trim() === '已归档')?.click()`)
+    await cdp.evaluate(`document.querySelector('[role="combobox"][aria-label="模板"]')?.click()`)
+    await cdp.evaluate(`[...document.querySelectorAll('[role="listbox"] [role="option"]')].find(el => el.textContent.trim().startsWith('无'))?.click()`)
+    await cdp.evaluate(`document.querySelector('[role="combobox"][aria-label="模板"]')?.click()`)
+    await cdp.evaluate(`[...document.querySelectorAll('[role="listbox"] [role="option"]')].find(el => el.textContent.includes('读书记录'))?.click()`)
+    await cdp.evaluate(`(() => {
+      const input = document.querySelector('#f-author')
+      input.value = '新作者'
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })()`)
+
+    const beforeSwitch = await cdp.evaluate(`(() => {
+      const active = document.querySelector('[data-test="tab-${seeded.entryId}"]')
+      return {
+        dirty: Boolean(active?.querySelector('.dot')),
+        roleOn: [...document.querySelectorAll('[data-test="entry-properties-form"] .role-pill')].some(el => el.textContent.includes('写作者') && el.classList.contains('on')),
+        branch: document.querySelector('[data-test="branch-picker"]')?.textContent.trim(),
+        security: document.querySelector('[role="combobox"][aria-label="密级"]')?.textContent.trim(),
+        template: document.querySelector('[role="combobox"][aria-label="模板"]')?.textContent.trim(),
+        author: document.querySelector('#f-author')?.value
+      }
+    })()`)
+    await click(cdp, `[data-test="tab-${seeded.siblingId}"]`)
+    await click(cdp, `[data-test="tab-${seeded.entryId}"]`)
+    const afterSwitch = await cdp.evaluate(`({
+      dirty: Boolean(document.querySelector('[data-test="tab-${seeded.entryId}"] .dot')),
+      roleOn: [...document.querySelectorAll('[data-test="entry-properties-form"] .role-pill')].some(el => el.textContent.includes('写作者') && el.classList.contains('on')),
+      branch: document.querySelector('[data-test="branch-picker"]')?.textContent.trim(),
+      security: document.querySelector('[role="combobox"][aria-label="密级"]')?.textContent.trim(),
+      template: document.querySelector('[role="combobox"][aria-label="模板"]')?.textContent.trim(),
+      author: document.querySelector('#f-author')?.value
+    })`)
+    const expected = { dirty: true, roleOn: true, branch: '已归档', security: '加密', template: '读书记录', author: '新作者' }
+    check('属性改动标记当前标签且切换标签后草稿保持',
+      JSON.stringify(beforeSwitch) === JSON.stringify(expected) && JSON.stringify(afterSwitch) === JSON.stringify(expected),
+      JSON.stringify({ beforeSwitch, afterSwitch }))
+    check('渲染进程无异常或 console.error', cdp.consoleErrors.length === 0, cdp.consoleErrors.join(' / '))
+  })
 }
 
 async function click(cdp, selector) {
@@ -100,7 +188,8 @@ const selectedCase = process.argv.includes('--case')
   ? process.argv[process.argv.indexOf('--case') + 1]
   : 'template-icons'
 
-if (selectedCase !== 'template-icons') throw new Error(`未知 S17 控件验收用例：${selectedCase}`)
-await verifyTemplateIcons()
+if (!['template-icons', 'property-form'].includes(selectedCase)) throw new Error(`未知 S17 控件验收用例：${selectedCase}`)
+if (selectedCase === 'template-icons') await verifyTemplateIcons()
+else await verifyPropertyForm()
 console.log(`S17 控件验收：${passed}/${passed + failed} 项通过`)
 if (failed) process.exitCode = 1
