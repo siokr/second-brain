@@ -66,12 +66,34 @@ export async function verifyResponsiveActions({ ROOT, seed, check, requireClick 
     const disabledOverflow = await cdp.evaluate(`(() => {
       const items = [...document.querySelectorAll('[data-test="list-actions-overflow"] [role="menuitem"]')]
       items.forEach(item => item.click())
-      return { disabled: items.length === 2 && items.every(item => item.disabled), modal: Boolean(document.querySelector('.modal')) }
+      return { stayedClosed: items.length === 0, triggerFocused: document.activeElement?.getAttribute('data-test') === 'list-actions-menu', modal: Boolean(document.querySelector('.modal')) }
     })()`)
-    check('导入不可用或 AI busy 时 overflow 项禁用且不可触发', disabledOverflow.disabled && !disabledOverflow.modal, JSON.stringify(disabledOverflow))
+    check('导入与 AI 全禁时 overflow 保持关闭且不可触发', disabledOverflow.stayedClosed && disabledOverflow.triggerFocused && !disabledOverflow.modal, JSON.stringify(disabledOverflow))
     await cdp.evaluate(`document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`)
     rmSync(holdUpdate, { force: true })
     await cdp.waitFor(`!document.querySelector('[data-test="editor-save"]').disabled`, 1500)
+
+    await requireClick(cdp, `document.querySelector('[data-test="role-avatar"]')`, '角色入口')
+    await requireClick(cdp, `[...document.querySelectorAll('[role="listbox"][aria-label="角色"] [role="option"]')].find(el => el.textContent.includes('写作者'))`, '无分支角色')
+    await cdp.waitFor(`document.querySelector('[data-test="act-import"]')?.disabled && !document.querySelector('[data-test="act-ai"]')?.disabled`, 1000)
+    await requireClick(cdp, `document.querySelector('[data-test="list-actions-menu"]')`, '部分禁用列表更多操作')
+    const partialInitialFocus = await cdp.evaluate(`(() => {
+      const items = [...document.querySelectorAll('[data-test="list-actions-overflow"] [role="menuitem"]')]
+      return { disabled: items.map(item => item.disabled), focused: document.activeElement?.textContent.trim() }
+    })()`)
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 })
+    const partialHomeFocus = await cdp.evaluate(`document.activeElement?.textContent.trim()`)
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 })
+    const partialArrowFocus = await cdp.evaluate(`document.activeElement?.textContent.trim()`)
+    check('部分禁用时首焦与键盘导航跳过 disabled 项', JSON.stringify(partialInitialFocus.disabled) === '[true,false]' && partialInitialFocus.focused === 'AI 提取' && partialHomeFocus === 'AI 提取' && partialArrowFocus === 'AI 提取', JSON.stringify({ partialInitialFocus, partialHomeFocus, partialArrowFocus }))
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    await requireClick(cdp, `document.querySelector('[data-test="role-avatar"]')`, '角色入口')
+    await requireClick(cdp, `[...document.querySelectorAll('[role="listbox"][aria-label="角色"] [role="option"]')].find(el => el.textContent.includes('学习者'))`, '恢复有分支角色')
+    await cdp.waitFor(`!document.querySelector('[data-test="act-import"]')?.disabled && !document.querySelector('[data-test="act-ai"]')?.disabled`, 1000)
+    await new Promise(resolve => setTimeout(resolve, 50))
 
     await cdp.evaluate(`(() => {
       const originalAdd = document.addEventListener.bind(document)

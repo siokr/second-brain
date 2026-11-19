@@ -59,11 +59,19 @@ function setActionsMenuItem(element: unknown, index: number): void {
   if (element instanceof HTMLElement) actionsMenuItems.value[index] = element
 }
 
+function enabledActionsMenuItems(): HTMLElement[] {
+  return actionsMenuItems.value.filter(item => item?.offsetParent && !(item as HTMLButtonElement).disabled)
+}
+
 async function toggleActionsMenu(): Promise<void> {
+  if (!actionsMenuOpen.value && props.importDisabled && props.aiDisabled) {
+    actionsMenuButton.value?.focus()
+    return
+  }
   actionsMenuOpen.value = !actionsMenuOpen.value
   if (actionsMenuOpen.value) {
     await nextTick()
-    actionsMenuItems.value[0]?.focus()
+    enabledActionsMenuItems()[0]?.focus()
   }
 }
 
@@ -81,7 +89,7 @@ function runOverflowAction(action: 'import' | 'ai'): void {
 }
 
 function onActionsMenuKeydown(event: KeyboardEvent): void {
-  const items = actionsMenuItems.value.filter(Boolean)
+  const items = enabledActionsMenuItems()
   const current = items.indexOf(document.activeElement as HTMLElement)
   if (event.key === 'Tab') {
     closeActionsMenu()
