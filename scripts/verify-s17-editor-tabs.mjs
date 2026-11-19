@@ -75,7 +75,7 @@ export async function verifyEditorTabs({ ROOT, openAppDatabase, check, seed, req
     })()`)
     check('八标签溢出时标签保持扁平且 active 仅底部强调', surface.overflow &&
       (surface.border === 'none' || surface.borderWidth === '0px') &&
-      surface.activeBottom.includes('inset') && surface.activeBottom.includes('-2px'), JSON.stringify(surface))
+      surface.activeBottom.includes('inset') && surface.activeBottom.includes('-2px'), JSON.stringify(surface), 'S17-FLAT-TABS')
     check('关闭按钮仅 active 可见且非活动关闭按钮仍可聚焦', surface.inactiveCloseOpacity === '0' &&
       surface.activeCloseOpacity === '1' && surface.closeFocusable, JSON.stringify(surface))
     const closeFocused = await cdp.evaluate(`(() => {

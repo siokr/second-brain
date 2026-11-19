@@ -38,7 +38,7 @@ export async function verifyResponsiveActions({ ROOT, seed, check, requireClick 
       overflow: Boolean(document.querySelector('[data-test="list-actions-menu"]')?.offsetParent)
     }))()`)
     check('列表宽屏显示三项且新建是唯一主按钮', wide.direct === 3 && wide.labels.join(',') === '导入,AI 提取,新建' && wide.primaryCount === 1 && wide.primaryText === '新建' && !wide.overflow, JSON.stringify(wide))
-    check('列表中宽仅保留文字新建且它是唯一主按钮', medium.newText === '新建' && medium.importHidden && medium.aiHidden && medium.primaryCount === 1 && medium.primaryText === '新建' && medium.overflow, JSON.stringify(medium))
+    check('列表中宽仅保留文字新建且它是唯一主按钮', medium.newText === '新建' && medium.importHidden && medium.aiHidden && medium.primaryCount === 1 && medium.primaryText === '新建' && medium.overflow, JSON.stringify(medium), 'S17-RESPONSIVE-CONTAINER')
 
     const exclusivity = await cdp.evaluate(`(() => {
       const hidden = [...document.querySelectorAll('[data-test="act-import"], [data-test="act-ai"]')]

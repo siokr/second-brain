@@ -10,10 +10,10 @@ const q = JSON.stringify
 let passed = 0
 let failed = 0
 
-function check(label, ok, details = '') {
+function check(label, ok, details = '', id = '') {
   if (ok) passed += 1
   else failed += 1
-  console.log(`${ok ? '✓' : '✗'} ${label}${details ? ` — ${details}` : ''}`)
+  console.log(`${ok ? '✓' : '✗'} ${id ? `[${id}] ` : ''}${label}${details ? ` — ${details}` : ''}`)
 }
 
 function seed(file) {
@@ -227,7 +227,8 @@ async function verifyPropertySurfaces() {
     check('取消固定恢复浮层偏好', unpinned)
     check('窄窗口临时使用浮层且保留固定偏好', narrowClosedInspector && narrowUsesPopover &&
       narrowEscapeClosedPopover && storedPinned === 'true' && wideRestoresInspector && reloadInspector,
-      JSON.stringify({ narrowClosedInspector, narrowUsesPopover, narrowEscapeClosedPopover, storedPinned, wideRestoresInspector, reloadInspector }))
+      JSON.stringify({ narrowClosedInspector, narrowUsesPopover, narrowEscapeClosedPopover, storedPinned, wideRestoresInspector, reloadInspector }),
+      'S17-PIN-PREFERENCE')
     check('渲染进程无异常或 console.error', cdp.consoleErrors.length === 0, cdp.consoleErrors.join(' / '))
   })
 }

@@ -49,7 +49,7 @@ export async function verifyTemplateIcons({ ROOT, seed, check, click }) {
         removeGlyph: remove?.querySelector('path')?.getAttribute('d') ?? null
       }
     })()`)
-    check('模板关闭和字段删除按钮可见且有名称', result.ok, JSON.stringify(result))
+    check('模板关闭和字段删除按钮可见且有名称', result.ok, JSON.stringify(result), 'S17-TEMPLATE-ICONS')
 
     const rowsBeforeRemove = await cdp.evaluate(`document.querySelectorAll('[data-test="template-field-remove"]').length`)
     await click(cdp, '[data-test="template-field-remove"]')
