@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { readBool, writeBool } from '../lib/storage'
 import type { InspectorTab } from '../components/EditorInspector.vue'
 
@@ -7,15 +7,17 @@ const NARROW_WIDTH = 900
 
 /** App 的检查器状态机；只抽离响应式细节，业务唯一所有者仍是 App。 */
 export function useEditorInspectorState(activeTabId: Ref<string | null>, editingEntryId: Ref<string | null>) {
-  const inspectorOpen = ref(false)
+  const initialNarrow = window.innerWidth <= NARROW_WIDTH
+  const initialPinned = readBool(PINNED_KEY, false)
+  const inspectorOpen = ref(initialPinned)
   const inspectorTab = ref<InspectorTab>('properties')
-  const propertiesPinned = ref(readBool(PINNED_KEY, false))
-  const propertiesPopoverOpen = ref(false)
-  const narrowViewport = ref(window.innerWidth <= NARROW_WIDTH)
+  const propertiesPinned = ref(initialPinned)
+  const propertiesPopoverOpen = ref(initialPinned && initialNarrow)
+  const narrowViewport = ref(initialNarrow)
   const inspectorVisible = computed(() => inspectorOpen.value && !narrowViewport.value)
 
   watch(activeTabId, (next, previous) => {
-    if (next === null) propertiesPopoverOpen.value = true
+    if (next === null && (!propertiesPinned.value || narrowViewport.value)) propertiesPopoverOpen.value = true
     else if (previous === null && editingEntryId.value !== null) propertiesPopoverOpen.value = false
   }, { immediate: true })
 
@@ -50,6 +52,11 @@ export function useEditorInspectorState(activeTabId: Ref<string | null>, editing
     propertiesPopoverOpen.value = true
   }
 
+  function closePopover(): void {
+    propertiesPopoverOpen.value = false
+    void nextTick(() => document.querySelector<HTMLElement>('[data-test="editor-properties-toggle"]')?.focus())
+  }
+
   function onResize(): void {
     narrowViewport.value = window.innerWidth <= NARROW_WIDTH
     if (propertiesPinned.value && inspectorOpen.value) propertiesPopoverOpen.value = narrowViewport.value
@@ -60,6 +67,6 @@ export function useEditorInspectorState(activeTabId: Ref<string | null>, editing
 
   return {
     inspectorOpen, inspectorTab, propertiesPopoverOpen, inspectorVisible,
-    toggleInspector, openProperties, pinProperties, unpinProperties
+    toggleInspector, openProperties, pinProperties, unpinProperties, closePopover
   }
 }

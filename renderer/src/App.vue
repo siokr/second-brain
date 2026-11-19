@@ -107,7 +107,7 @@ const floatTreeOpen = ref(false)
 /** 检查器（U19）：打开时编辑器让出检查器宽度 */
 const {
   inspectorOpen, inspectorTab, propertiesPopoverOpen, inspectorVisible,
-  toggleInspector: toggleInspectorState, openProperties, pinProperties, unpinProperties
+  toggleInspector: toggleInspectorState, openProperties, pinProperties, unpinProperties, closePopover
 } = useEditorInspectorState(activeTabId, editingEntryId)
 
 /** 保险库状态与徽标（useVaultStatus.ts） */
@@ -363,7 +363,7 @@ function onGlobalKeydown(event: KeyboardEvent): void {
   }
   if (event.key === 'Escape') {
     if (paletteOpen.value) return
-    if (propertiesPopoverOpen.value) { event.preventDefault(); propertiesPopoverOpen.value = false; return }
+    if (propertiesPopoverOpen.value) { event.preventDefault(); closePopover(); return }
     if (inspectorOpen.value) {
       event.preventDefault()
       closeInspector()
@@ -831,7 +831,7 @@ onBeforeUnmount(() => {
           :role-ids="draft.roleIds" :template-id="draftTemplateId" :fields="draftFields" :templates :roles
           :active-template :branch-name="editorBranch?.name ?? ''" :entry-id="currentEntryId"
           :primary-branch-id="currentPrimaryBranchId" :attachments :refs :side-entries :branches :busy
-          @close-popover="propertiesPopoverOpen = false" @pin="pinProperties" @select-tab="inspectorTab = $event"
+          @close-popover="closePopover" @pin="pinProperties" @select-tab="inspectorTab = $event"
           @close-inspector="closeInspector" @unpin="unpinProperties" @security-change="onSecurityChange"
           @template-change="onTemplateChange" @role-toggle="onRoleToggle" @field-update="onFieldUpdate"
           @open-branch-picker="openBranchPicker" @add-files="attach" @add-ref="addRef" @remove-ref="removeRef"

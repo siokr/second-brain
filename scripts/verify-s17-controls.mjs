@@ -143,6 +143,15 @@ async function verifyPropertySurfaces() {
     await requireClick(cdp, `[...document.querySelectorAll('.cards .card')].find(el => el.textContent.includes('测试条目'))`, '测试条目')
     await requireClick(cdp, `document.querySelector('[data-test="editor-properties-toggle"]')`, '属性入口')
     const popoverOpened = await cdp.waitFor(`Boolean(document.querySelector('[data-test="editor-properties-popover"]'))`, 500)
+    const popoverFocused = await cdp.waitFor(`document.activeElement?.getAttribute('data-test') === 'properties-popover-close'`, 500)
+    await requireClick(cdp, `document.querySelector('[data-test="properties-popover-close"]')`, '属性关闭按钮')
+    const closeFocus = await cdp.waitFor(`!document.querySelector('[data-test="editor-properties-popover"]') && document.activeElement?.getAttribute('data-test') === 'editor-properties-toggle'`, 500)
+    await requireClick(cdp, `document.querySelector('[data-test="editor-properties-toggle"]')`, '再次打开属性入口')
+    const reopenFocus = await cdp.waitFor(`document.activeElement?.getAttribute('data-test') === 'properties-popover-close'`, 500)
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    const escapeFocus = await cdp.waitFor(`!document.querySelector('[data-test="editor-properties-popover"]') && document.activeElement?.getAttribute('data-test') === 'editor-properties-toggle'`, 500)
+    await requireClick(cdp, `document.querySelector('[data-test="editor-properties-toggle"]')`, '固定前打开属性入口')
 
     await requireClick(cdp, `document.querySelector('[data-test="properties-pin"]')`, '固定到侧栏')
     const pinned = await cdp.waitFor(`Boolean(document.querySelector('[data-test="editor-inspector"]')) && !document.querySelector('[data-test="editor-properties-popover"]')`, 500)
@@ -151,6 +160,30 @@ async function verifyPropertySurfaces() {
       tabs: [...document.querySelectorAll('[data-test^="inspector-tab-"]')].map(el => el.textContent.trim()),
       properties: Boolean(document.querySelector('[data-test="inspector-properties"]'))
     }))()`)
+
+    const tabFocused = await cdp.evaluate(`(() => {
+      const tab = document.querySelector('[data-test="inspector-tab-properties"]')
+      if (!(tab instanceof HTMLElement)) return false
+      tab.focus()
+      return document.activeElement === tab && tab.getAttribute('tabindex') === '0'
+    })()`)
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'End', code: 'End', windowsVirtualKeyCode: 35 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'End', code: 'End', windowsVirtualKeyCode: 35 })
+    const endSelectsReferences = await cdp.waitFor(`document.activeElement?.getAttribute('data-test') === 'inspector-tab-references' &&
+      document.querySelector('[data-test="inspector-tab-references"]')?.getAttribute('aria-selected') === 'true'`, 500)
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
+    const arrowSelectsAttachments = await cdp.waitFor(`document.activeElement?.getAttribute('data-test') === 'inspector-tab-attachments' &&
+      document.querySelector('[data-test="inspector-tab-attachments"]')?.getAttribute('tabindex') === '0'`, 500)
+    const tabAriaLinked = await cdp.evaluate(`['properties','attachments','references'].every(id => {
+      const tab = document.querySelector('[data-test="inspector-tab-' + id + '"]')
+      return tab?.getAttribute('aria-controls') === 'inspector-panel-' + id
+    }) && (() => {
+      const panel = document.querySelector('#inspector-panel-attachments')
+      return panel?.getAttribute('role') === 'tabpanel' && panel?.getAttribute('aria-labelledby') === 'inspector-tab-attachments'
+    })()`)
 
     await requireClick(cdp, `document.querySelector('[data-test="inspector-tab-attachments"]')`, '附件页签')
     const attachmentBody = await cdp.waitFor(`Boolean(document.querySelector('[data-test="inspector-attachments"]')?.offsetParent &&
@@ -182,14 +215,19 @@ async function verifyPropertySurfaces() {
       mobile: false
     })
     const wideRestoresInspector = await cdp.waitFor(`document.querySelectorAll('[data-test="editor-inspector"]').length === 1 && !document.querySelector('[data-test="editor-properties-popover"]')`, 500)
+    await cdp.send('Page.reload', { ignoreCache: true })
+    const reloadInspector = await cdp.waitFor(`document.querySelectorAll('[data-test="editor-inspector"]').length === 1 &&
+      !document.querySelector('[data-test="editor-properties-popover"]') && localStorage.getItem('second-brain:properties-pinned') === 'true'`, 1500)
 
-    check('属性浮层可固定为单列检查器', popoverOpened && pinned &&
+    check('属性浮层可固定为单列检查器', popoverOpened && popoverFocused && closeFocus &&
+      reopenFocus && escapeFocus && pinned &&
       inspectorState.inspectorCount === 1 && inspectorState.tabs.join(',') === '属性,附件,引用' && inspectorState.properties)
+    check('检查器页签支持键盘与 ARIA 关联', tabFocused && endSelectsReferences && arrowSelectsAttachments && tabAriaLinked)
     check('检查器页签切换对应内容', attachmentBody && referenceBody)
     check('取消固定恢复浮层偏好', unpinned)
     check('窄窗口临时使用浮层且保留固定偏好', narrowClosedInspector && narrowUsesPopover &&
-      narrowEscapeClosedPopover && storedPinned === 'true' && wideRestoresInspector,
-      JSON.stringify({ narrowClosedInspector, narrowUsesPopover, narrowEscapeClosedPopover, storedPinned, wideRestoresInspector }))
+      narrowEscapeClosedPopover && storedPinned === 'true' && wideRestoresInspector && reloadInspector,
+      JSON.stringify({ narrowClosedInspector, narrowUsesPopover, narrowEscapeClosedPopover, storedPinned, wideRestoresInspector, reloadInspector }))
     check('渲染进程无异常或 console.error', cdp.consoleErrors.length === 0, cdp.consoleErrors.join(' / '))
   })
 }

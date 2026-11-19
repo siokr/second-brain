@@ -1,10 +1,14 @@
 <script setup lang="ts">
+import { nextTick, onMounted, ref } from 'vue'
 import NavIcon from './NavIcon.vue'
 
-defineEmits<{
+const emit = defineEmits<{
   (event: 'close'): void
   (event: 'pin'): void
 }>()
+
+const closeButton = ref<HTMLButtonElement | null>(null)
+onMounted(() => void nextTick(() => closeButton.value?.focus()))
 </script>
 
 <template>
@@ -15,7 +19,7 @@ defineEmits<{
         <button type="button" class="btn-ghost" data-test="properties-pin" title="固定到侧栏" @click="$emit('pin')">
           <NavIcon name="panel" :size="13" />固定到侧栏
         </button>
-        <button type="button" class="btn-ghost close" aria-label="关闭属性" @click="$emit('close')">
+        <button ref="closeButton" type="button" class="btn-ghost close" data-test="properties-popover-close" aria-label="关闭属性" @click="emit('close')">
           <NavIcon name="close" :size="12" />
         </button>
       </span>
