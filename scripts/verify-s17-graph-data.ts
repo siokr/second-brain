@@ -144,6 +144,22 @@ function main(): void {
     prefs.setExpanded(scopeA, otherBranchId, true)
     equal(prefs.listExpanded(scopeB), [branchId], 'expansion 查询严格按 scope 过滤')
     prefs.setExpanded(scopeA, otherBranchId, false)
+    const softDeleted = app.repos.branches.create({ roleId: role.id, name: '软删除偏好清理' })
+    prefs.setExpanded(scopeA, softDeleted.id, true)
+    prefs.setExpanded(scopeB, softDeleted.id, true)
+    app.repos.branches.remove(softDeleted.id)
+    equal(
+      app.db.prepare('SELECT COUNT(*) AS n FROM graph_expansion WHERE branch_id = :branchId').get<{ n: number }>({ branchId: softDeleted.id })?.n,
+      0,
+      'branches.remove 真实软删在同一产品路径清理 expansion'
+    )
+    assert(!prefs.listExpanded(scopeA).includes(softDeleted.id), 'listExpanded 不返回软删分支')
+    throws(() => prefs.setExpanded(scopeA, softDeleted.id, true), /branch.*not found|活跃|active/i, '软删分支拒绝重新固定展开')
+
+    const orphaned = app.repos.branches.create({ roleId: role.id, name: '旁路软删孤儿' })
+    prefs.setExpanded(scopeA, orphaned.id, true)
+    app.db.prepare('UPDATE branch SET deleted_at = 1 WHERE id = :id').run({ id: orphaned.id })
+    assert(!prefs.listExpanded(scopeA).includes(orphaned.id), 'listExpanded 忽略旁路产生的软删孤儿')
     for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
       throws(() => prefs.upsertPosition({ scopeKey: scopeA, layoutKey: 'force-3d', nodeId: 'bad', x: bad, y: 0, z: 0, fixed: true }), /有限|finite/i, '非有限坐标拒绝')
     }

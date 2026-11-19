@@ -56,6 +56,7 @@ export function findActiveBranch(db: Database, id: string): Branch | null {
 
 export function createBranchRepo(db: Database, now: () => number): BranchRepo {
   const get = (id: string): Branch | null => findActiveBranch(db, id)
+  const clearGraphExpansion = db.prepare('DELETE FROM graph_expansion WHERE branch_id = :branchId')
 
   function impact(id: string): BranchImpact {
     const count = (sql: string): number => db.prepare(sql).get<{ c: number }>({ id })?.c ?? 0
@@ -123,6 +124,7 @@ export function createBranchRepo(db: Database, now: () => number): BranchRepo {
 
   function markDeleted(id: string): void {
     const ts = now()
+    clearGraphExpansion.run({ branchId: id })
     db.prepare('UPDATE branch SET deleted_at = :ts, updated_at = :ts WHERE id = :id AND deleted_at IS NULL').run({
       id,
       ts

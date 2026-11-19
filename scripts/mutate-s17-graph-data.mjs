@@ -1,78 +1,129 @@
-import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
-import { resolve, dirname } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
+const workspace = mkdtempSync(join(tmpdir(), 'second-brain-s17-graph-data-mutate-'))
+const linkedModules = join(workspace, 'node_modules')
 
-function run(command, args) {
-  try {
-    return { ok: true, output: execFileSync(command, args, { cwd: ROOT, encoding: 'utf8', stdio: 'pipe' }) }
-  } catch (err) {
-    return { ok: false, output: `${err.stdout ?? ''}${err.stderr ?? ''}` }
-  }
+function run(command, args, cwd = ROOT) {
+  const result = spawnSync(command, args, { cwd, encoding: 'utf8', shell: command === 'npm', windowsHide: true })
+  return { ok: result.status === 0, output: `${result.stdout ?? ''}${result.stderr ?? ''}${result.error ?? ''}` }
 }
 
-function runVerify() {
-  const compiled = run(process.execPath, [resolve(ROOT, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.verify.json'])
+function runVerify(root) {
+  const compiled = run(process.execPath, [resolve(root, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.verify.json'], root)
   if (!compiled.ok) return compiled
-  return run(process.execPath, ['--disable-warning=ExperimentalWarning', 'out/verify/scripts/verify-s17-graph-data.js'])
+  return run(process.execPath, ['--disable-warning=ExperimentalWarning', 'out/verify/scripts/verify-s17-graph-data.js'], root)
 }
 
 const mutations = [
   {
-    id: 'position-scope-filter',
-    file: 'main/repos/graph-preferences.ts',
+    id: 'position-scope-filter', file: 'main/repos/graph-preferences.ts',
     from: 'WHERE scope_key = :scopeKey AND layout_key = :layoutKey AND fixed = 1',
-    to: 'WHERE :scopeKey = :scopeKey AND layout_key = :layoutKey AND fixed = 1',
-    expect: '不同 scope 隔离'
+    to: 'WHERE :scopeKey = :scopeKey AND layout_key = :layoutKey AND fixed = 1', expect: '不同 scope 隔离'
   },
   {
-    id: 'position-layout-filter',
-    file: 'main/repos/graph-preferences.ts',
+    id: 'position-layout-filter', file: 'main/repos/graph-preferences.ts',
     from: "  const clearPositions = db.prepare(\n    'DELETE FROM graph_node_position WHERE scope_key = :scopeKey AND layout_key = :layoutKey'\n  )",
     to: "  const clearPositions = db.prepare(\n    'DELETE FROM graph_node_position WHERE scope_key = :scopeKey AND :layoutKey = :layoutKey'\n  )",
     expect: 'clear 的 layout 过滤不误删其它布局数据'
   },
   {
-    id: 'expansion-scope-filter',
-    file: 'main/repos/graph-preferences.ts',
-    from: 'SELECT branch_id FROM graph_expansion WHERE scope_key = :scopeKey AND pinned = 1 ORDER BY branch_id ASC',
-    to: 'SELECT branch_id FROM graph_expansion WHERE :scopeKey = :scopeKey AND pinned = 1 ORDER BY branch_id ASC',
-    expect: '固定展开不同 scope 隔离'
+    id: 'expansion-scope-filter', file: 'main/repos/graph-preferences.ts',
+    from: 'WHERE expansion.scope_key = :scopeKey AND expansion.pinned = 1',
+    to: 'WHERE :scopeKey = :scopeKey AND expansion.pinned = 1', expect: '固定展开不同 scope 隔离'
   },
   {
-    id: 'fixed-runtime-boolean',
-    file: 'main/repos/graph-preferences.ts',
-    from: "const fixed = boolean(input.fixed, 'fixed')",
-    to: 'const fixed = input.fixed',
-    expect: 'fixed 必须是 runtime boolean'
+    id: 'fixed-runtime-boolean', file: 'main/repos/graph-preferences.ts',
+    from: "const fixed = boolean(input.fixed, 'fixed')", to: 'const fixed = input.fixed', expect: 'fixed 必须是 runtime boolean'
   },
   {
-    id: 'ordinary-export-leaks-preferences',
-    file: 'main/export/json.ts',
+    id: 'active-branch-write-guard', file: 'main/repos/graph-preferences.ts',
+    from: '      if (!activeBranch.get({ branchId: base.branchId })) throw new Error(`active branch not found: ${base.branchId}`)',
+    to: '      void activeBranch', expect: '软删分支拒绝重新固定展开'
+  },
+  {
+    id: 'soft-delete-expansion-cleanup', file: 'main/repos/branches.ts',
+    from: '    clearGraphExpansion.run({ branchId: id })', to: '    void clearGraphExpansion',
+    expect: 'branches.remove 真实软删在同一产品路径清理 expansion'
+  },
+  {
+    id: 'ordinary-export-leaks-preferences', file: 'main/export/json.ts',
     from: '  return {\n    schemaVersion:',
     to: "  return {\n    ...({ graphPositions: ['role:r1'] } as Record<string, unknown>),\n    schemaVersion:",
     expect: '普通 JSON 导出结构不含图偏好字段'
   }
 ]
 
-for (const mutation of mutations) {
-  const file = resolve(ROOT, mutation.file)
-  const original = readFileSync(file, 'utf8')
-  if (!original.includes(mutation.from)) throw new Error(`[${mutation.id}] 找不到稳定变异点`)
-  try {
-    writeFileSync(file, original.replace(mutation.from, mutation.to), 'utf8')
-    const mutated = runVerify()
-    if (mutated.ok || !mutated.output.includes(mutation.expect)) {
-      throw new Error(`[${mutation.id}] 未在预期断言变红：\n${mutated.output}`)
-    }
-    console.log(`✓ [${mutation.id}] ${mutation.expect}`)
-  } finally {
-    writeFileSync(file, original, 'utf8')
+const relativeProtected = [...new Set([
+  ...mutations.map((mutation) => mutation.file),
+  'scripts/verify-s17-graph-data.ts',
+  'scripts/mutate-s17-graph-data.mjs'
+])]
+const digest = (file) => createHash('sha256').update(readFileSync(file)).digest('hex')
+const before = new Map(relativeProtected.map((relative) => [relative, digest(resolve(ROOT, relative))]))
+let worktreeAdded = false
+let caught = 0
+let failed = false
+
+try {
+  const added = run('git', ['worktree', 'add', '--detach', workspace, 'HEAD'])
+  if (!added.ok) throw new Error(`无法创建隔离 detached worktree：${added.output}`)
+  worktreeAdded = true
+
+  const changed = run('git', ['status', '--porcelain'])
+  if (!changed.ok) throw new Error(`无法枚举主工作树改动：${changed.output}`)
+  for (const line of changed.output.split(/\r?\n/).filter(Boolean)) {
+    const relative = line.slice(3)
+    const source = resolve(ROOT, relative)
+    if (!existsSync(source)) continue
+    const target = resolve(workspace, relative)
+    mkdirSync(dirname(target), { recursive: true })
+    copyFileSync(source, target)
   }
+  symlinkSync(resolve(ROOT, 'node_modules'), linkedModules, 'junction')
+  console.log(`✓ 隔离 detached worktree 已创建并复用 node_modules：${workspace}`)
+
+  for (const mutation of mutations) {
+    const file = resolve(workspace, mutation.file)
+    const original = readFileSync(file, 'utf8')
+    if (!original.includes(mutation.from)) throw new Error(`[${mutation.id}] 找不到稳定变异点`)
+    try {
+      writeFileSync(file, original.replace(mutation.from, mutation.to), 'utf8')
+      const result = runVerify(workspace)
+      const detected = !result.ok && result.output.includes(mutation.expect)
+      console.log(`${detected ? '✓' : '✗'} [${mutation.id}] ${mutation.expect}`)
+      if (detected) caught += 1
+      else {
+        console.log(result.output.slice(-2200))
+        failed = true
+      }
+    } finally {
+      writeFileSync(file, original, 'utf8')
+    }
+  }
+
+  const restored = runVerify(workspace)
+  if (!restored.ok) {
+    console.log(restored.output.slice(-2500))
+    failed = true
+  }
+  console.log(`${!failed && caught === mutations.length ? '✅' : '❌'} S17 图数据变异：${caught}/${mutations.length} 条如期变红，隔离源码恢复后${restored.ok ? '通过' : '未通过'}`)
+} finally {
+  try { if (existsSync(linkedModules)) unlinkSync(linkedModules) } catch (error) { console.error(`清理 node_modules junction 失败：${error}`) }
+  try {
+    if (worktreeAdded) {
+      const removed = run('git', ['worktree', 'remove', '--force', workspace])
+      if (!removed.ok) console.error(removed.output)
+    }
+  } catch (error) { console.error(`移除 worktree 失败：${error}`) }
+  try { if (existsSync(workspace)) rmSync(workspace, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 }) } catch (error) { console.error(`清理临时目录失败：${error}`) }
 }
 
-const restored = runVerify()
-if (!restored.ok) throw new Error(`源码恢复后没有回绿：\n${restored.output}`)
-console.log(`✅ S17 图数据变异测试：${mutations.length} 条如期变红，源码恢复后回绿`)
+const untouched = relativeProtected.every((relative) => digest(resolve(ROOT, relative)) === before.get(relative))
+console.log(`${untouched ? '✓' : '✗'} 主工作树受保护文件哈希前后一致`)
+if (!untouched || failed || caught !== mutations.length) process.exitCode = 1
