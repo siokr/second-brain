@@ -783,9 +783,7 @@ onBeforeUnmount(() => {
         <GraphPanel v-if="isGraphNav" @open-branch="openFromGraph" />
 
         <template v-else>
-        <!-- 标签栏与编辑器保持同一纵向列（#8）。 -->
         <div class="editor-col">
-        <!-- 多标签（#8）：编辑器上方一条标签栏 -->
         <EditorTabs
           :tabs="editorTabs"
           :active-id="activeTabId"
@@ -813,6 +811,7 @@ onBeforeUnmount(() => {
           :save-feedback="saveFeedback"
           :inspector-open="inspectorVisible"
           :properties-open="propertiesPopoverOpen || (inspectorVisible && inspectorTab === 'properties')"
+          :tab-labelled-by="activeTabId ? `editor-tab-${activeTabId}` : undefined"
           @title-change="onEditorText('title', $event)"
           @body-change="onEditorText('bodyMd', $event)"
           @paste-images="pasteImages"

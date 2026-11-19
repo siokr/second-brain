@@ -55,8 +55,9 @@ export async function verifyEditorTabs({ ROOT, openAppDatabase, check, seed, req
       const active = all.find(tab => tab.getAttribute('aria-selected') === 'true')
       const inactive = all.find(tab => tab !== active)
       const activeStyle = active && getComputedStyle(active)
-      const inactiveClose = inactive?.querySelector('.tab-x')
-      const activeClose = active?.querySelector('.tab-x')
+      const inactiveClose = inactive?.closest('.tab')?.querySelector('.tab-x')
+      const activeClose = active?.closest('.tab')?.querySelector('.tab-x')
+      const panel = document.querySelector('[role="tabpanel"]')
       return {
         overflow: Boolean(tabs && tabs.scrollWidth > tabs.clientWidth),
         border: activeStyle?.borderStyle,
@@ -66,7 +67,10 @@ export async function verifyEditorTabs({ ROOT, openAppDatabase, check, seed, req
         activeCloseOpacity: activeClose ? getComputedStyle(activeClose).opacity : null,
         closeFocusable: inactiveClose?.getAttribute('tabindex') !== '-1',
         dirtyVisible: Boolean(active?.querySelector('.dot')),
-        trigger: Boolean(document.querySelector('[data-test="all-tabs-trigger"]'))
+        trigger: Boolean(document.querySelector('[data-test="all-tabs-trigger"]')),
+        tabsAreButtons: all.every(tab => tab instanceof HTMLButtonElement && !tab.querySelector('button')),
+        oneTabStop: all.filter(tab => tab.getAttribute('tabindex') === '0').length === 1,
+        panelLinked: Boolean(panel?.id && active?.getAttribute('aria-controls') === panel.id && panel.getAttribute('aria-labelledby') === active.id)
       }
     })()`)
     check('八标签溢出时标签保持扁平且 active 仅底部强调', surface.overflow &&
@@ -74,14 +78,54 @@ export async function verifyEditorTabs({ ROOT, openAppDatabase, check, seed, req
       surface.activeBottom.includes('inset') && surface.activeBottom.includes('-2px'), JSON.stringify(surface))
     check('关闭按钮仅 active 可见且非活动关闭按钮仍可聚焦', surface.inactiveCloseOpacity === '0' &&
       surface.activeCloseOpacity === '1' && surface.closeFocusable, JSON.stringify(surface))
+    const closeFocused = await cdp.evaluate(`(() => {
+      const close = [...document.querySelectorAll('.tabs .tab:not(.on) .tab-x')].reverse().find(button => !button.closest('.tab')?.querySelector('.dot'))
+      close?.focus()
+      return document.activeElement === close
+    })()`)
+    const closeFocusVisible = closeFocused && await cdp.waitFor(`getComputedStyle(document.activeElement).opacity === '1'`, 500)
+    const hoverPoint = await cdp.evaluate(`(() => {
+      const tab = [...document.querySelectorAll('.tabs .tab:not(.on)')].reverse().find(item => !item.querySelector('.dot'))
+      document.querySelector('[data-test="all-tabs-trigger"]')?.focus()
+      const rect = tab?.getBoundingClientRect()
+      return rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null
+    })()`)
+    if (hoverPoint) await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hoverPoint.x, y: hoverPoint.y })
+    const closeHoverVisible = await cdp.waitFor(`(() => { const close = [...document.querySelectorAll('.tabs .tab:not(.on) .tab-x')].reverse().find(button => !button.closest('.tab')?.querySelector('.dot')); return close && getComputedStyle(close).opacity === '1' })()`, 500)
+    check('非活动关闭按钮在 focus-visible 与 hover 时显示', closeFocusVisible && closeHoverVisible,
+      JSON.stringify({ closeFocusVisible, closeHoverVisible }))
     check('dirty 标签保留可见状态点', surface.dirtyVisible, JSON.stringify(surface))
+    check('tablist 使用独立按钮、roving tabindex 并关联 tabpanel', surface.tabsAreButtons && surface.oneTabStop && surface.panelLinked, JSON.stringify(surface))
     check('滚动区后提供全部标签入口', surface.trigger, JSON.stringify(surface))
+
+    const tabKeyboard = await cdp.evaluate(`(() => {
+      const first = document.querySelector('.tabs [role="tab"]')
+      first?.focus()
+      return document.activeElement === first
+    })()`)
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'End', code: 'End', windowsVirtualKeyCode: 35 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'End', code: 'End', windowsVirtualKeyCode: 35 })
+    const tabEnd = await cdp.waitFor(`document.activeElement === [...document.querySelectorAll('.tabs [role="tab"]')].at(-1) && document.activeElement?.getAttribute('aria-selected') === 'true'`, 500)
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
+    const tabRight = await cdp.waitFor(`document.activeElement === document.querySelectorAll('.tabs [role="tab"]')[1] && document.activeElement?.getAttribute('aria-selected') === 'true'`, 500)
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 })
+    const tabSpace = await cdp.waitFor(`document.activeElement === document.querySelector('.tabs [role="tab"]') && document.activeElement?.getAttribute('aria-selected') === 'true'`, 500)
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    const tabEnter = await cdp.waitFor(`document.activeElement === document.querySelector('.tabs [role="tab"]') && document.activeElement?.getAttribute('aria-selected') === 'true'`, 500)
+    check('tablist 支持 Left/Right/Home/End 与 Enter/Space 激活', tabKeyboard && tabEnd && tabRight && tabSpace && tabEnter)
 
     await requireClick(cdp, `document.querySelector('.tabs [role="tab"]')`, '第一个标签')
     await cdp.waitFor(`document.querySelector('.tabs [role="tab"]')?.getAttribute('aria-selected') === 'true'`, 500)
     await cdp.evaluate(`document.querySelector('.tabs').scrollLeft = 0`)
-    const lastTab = await cdp.evaluate(`document.querySelector('.tabs [role="tab"]:last-child')?.getAttribute('data-test')`)
-    await requireClick(cdp, `document.querySelector('.tabs [role="tab"]:last-child')`, '最后一个标签')
+    const lastTab = await cdp.evaluate(`[...document.querySelectorAll('.tabs [role="tab"]')].at(-1)?.getAttribute('data-tab-id')`)
+    await requireClick(cdp, `[...document.querySelectorAll('.tabs [role="tab"]')].at(-1)`, '最后一个标签')
     const scrolledToActive = await cdp.waitFor(`(() => {
       const tabs = document.querySelector('.tabs')
       const active = document.querySelector('.tabs [aria-selected="true"]')
@@ -117,19 +161,32 @@ export async function verifyEditorTabs({ ROOT, openAppDatabase, check, seed, req
     check('全部标签菜单列出八项并表达 active/dirty 语义', menu.count === 8 && menu.dirtyCount === 1 && menu.oneActive &&
       menu.triggerExpanded === 'true' && menu.triggerControls === menu.menuId && menu.dirtySemantics, JSON.stringify(menu))
 
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 })
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'End', code: 'End', windowsVirtualKeyCode: 35 })
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'End', code: 'End', windowsVirtualKeyCode: 35 })
     const endFocused = await cdp.evaluate(`document.activeElement === [...document.querySelectorAll('[data-test="all-tabs-menu"] [role="menuitemradio"]')].at(-1)`)
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 })
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
     const enterActivated = await cdp.waitFor(`!document.querySelector('[data-test="all-tabs-menu"]') &&
-      document.querySelector('.tabs [role="tab"]:last-child')?.getAttribute('aria-selected') === 'true'`, 500)
+      document.querySelectorAll('.tabs [role="tab"]')[1]?.getAttribute('aria-selected') === 'true' &&
+      document.activeElement?.getAttribute('data-test') === 'all-tabs-trigger'`, 500)
     await requireClick(cdp, `document.querySelector('[data-test="all-tabs-trigger"]')`, '全部标签入口')
-    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 })
-    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'End', code: 'End', windowsVirtualKeyCode: 35 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'End', code: 'End', windowsVirtualKeyCode: 35 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 })
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 })
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 })
-    const spaceActivated = await cdp.waitFor(`!document.querySelector('[data-test="all-tabs-menu"]')`, 500)
+    const spaceActivated = await cdp.waitFor(`!document.querySelector('[data-test="all-tabs-menu"]') &&
+      document.querySelectorAll('.tabs [role="tab"]')[6]?.getAttribute('aria-selected') === 'true' &&
+      document.activeElement?.getAttribute('data-test') === 'all-tabs-trigger'`, 500)
     await requireClick(cdp, `document.querySelector('[data-test="all-tabs-trigger"]')`, '全部标签入口')
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
@@ -143,6 +200,14 @@ export async function verifyEditorTabs({ ROOT, openAppDatabase, check, seed, req
         spaceActivated,
         escapeRestored
       }))
+    const beforeClose = await cdp.evaluate(`document.querySelectorAll('.tabs [role="tab"]').length`)
+    await cdp.evaluate(`[...document.querySelectorAll('.tabs .tab:not(.on) .tab-x')].find(button => !button.closest('.tab')?.querySelector('.dot'))?.focus()`)
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    const keyboardClosed = await cdp.waitFor(`document.querySelectorAll('.tabs [role="tab"]').length === ${beforeClose - 1}`, 500)
+    const closeState = await cdp.evaluate(`({ count: document.querySelectorAll('.tabs [role="tab"]').length,
+      focused: document.activeElement?.getAttribute('aria-label'), asking: Boolean(document.querySelector('[data-test="tab-close-ask"]')) })`)
+    check('关闭按钮可由键盘实际关闭标签', beforeClose === 8 && keyboardClosed, JSON.stringify({ beforeClose, keyboardClosed, closeState }))
     check('渲染进程无异常或 console.error', cdp.consoleErrors.length === 0, cdp.consoleErrors.join(' / '))
   })
 }

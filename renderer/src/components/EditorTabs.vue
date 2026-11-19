@@ -43,6 +43,10 @@ function isDirty(tabId: string): boolean {
   return props.dirtyIds.includes(tabId)
 }
 
+function tabDomId(tabId: string): string {
+  return `editor-tab-${tabId}`
+}
+
 watch(() => props.activeId, async (activeId) => {
   if (!activeId) return
   await nextTick()
@@ -68,7 +72,27 @@ function toggleAllTabs(): void {
 
 function activateFromMenu(tabId: string): void {
   emit('activate', tabId)
-  closeAllTabs()
+  closeAllTabs(true)
+}
+
+function onTabKeydown(event: KeyboardEvent, tabId: string): void {
+  const tabs = [...(tabsEl.value?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])]
+  const current = Math.max(0, tabs.findIndex((tab) => tab.dataset.tabId === tabId))
+  let next = current
+  if (event.key === 'ArrowRight') next = (current + 1) % tabs.length
+  else if (event.key === 'ArrowLeft') next = (current - 1 + tabs.length) % tabs.length
+  else if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = tabs.length - 1
+  else if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault()
+    emit('activate', tabId)
+    return
+  } else return
+  event.preventDefault()
+  const target = props.tabs[next]
+  if (!target) return
+  emit('activate', target.id)
+  tabs[next]?.focus()
 }
 
 function onMenuKeydown(event: KeyboardEvent): void {
@@ -113,21 +137,33 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
           :key="tab.id"
           class="tab"
           :class="{ on: tab.id === activeId }"
-          role="tab"
-          :aria-selected="tab.id === activeId"
-          :data-tab-id="tab.id"
           :data-test="`tab-${tab.entryId ?? 'new'}`"
-          :title="labelOf(tab)"
           @click="emit('activate', tab.id)"
         >
-          <span v-if="isDirty(tab.id)" class="dot status-text" aria-label="有未保存改动" />
-          <span class="tab-label">{{ labelOf(tab) }}</span>
+          <button
+            :id="tabDomId(tab.id)"
+            type="button"
+            class="tab-main"
+            role="tab"
+            :aria-controls="'editor-tabpanel'"
+            :aria-selected="tab.id === activeId"
+            :tabindex="tab.id === activeId ? 0 : -1"
+            :data-tab-id="tab.id"
+            :title="labelOf(tab)"
+            @click.stop="emit('activate', tab.id)"
+            @keydown="onTabKeydown($event, tab.id)"
+          >
+            <span v-if="isDirty(tab.id)" class="dot status-text" aria-label="有未保存改动" />
+            <span class="tab-label">{{ labelOf(tab) }}</span>
+          </button>
           <button
             type="button"
             class="btn-ghost tool-button tab-x"
             :title="`关闭 ${labelOf(tab)}`"
             :aria-label="`关闭 ${labelOf(tab)}`"
             @click.stop="emit('request-close', tab.id)"
+            @keydown.enter.stop.prevent="emit('request-close', tab.id)"
+            @keydown.space.stop.prevent="emit('request-close', tab.id)"
           >
             <NavIcon name="close" :size="10" />
           </button>
@@ -227,32 +263,43 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
 .tab {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
   flex: 0 0 auto;
   max-width: 180px;
   height: 26px;
-  padding: 0 4px 0 9px;
+}
+
+.tab-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 26px;
+  padding: 0 5px 0 9px;
   border: 0;
   border-radius: 0;
   background: transparent;
   color: var(--muted);
+  font: inherit;
   font-size: var(--fs-sm);
   cursor: pointer;
-  transition: background 120ms, color 120ms, border-color 120ms;
+  transition: background 120ms, color 120ms, box-shadow 120ms;
 }
 
-.tab:hover {
+.tab:hover .tab-main,
+.tab-main:focus-visible {
   background: var(--ctl-bg-hover);
   color: var(--text);
 }
 
-.tab.on {
+.tab.on .tab-main {
   color: var(--text);
   background: transparent;
   box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 .tab-label {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

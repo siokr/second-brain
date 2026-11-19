@@ -194,7 +194,8 @@ async function main(session) {
   await ready(`${crumb} && ${crumb} !== '未选分支'`)
   await browseBranch(SOURCE); await openCard(TITLE)
   check('顶部保存按钮', await evaluate(`Boolean(document.querySelector('[data-test="editor-save"]')?.closest('.ed-head'))`))
-  check('属性默认折叠', await evaluate(`(() => { const p = document.querySelector('[data-test="editor-properties"]'); return !!p && getComputedStyle(p).display === 'none' })()`))
+  check('属性入口存在且默认未打开属性表面', await evaluate(`Boolean(document.querySelector('[data-test="editor-properties-toggle"]')) &&
+    !document.querySelector('[data-test="editor-properties-popover"]') && !document.querySelector('[data-test="editor-inspector"]')`))
   check('无底部保存条', await evaluate(`!document.querySelector('.editor .actions')`))
   const layout = await evaluate(`(() => { const h = document.querySelector('.ed-head').getBoundingClientRect(), b = document.querySelector('.body-input').getBoundingClientRect(), t = document.querySelector('.title-input'); return { height:h.height, gap:b.top-h.top, font:getComputedStyle(t).fontSize, expected:getComputedStyle(t).getPropertyValue('--fs-xl').trim() } })()`)
   check('标题栏与正文紧凑', layout.height <= 48 && layout.gap <= 55 && parseFloat(layout.font) <= 18, JSON.stringify(layout))

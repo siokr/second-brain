@@ -22,6 +22,7 @@ const props = defineProps<{
   /** 有选中条目时才允许开 inspector（没条目就没有附件/引用可看） */
   inspectorOpen: boolean
   propertiesOpen: boolean
+  tabLabelledBy?: string
   /** 把附件 sha256 换成 data URL（#12 内嵌图片）；父组件持有缓存 */
   resolveAttachment?: (sha256: string) => string | null
 }>()
@@ -120,7 +121,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="editor" :style="{ '--editor-zoom': String(zoomPercent / 100) }" @wheel="onEditorWheel">
+  <section id="editor-tabpanel" class="editor" role="tabpanel" :aria-labelledby="tabLabelledBy" :style="{ '--editor-zoom': String(zoomPercent / 100) }" @wheel="onEditorWheel">
     <div class="ed-head">
       <input class="title-input bare" :value="title" placeholder="标题" maxlength="200" @input="onTitle" />
 
