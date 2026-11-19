@@ -1,0 +1,132 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { backupAndVerify } from '../main/backup/index'
+import { openAppDatabase, openDatabase } from '../main/db/index'
+import { LATEST_VERSION, MIGRATIONS } from '../main/db/migrations'
+import { collectExport } from '../main/export/collect'
+import { renderJson } from '../main/export/json'
+
+let checks = 0
+
+function assert(condition: unknown, message: string): asserts condition {
+  checks += 1
+  if (!condition) throw new Error(`断言失败：${message}`)
+}
+
+function equal<T>(actual: T, expected: T, message: string): void {
+  assert(JSON.stringify(actual) === JSON.stringify(expected), `${message}（期望 ${JSON.stringify(expected)}，实际 ${JSON.stringify(actual)}）`)
+}
+
+function throws(fn: () => unknown, pattern: RegExp, message: string): void {
+  let caught: unknown = null
+  try { fn() } catch (err) { caught = err }
+  assert(caught instanceof Error, `${message}：应抛错`)
+  assert(pattern.test(caught.message), `${message}：错误信息应匹配 ${pattern}，实际 ${caught.message}`)
+}
+
+function main(): void {
+  const dir = mkdtempSync(join(tmpdir(), 'second-brain-s17-graph-data-'))
+  const dbPath = join(dir, 'second-brain.db')
+  const scopeA = 'role:r1'
+  const scopeB = 'role:r2'
+  let branchId = ''
+
+  {
+    const legacyPath = join(dir, 'legacy-v3.db')
+    const legacy = openDatabase(legacyPath)
+    legacy.exec('CREATE TABLE schema_version (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL)')
+    for (const migration of MIGRATIONS.filter((item) => item.version <= 3)) {
+      legacy.exec(migration.sql)
+      legacy.prepare('INSERT INTO schema_version (version, name, applied_at) VALUES (:version, :name, 1)').run({
+        version: migration.version,
+        name: migration.name
+      })
+    }
+    legacy.close()
+    const upgraded = openAppDatabase(legacyPath)
+    equal(upgraded.migration.from, 3, '存量 v3 库从实际旧版本升级')
+    equal(upgraded.migration.applied, [4], '存量 v3 库只应用图偏好迁移')
+    upgraded.close()
+  }
+
+  {
+    const app = openAppDatabase(dbPath)
+    assert(LATEST_VERSION === 4, '图偏好迁移是当前顺延后的 schema v4')
+    equal(app.migration.to, 4, '新库迁移到 v4')
+    equal(app.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'graph_%' ORDER BY name").all(), [{ name: 'graph_expansion' }, { name: 'graph_node_position' }], 'v4 创建两张图偏好表')
+
+    const role = app.repos.roles.create({ name: '图数据测试' })
+    branchId = app.repos.branches.create({ roleId: role.id, name: '节点分支' }).id
+    const prefs = app.repos.graphPreferences
+    prefs.upsertPosition({ scopeKey: scopeA, layoutKey: 'force-3d', nodeId: 'b1', x: 1, y: 2, z: 3, fixed: true })
+    prefs.upsertPosition({ scopeKey: scopeA, layoutKey: 'force-3d', nodeId: 'b1', x: 4, y: 5, z: 6, fixed: true })
+    equal(prefs.listPositions(scopeA, 'force-3d'), [{ nodeId: 'b1', x: 4, y: 5, z: 6, fixed: true }], '同 scope/layout/node upsert 覆盖')
+    prefs.upsertPosition({ scopeKey: scopeB, layoutKey: 'force-3d', nodeId: 'b1', x: 7, y: 8, z: 9, fixed: true })
+    equal(prefs.listPositions(scopeB, 'force-3d')[0]?.x, 7, '不同 scope 隔离')
+
+    prefs.upsertPosition({ scopeKey: scopeA, layoutKey: 'force-3d', nodeId: 'temporary', x: 1, y: 1, z: 1, fixed: false })
+    equal(prefs.listPositions(scopeA, 'force-3d').map((item) => item.nodeId), ['b1'], 'fixed=false 的临时拖拽不落库')
+    assert(prefs.deletePosition(scopeA, 'force-3d', 'b1'), '删除已有固定位置返回 true')
+    assert(!prefs.deletePosition(scopeA, 'force-3d', 'b1'), '重复删除返回 false')
+    prefs.upsertPosition({ scopeKey: scopeA, layoutKey: 'force-3d', nodeId: 'a', x: 1, y: 2, z: 3, fixed: true })
+    prefs.upsertPosition({ scopeKey: scopeA, layoutKey: 'force-3d', nodeId: 'b', x: 4, y: 5, z: 6, fixed: true })
+    equal(prefs.clearPositions(scopeA, 'force-3d'), 2, 'clear 返回删除数量')
+    equal(prefs.listPositions(scopeA, 'force-3d'), [], 'clear 清空指定 scope/layout')
+    equal(prefs.listPositions(scopeB, 'force-3d').length, 1, 'clear 不影响其它 scope')
+    app.db.prepare(
+      `INSERT INTO graph_node_position
+         (scope_key, layout_key, node_id, x, y, z, fixed, updated_at)
+       VALUES (:scopeKey, 'legacy-layout', 'legacy-node', 1, 2, 3, 1, 1)`
+    ).run({ scopeKey: scopeA })
+    prefs.clearPositions(scopeA, 'force-3d')
+    equal(
+      app.db.prepare("SELECT COUNT(*) AS n FROM graph_node_position WHERE scope_key = :scopeKey AND layout_key = 'legacy-layout'").get<{ n: number }>({ scopeKey: scopeA })?.n,
+      1,
+      'clear 的 layout 过滤不误删其它布局数据'
+    )
+
+    prefs.setExpanded(scopeA, branchId, true)
+    equal(prefs.listExpanded(scopeA), [branchId], '固定展开写入')
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      throws(() => prefs.upsertPosition({ scopeKey: scopeA, layoutKey: 'force-3d', nodeId: 'bad', x: bad, y: 0, z: 0, fixed: true }), /有限|finite/i, '非有限坐标拒绝')
+    }
+    throws(() => prefs.listPositions(scopeA, 'tree-vertical' as 'force-3d'), /layout/i, '结构布局不得读写固定坐标')
+    throws(() => prefs.clearPositions('role:', 'force-3d'), /scope/i, '非法 scope 拒绝')
+    throws(() => prefs.deletePosition(scopeA, 'force-3d', '   '), /node/i, '空 node id 拒绝')
+
+    const ordinaryJson = renderJson(collectExport({ repos: app.repos, vaultLocked: false, scope: { kind: 'all' }, appVersion: 'test' }))
+    assert(!ordinaryJson.includes('graphPositions'), '普通 JSON 导出不含 graphPositions')
+    assert(!ordinaryJson.includes('expansion'), '普通 JSON 导出不含 expansion')
+    app.close()
+  }
+
+  {
+    const reopened = openAppDatabase(dbPath)
+    equal(reopened.migration.applied, [], 'reopen 不重复迁移')
+    equal(reopened.repos.graphPreferences.listExpanded(scopeA), [branchId], '固定展开跨重启保留')
+    reopened.repos.graphPreferences.setExpanded(scopeA, branchId, false)
+    equal(reopened.repos.graphPreferences.listExpanded(scopeA), [], '取消固定展开删除偏好')
+    reopened.repos.graphPreferences.setExpanded(scopeA, branchId, true)
+
+    const backup = backupAndVerify({ db: reopened.db, sourcePath: dbPath, backupsRoot: join(dir, 'backups') })
+    assert(backup.ok, `S10 备份应可恢复：${backup.verify.problem ?? '未知错误'}`)
+    const expectedTables = backup.result.manifest.counts.map((item) => item.table)
+    assert(expectedTables.includes('graph_node_position'), '备份 manifest 包含 graph_node_position')
+    assert(expectedTables.includes('graph_expansion'), '备份 manifest 包含 graph_expansion')
+    equal(backup.verify.actual, backup.verify.expected, '备份恢复逐表行数一致')
+
+    reopened.db.prepare('DELETE FROM branch WHERE id = :id').run({ id: branchId })
+    equal(reopened.repos.graphPreferences.listExpanded(scopeA), [], '物理删除 branch 时 expansion 外键级联')
+    reopened.close()
+  }
+
+  rmSync(dir, { recursive: true, force: true })
+  console.log(`\n✅ S17 图数据验收通过：${checks} 项断言`)
+}
+
+try { main() } catch (err) {
+  console.error('\n❌ S17 图数据验收失败：')
+  console.error(err instanceof Error ? err.stack : err)
+  process.exitCode = 1
+}

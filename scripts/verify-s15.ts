@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openAppDatabase } from '../main/db/index'
+import { LATEST_VERSION } from '../main/db/migrations'
 import { countAll } from '../main/backup/index'
 import type { EntryFieldCrypto } from '../main/repos/crypto'
 import type { FieldValue } from '../shared/domain'
@@ -52,7 +53,7 @@ function main(): void {
       listHistory(entryId: string): HistoryView[]
       restoreHistory(entryId: string, historyId: string): unknown
     }
-    assert(app.migration.to === 3, '迁移到 schema v3')
+    assert(app.migration.to === LATEST_VERSION, `迁移到最新 schema v${LATEST_VERSION}`)
     assert(app.migration.applied.includes(3), '新库执行 entry-history 迁移')
     const columns = app.db.prepare('PRAGMA table_info(entry_history)').all<{ name: string }>().map((row) => row.name)
     equal(
