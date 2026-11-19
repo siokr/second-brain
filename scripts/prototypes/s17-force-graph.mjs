@@ -132,6 +132,7 @@ function pageSource() {
 let window
 try {
   await app.whenReady()
+  if(argument('simulate-hang')==='1') await new Promise(()=>{})
   window = new BrowserWindow({show:false,width:640,height:480,webPreferences:{nodeIntegration:true,contextIsolation:false,sandbox:false}})
   const result = await new Promise((resolve,reject)=>{
     const timeout=setTimeout(()=>reject(new Error('graph probe timed out')),20000)

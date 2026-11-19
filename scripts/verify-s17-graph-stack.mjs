@@ -14,7 +14,22 @@ if (!existsSync(prototypePath)) {
   throw new Error('missing prototype result: scripts/prototypes/s17-force-graph.mjs does not exist')
 }
 
-async function runProbe(mode) {
+function terminateTree(child) {
+  return new Promise((resolve) => {
+    if (!child.pid || child.exitCode !== null) return resolve()
+    if (process.platform === 'win32') {
+      const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+      killer.once('close', resolve)
+      killer.once('error', resolve)
+    } else {
+      try { process.kill(-child.pid, 'SIGKILL') } catch { child.kill('SIGKILL') }
+      child.once('close', resolve)
+      setTimeout(resolve, 1000)
+    }
+  })
+}
+
+async function runProbe(mode, { timeoutMs = 25000, simulateHang = false } = {}) {
   const outputDirectory = await mkdtemp(join(tmpdir(), 's17-graph-result-'))
   const resultPath = join(outputDirectory, 'result.json')
   const profilePath = join(outputDirectory, 'profile')
@@ -26,18 +41,29 @@ async function runProbe(mode) {
       main: 'main.cjs',
     }), 'utf8')
     return await new Promise((resolve, reject) => {
-    const child = spawn(electronPath, [outputDirectory, '--no-sandbox', '--disable-background-timer-throttling', `--probe-mode=${mode}`, `--result-file=${resultPath}`, `--profile-path=${profilePath}`], {
+    const args = [outputDirectory, '--no-sandbox', '--disable-background-timer-throttling', `--probe-mode=${mode}`, `--result-file=${resultPath}`, `--profile-path=${profilePath}`]
+    if (simulateHang) args.push('--simulate-hang=1')
+    const child = spawn(electronPath, args, {
       cwd: fileURLToPath(new URL('..', import.meta.url)),
       env: { ...process.env, SECOND_BRAIN_GRAPH_PROBE: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
+      detached: process.platform !== 'win32',
     })
     let stdout = ''
     let stderr = ''
     child.stdout.on('data', (chunk) => { stdout += chunk })
     child.stderr.on('data', (chunk) => { stderr += chunk })
-    child.on('error', reject)
+    let timedOut = false
+    const timer = setTimeout(async () => {
+      timedOut = true
+      await terminateTree(child)
+      reject(new Error(`CHECK_TIMEOUT: Electron probe ${mode} exceeded ${timeoutMs}ms and process tree was terminated`))
+    }, timeoutMs)
+    child.on('error', (error) => { clearTimeout(timer); reject(error) })
     child.on('close', (code) => {
+      clearTimeout(timer)
+      if (timedOut) return
       readFile(resultPath, 'utf8').then((json) => resolve({ code, stderr, result: JSON.parse(json) }), () => {
         reject(new Error(`probe ${mode} produced no result (exit ${code})\n${stdout}\n${stderr}`))
       })
@@ -50,6 +76,10 @@ async function runProbe(mode) {
 
 const normal = await runProbe('normal')
 const fallback = await runProbe('forced-fallback')
+const timeoutStarted = Date.now()
+await assert.rejects(runProbe('simulated-hang', { timeoutMs: 1000, simulateHang: true }),
+  /CHECK_TIMEOUT: Electron probe simulated-hang exceeded 1000ms and process tree was terminated/)
+assert.ok(Date.now() - timeoutStarted < 5000, 'CHECK_TIMEOUT: hang cleanup must finish within 5 seconds')
 
 assert.equal(fallback.result.webgl, false, 'CHECK_FALLBACK: forced unavailable path must not create WebGL')
 assert.equal(fallback.result.contextLostHandled, true, 'CHECK_FALLBACK: capability fallback handler must run')
