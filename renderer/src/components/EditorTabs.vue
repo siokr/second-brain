@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import NavIcon from './NavIcon.vue'
 import type { EditorTab } from '../composables/useEditorTabs'
 
@@ -28,6 +28,10 @@ const emit = defineEmits<{
 }>()
 
 const askingTab = computed(() => props.tabs.find((tab) => tab.id === props.closingTabId) ?? null)
+const tabsEl = ref<HTMLElement | null>(null)
+const allTabsTriggerEl = ref<HTMLButtonElement | null>(null)
+const allTabsMenuEl = ref<HTMLElement | null>(null)
+const allTabsOpen = ref(false)
 
 function labelOf(tab: EditorTab): string {
   /* 激活那条用实时标题，其它用标签里存的那份 */
@@ -39,33 +43,137 @@ function isDirty(tabId: string): boolean {
   return props.dirtyIds.includes(tabId)
 }
 
+watch(() => props.activeId, async (activeId) => {
+  if (!activeId) return
+  await nextTick()
+  tabsEl.value?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(activeId)}"]`)
+    ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+})
+
+async function openAllTabs(): Promise<void> {
+  allTabsOpen.value = true
+  await nextTick()
+  allTabsMenuEl.value?.querySelector<HTMLElement>('[role="menuitemradio"]')?.focus()
+}
+
+function closeAllTabs(restoreFocus = false): void {
+  allTabsOpen.value = false
+  if (restoreFocus) void nextTick(() => allTabsTriggerEl.value?.focus())
+}
+
+function toggleAllTabs(): void {
+  if (allTabsOpen.value) closeAllTabs(true)
+  else void openAllTabs()
+}
+
+function activateFromMenu(tabId: string): void {
+  emit('activate', tabId)
+  closeAllTabs()
+}
+
+function onMenuKeydown(event: KeyboardEvent): void {
+  const items = [...(allTabsMenuEl.value?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])]
+  if (!items.length) return
+  const current = Math.max(0, items.indexOf(document.activeElement as HTMLElement))
+  let next = current
+  if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = (current + 1) % items.length
+  else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = (current - 1 + items.length) % items.length
+  else if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = items.length - 1
+  else if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault()
+    items[current]?.click()
+    return
+  }
+  else if (event.key === 'Escape') {
+    event.preventDefault()
+    closeAllTabs(true)
+    return
+  } else return
+  event.preventDefault()
+  items[next]?.focus()
+}
+
+function onDocumentPointerdown(event: PointerEvent): void {
+  const target = event.target as Node
+  if (!allTabsOpen.value || allTabsMenuEl.value?.contains(target) || allTabsTriggerEl.value?.contains(target)) return
+  closeAllTabs()
+}
+
+onMounted(() => document.addEventListener('pointerdown', onDocumentPointerdown))
+onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPointerdown))
 </script>
 
 <template>
   <div class="tabbar" data-test="tabbar">
-    <div class="tabs" role="tablist">
-      <div
-        v-for="tab in tabs"
-        :key="tab.id"
-        class="tab"
-        :class="{ on: tab.id === activeId }"
-        role="tab"
-        :aria-selected="tab.id === activeId"
-        :data-test="`tab-${tab.entryId ?? 'new'}`"
-        :title="labelOf(tab)"
-        @click="emit('activate', tab.id)"
-      >
-        <span v-if="isDirty(tab.id)" class="dot status-text" aria-label="有未保存改动" />
-        <span class="tab-label">{{ labelOf(tab) }}</span>
-        <button
-          type="button"
-          class="btn-ghost tool-button tab-x"
-          :title="`关闭 ${labelOf(tab)}`"
-          :aria-label="`关闭 ${labelOf(tab)}`"
-          @click.stop="emit('request-close', tab.id)"
+    <div class="tabs-row">
+      <div ref="tabsEl" class="tabs" role="tablist" aria-label="已打开的标签">
+        <div
+          v-for="tab in tabs"
+          :key="tab.id"
+          class="tab"
+          :class="{ on: tab.id === activeId }"
+          role="tab"
+          :aria-selected="tab.id === activeId"
+          :data-tab-id="tab.id"
+          :data-test="`tab-${tab.entryId ?? 'new'}`"
+          :title="labelOf(tab)"
+          @click="emit('activate', tab.id)"
         >
-          <NavIcon name="close" :size="10" />
+          <span v-if="isDirty(tab.id)" class="dot status-text" aria-label="有未保存改动" />
+          <span class="tab-label">{{ labelOf(tab) }}</span>
+          <button
+            type="button"
+            class="btn-ghost tool-button tab-x"
+            :title="`关闭 ${labelOf(tab)}`"
+            :aria-label="`关闭 ${labelOf(tab)}`"
+            @click.stop="emit('request-close', tab.id)"
+          >
+            <NavIcon name="close" :size="10" />
+          </button>
+        </div>
+      </div>
+      <div class="all-tabs">
+        <button
+          ref="allTabsTriggerEl"
+          type="button"
+          class="btn-ghost tool-button all-tabs-trigger"
+          data-test="all-tabs-trigger"
+          title="全部标签"
+          aria-label="全部标签"
+          aria-haspopup="menu"
+          aria-controls="all-tabs-menu"
+          :aria-expanded="allTabsOpen"
+          @click="toggleAllTabs"
+        >
+          <NavIcon name="more" :size="14" />
         </button>
+        <div
+          v-if="allTabsOpen"
+          id="all-tabs-menu"
+          ref="allTabsMenuEl"
+          class="all-tabs-menu"
+          data-test="all-tabs-menu"
+          role="menu"
+          aria-label="全部标签"
+          @keydown="onMenuKeydown"
+        >
+          <button
+            v-for="tab in tabs"
+            :key="tab.id"
+            type="button"
+            class="all-tabs-item"
+            role="menuitemradio"
+            :aria-checked="tab.id === activeId"
+            :aria-label="`${labelOf(tab)}${isDirty(tab.id) ? '，有未保存改动' : ''}${tab.id === activeId ? '，当前标签' : ''}`"
+            @click="activateFromMenu(tab.id)"
+          >
+            <span v-if="isDirty(tab.id)" class="dot" aria-hidden="true" />
+            <span class="all-tabs-label">{{ labelOf(tab) }}</span>
+            <span v-if="isDirty(tab.id)" class="sr-only">未保存</span>
+            <span v-if="tab.id === activeId" class="active-mark" aria-hidden="true">✓</span>
+          </button>
+        </div>
       </div>
     </div>
 
@@ -99,9 +207,17 @@ function isDirty(tabId: string): boolean {
 .tabs {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   overflow-x: auto;
   scrollbar-width: none;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.tabs-row {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
 }
 
 .tabs::-webkit-scrollbar {
@@ -116,9 +232,9 @@ function isDirty(tabId: string): boolean {
   max-width: 180px;
   height: 26px;
   padding: 0 4px 0 9px;
-  border: 1px solid var(--line);
-  border-radius: var(--ctl-radius) var(--ctl-radius) 0 0;
-  background: var(--ctl-bg);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--muted);
   font-size: var(--fs-sm);
   cursor: pointer;
@@ -132,10 +248,8 @@ function isDirty(tabId: string): boolean {
 
 .tab.on {
   color: var(--text);
-  background: var(--panel-2);
-  border-color: var(--line-strong);
-  /* 顶上一条强调色，和"当前活跃"对上 */
-  box-shadow: inset 0 2px 0 var(--accent);
+  background: transparent;
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 .tab-label {
@@ -155,6 +269,88 @@ function isDirty(tabId: string): boolean {
 
 .tab-x {
   --tool-size: 16px;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+
+.tab.on .tab-x,
+.tab:hover .tab-x,
+.tab-x:focus,
+.tab-x:focus-visible {
+  opacity: 1;
+}
+
+.all-tabs {
+  position: relative;
+  flex: 0 0 auto;
+  border-left: 1px solid var(--line);
+  padding-left: 4px;
+  margin-left: 4px;
+}
+
+.all-tabs-trigger {
+  --tool-size: 26px;
+}
+
+.all-tabs-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  right: 0;
+  width: min(280px, calc(100vw - 32px));
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--ctl-radius);
+  background: var(--panel);
+  box-shadow: var(--shadow-float);
+}
+
+.all-tabs-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--ctl-radius);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.all-tabs-item:hover,
+.all-tabs-item:focus-visible {
+  outline: none;
+  background: var(--ctl-bg-hover);
+}
+
+.all-tabs-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.active-mark {
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .ask {
