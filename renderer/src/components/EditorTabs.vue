@@ -32,6 +32,8 @@ const tabsEl = ref<HTMLElement | null>(null)
 const allTabsTriggerEl = ref<HTMLButtonElement | null>(null)
 const allTabsMenuEl = ref<HTMLElement | null>(null)
 const allTabsOpen = ref(false)
+const menuFocusIndex = ref(0)
+const pendingCloseCount = ref<number | null>(null)
 
 function labelOf(tab: EditorTab): string {
   /* 激活那条用实时标题，其它用标签里存的那份 */
@@ -54,8 +56,18 @@ watch(() => props.activeId, async (activeId) => {
     ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 })
 
+watch(() => props.tabs.length, async (length) => {
+  if (pendingCloseCount.value === null || length >= pendingCloseCount.value) return
+  pendingCloseCount.value = null
+  await nextTick()
+  const active = tabsEl.value?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+  if (active) active.focus()
+  else allTabsTriggerEl.value?.focus()
+})
+
 async function openAllTabs(): Promise<void> {
   allTabsOpen.value = true
+  menuFocusIndex.value = 0
   await nextTick()
   allTabsMenuEl.value?.querySelector<HTMLElement>('[role="menuitemradio"]')?.focus()
 }
@@ -73,6 +85,16 @@ function toggleAllTabs(): void {
 function activateFromMenu(tabId: string): void {
   emit('activate', tabId)
   closeAllTabs(true)
+}
+
+function requestClose(tabId: string): void {
+  pendingCloseCount.value = props.tabs.length
+  emit('request-close', tabId)
+}
+
+function cancelClose(): void {
+  pendingCloseCount.value = null
+  emit('cancel-close')
 }
 
 function onTabKeydown(event: KeyboardEvent, tabId: string): void {
@@ -113,8 +135,13 @@ function onMenuKeydown(event: KeyboardEvent): void {
     event.preventDefault()
     closeAllTabs(true)
     return
+  } else if (event.key === 'Tab') {
+    event.preventDefault()
+    closeAllTabs(true)
+    return
   } else return
   event.preventDefault()
+  menuFocusIndex.value = next
   items[next]?.focus()
 }
 
@@ -161,9 +188,9 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
             class="btn-ghost tool-button tab-x"
             :title="`关闭 ${labelOf(tab)}`"
             :aria-label="`关闭 ${labelOf(tab)}`"
-            @click.stop="emit('request-close', tab.id)"
-            @keydown.enter.stop.prevent="emit('request-close', tab.id)"
-            @keydown.space.stop.prevent="emit('request-close', tab.id)"
+            @click.stop="requestClose(tab.id)"
+            @keydown.enter.stop.prevent="requestClose(tab.id)"
+            @keydown.space.stop.prevent="requestClose(tab.id)"
           >
             <NavIcon name="close" :size="10" />
           </button>
@@ -195,11 +222,12 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
           @keydown="onMenuKeydown"
         >
           <button
-            v-for="tab in tabs"
+            v-for="(tab, index) in tabs"
             :key="tab.id"
             type="button"
             class="all-tabs-item"
             role="menuitemradio"
+            :tabindex="index === menuFocusIndex ? 0 : -1"
             :aria-checked="tab.id === activeId"
             :aria-label="`${labelOf(tab)}${isDirty(tab.id) ? '，有未保存改动' : ''}${tab.id === activeId ? '，当前标签' : ''}`"
             @click="activateFromMenu(tab.id)"
@@ -227,7 +255,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
       <button type="button" class="btn-danger askbtn" data-test="tab-discard-close" @click="emit('discard-close', askingTab.id)">
         放弃改动
       </button>
-      <button type="button" class="btn-secondary askbtn" data-test="tab-cancel-close" @click="emit('cancel-close')">取消</button>
+      <button type="button" class="btn-secondary askbtn" data-test="tab-cancel-close" @click="cancelClose">取消</button>
     </div>
   </div>
 </template>

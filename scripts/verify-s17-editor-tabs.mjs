@@ -155,10 +155,11 @@ export async function verifyEditorTabs({ ROOT, openAppDatabase, check, seed, req
         dirtyCount: items.filter(item => item.querySelector('.dot')).length,
         dirtySemantics: items.every(item => item.querySelector('.dot') ? item.textContent.includes('未保存') || item.getAttribute('aria-label')?.includes('未保存') : true),
         oneActive: items.filter(item => item.getAttribute('aria-checked') === 'true').length === 1,
-        focusedFirst: document.activeElement === items[0]
+        focusedFirst: document.activeElement === items[0],
+        oneMenuTabStop: items.filter(item => item.getAttribute('tabindex') === '0').length === 1 && items[0]?.getAttribute('tabindex') === '0'
       }
     })()`)
-    check('全部标签菜单列出八项并表达 active/dirty 语义', menu.count === 8 && menu.dirtyCount === 1 && menu.oneActive &&
+    check('全部标签菜单列出八项并表达 active/dirty 语义', menu.count === 8 && menu.dirtyCount === 1 && menu.oneActive && menu.oneMenuTabStop &&
       menu.triggerExpanded === 'true' && menu.triggerControls === menu.menuId && menu.dirtySemantics, JSON.stringify(menu))
 
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 })
@@ -167,7 +168,7 @@ export async function verifyEditorTabs({ ROOT, openAppDatabase, check, seed, req
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 })
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'End', code: 'End', windowsVirtualKeyCode: 35 })
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'End', code: 'End', windowsVirtualKeyCode: 35 })
-    const endFocused = await cdp.evaluate(`document.activeElement === [...document.querySelectorAll('[data-test="all-tabs-menu"] [role="menuitemradio"]')].at(-1)`)
+    const endFocused = await cdp.evaluate(`(() => { const items = [...document.querySelectorAll('[data-test="all-tabs-menu"] [role="menuitemradio"]')]; return document.activeElement === items.at(-1) && items.at(-1)?.getAttribute('tabindex') === '0' && items.filter(item => item.getAttribute('tabindex') === '0').length === 1 })()`)
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 })
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 })
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 })
@@ -192,13 +193,25 @@ export async function verifyEditorTabs({ ROOT, openAppDatabase, check, seed, req
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
     const escapeRestored = await cdp.waitFor(`!document.querySelector('[data-test="all-tabs-menu"]') &&
       document.activeElement?.getAttribute('data-test') === 'all-tabs-trigger'`, 500)
+    await requireClick(cdp, `document.querySelector('[data-test="all-tabs-trigger"]')`, '全部标签入口')
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+    const tabClosedMenu = await cdp.waitFor(`!document.querySelector('[data-test="all-tabs-menu"]') &&
+      document.activeElement !== document.body`, 500)
+    await requireClick(cdp, `document.querySelector('[data-test="all-tabs-trigger"]')`, '全部标签入口')
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 })
+    const shiftTabClosedMenu = await cdp.waitFor(`!document.querySelector('[data-test="all-tabs-menu"]') &&
+      document.activeElement !== document.body`, 500)
     check('全部标签菜单支持方向/Home/End、Enter/Space 与 Esc 还焦', menu.focusedFirst && endFocused &&
-      enterActivated && spaceActivated && escapeRestored, JSON.stringify({
+      enterActivated && spaceActivated && escapeRestored && tabClosedMenu && shiftTabClosedMenu, JSON.stringify({
         focusedFirst: menu.focusedFirst,
         endFocused,
         enterActivated,
         spaceActivated,
-        escapeRestored
+        escapeRestored,
+        tabClosedMenu,
+        shiftTabClosedMenu
       }))
     const beforeClose = await cdp.evaluate(`document.querySelectorAll('.tabs [role="tab"]').length`)
     await cdp.evaluate(`[...document.querySelectorAll('.tabs .tab:not(.on) .tab-x')].find(button => !button.closest('.tab')?.querySelector('.dot'))?.focus()`)
@@ -206,8 +219,10 @@ export async function verifyEditorTabs({ ROOT, openAppDatabase, check, seed, req
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
     const keyboardClosed = await cdp.waitFor(`document.querySelectorAll('.tabs [role="tab"]').length === ${beforeClose - 1}`, 500)
     const closeState = await cdp.evaluate(`({ count: document.querySelectorAll('.tabs [role="tab"]').length,
-      focused: document.activeElement?.getAttribute('aria-label'), asking: Boolean(document.querySelector('[data-test="tab-close-ask"]')) })`)
-    check('关闭按钮可由键盘实际关闭标签', beforeClose === 8 && keyboardClosed, JSON.stringify({ beforeClose, keyboardClosed, closeState }))
+      focused: document.activeElement?.id || null, active: document.querySelector('.tabs [aria-selected="true"]')?.id || null,
+      asking: Boolean(document.querySelector('[data-test="tab-close-ask"]')) })`)
+    check('关闭按钮可由键盘实际关闭标签并把焦点交给 active tab', beforeClose === 8 && keyboardClosed &&
+      closeState.focused?.startsWith('editor-tab-') && closeState.focused === closeState.active, JSON.stringify({ beforeClose, keyboardClosed, closeState }))
     check('渲染进程无异常或 console.error', cdp.consoleErrors.length === 0, cdp.consoleErrors.join(' / '))
   })
 }
