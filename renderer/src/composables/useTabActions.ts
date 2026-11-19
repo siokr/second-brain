@@ -97,7 +97,6 @@ export function useTabActions(deps: TabActionDeps): TabActions {
    * 所以先切过去、存库、再关。中间那次切换是必要的。
    */
   async function saveThenCloseTab(tabId: string): Promise<void> {
-    cancelCloseTab()
     if (tabId !== deps.activeTabId.value) {
       deps.activate(tabId)
       await wait(60)

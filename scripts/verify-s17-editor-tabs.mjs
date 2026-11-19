@@ -193,16 +193,24 @@ export async function verifyEditorTabs({ ROOT, openAppDatabase, check, seed, req
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
     const escapeRestored = await cdp.waitFor(`!document.querySelector('[data-test="all-tabs-menu"]') &&
       document.activeElement?.getAttribute('data-test') === 'all-tabs-trigger'`, 500)
+    await cdp.evaluate(`(() => {
+      const selector = 'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
+      const tabbable = [...document.querySelectorAll(selector)].filter(el => el.offsetParent !== null && !el.closest('[data-test="all-tabs-menu"]'))
+      const trigger = document.querySelector('[data-test="all-tabs-trigger"]')
+      const index = tabbable.indexOf(trigger)
+      tabbable[index + 1]?.setAttribute('data-focus-probe', 'next')
+      tabbable[index - 1]?.setAttribute('data-focus-probe', 'previous')
+    })()`)
     await requireClick(cdp, `document.querySelector('[data-test="all-tabs-trigger"]')`, '全部标签入口')
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
     const tabClosedMenu = await cdp.waitFor(`!document.querySelector('[data-test="all-tabs-menu"]') &&
-      document.activeElement !== document.body`, 500)
+      document.activeElement?.getAttribute('data-focus-probe') === 'next'`, 500)
     await requireClick(cdp, `document.querySelector('[data-test="all-tabs-trigger"]')`, '全部标签入口')
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 })
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 })
     const shiftTabClosedMenu = await cdp.waitFor(`!document.querySelector('[data-test="all-tabs-menu"]') &&
-      document.activeElement !== document.body`, 500)
+      document.activeElement?.getAttribute('data-focus-probe') === 'previous'`, 500)
     check('全部标签菜单支持方向/Home/End、Enter/Space 与 Esc 还焦', menu.focusedFirst && endFocused &&
       enterActivated && spaceActivated && escapeRestored && tabClosedMenu && shiftTabClosedMenu, JSON.stringify({
         focusedFirst: menu.focusedFirst,

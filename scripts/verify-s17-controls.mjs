@@ -261,14 +261,17 @@ async function requireInput(cdp, expression, value, label) {
 
 const selectedCase = process.argv.includes('--case')
   ? process.argv[process.argv.indexOf('--case') + 1]
-  : 'template-icons'
+  : 'all'
 
-if (!['template-icons', 'property-form', 'property-surfaces', 'editor-tabs'].includes(selectedCase)) throw new Error(`未知 S17 控件验收用例：${selectedCase}`)
-if (selectedCase === 'template-icons') await (await import('./verify-s17-template-icons.mjs')).verifyTemplateIcons({ ROOT, seed, check, click })
-else if (selectedCase === 'property-form') await verifyPropertyForm()
-else if (selectedCase === 'property-surfaces') await verifyPropertySurfaces()
-else await (await import('./verify-s17-editor-tabs.mjs')).verifyEditorTabs({
-  ROOT, openAppDatabase, check, seed, requireClick, requireInput, q
-})
+const cases = ['template-icons', 'property-form', 'property-surfaces', 'editor-tabs']
+if (selectedCase !== 'all' && !cases.includes(selectedCase)) throw new Error(`未知 S17 控件验收用例：${selectedCase}`)
+async function runCase(name) {
+  if (name === 'template-icons') await (await import('./verify-s17-template-icons.mjs')).verifyTemplateIcons({ ROOT, seed, check, click })
+  else if (name === 'property-form') await verifyPropertyForm()
+  else if (name === 'property-surfaces') await verifyPropertySurfaces()
+  else await (await import('./verify-s17-editor-tabs.mjs')).verifyEditorTabs({ ROOT, openAppDatabase, check, seed, requireClick, requireInput, q })
+}
+if (selectedCase === 'all') for (const name of cases) await runCase(name)
+else await runCase(selectedCase)
 console.log(`S17 控件验收：${passed}/${passed + failed} 项通过`)
 if (failed) process.exitCode = 1

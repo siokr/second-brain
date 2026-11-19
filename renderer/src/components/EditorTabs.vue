@@ -34,6 +34,9 @@ const allTabsMenuEl = ref<HTMLElement | null>(null)
 const allTabsOpen = ref(false)
 const menuFocusIndex = ref(0)
 const pendingCloseCount = ref<number | null>(null)
+const saveCloseEl = ref<HTMLButtonElement | null>(null)
+const closeReturnEl = ref<HTMLElement | null>(null)
+const TABBABLE_SELECTOR = 'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
 
 function labelOf(tab: EditorTab): string {
   /* 激活那条用实时标题，其它用标签里存的那份 */
@@ -65,6 +68,12 @@ watch(() => props.tabs.length, async (length) => {
   else allTabsTriggerEl.value?.focus()
 })
 
+watch(() => props.closingTabId, async (tabId) => {
+  if (!tabId) return
+  await nextTick()
+  saveCloseEl.value?.focus()
+})
+
 async function openAllTabs(): Promise<void> {
   allTabsOpen.value = true
   menuFocusIndex.value = 0
@@ -77,6 +86,15 @@ function closeAllTabs(restoreFocus = false): void {
   if (restoreFocus) void nextTick(() => allTabsTriggerEl.value?.focus())
 }
 
+function closeAllTabsToAdjacent(backward: boolean): void {
+  const tabbable = [...document.querySelectorAll<HTMLElement>(TABBABLE_SELECTOR)]
+    .filter((element) => element.offsetParent !== null && !allTabsMenuEl.value?.contains(element))
+  const triggerIndex = tabbable.indexOf(allTabsTriggerEl.value as HTMLElement)
+  const target = tabbable[triggerIndex + (backward ? -1 : 1)]
+  allTabsOpen.value = false
+  void nextTick(() => (target?.isConnected ? target : allTabsTriggerEl.value)?.focus())
+}
+
 function toggleAllTabs(): void {
   if (allTabsOpen.value) closeAllTabs(true)
   else void openAllTabs()
@@ -87,14 +105,21 @@ function activateFromMenu(tabId: string): void {
   closeAllTabs(true)
 }
 
-function requestClose(tabId: string): void {
+function requestClose(tabId: string, event?: Event): void {
   pendingCloseCount.value = props.tabs.length
+  closeReturnEl.value = event?.currentTarget as HTMLElement | null
   emit('request-close', tabId)
 }
 
 function cancelClose(): void {
   pendingCloseCount.value = null
   emit('cancel-close')
+  void nextTick(() => {
+    const target = closeReturnEl.value?.isConnected
+      ? closeReturnEl.value
+      : tabsEl.value?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+    target?.focus()
+  })
 }
 
 function onTabKeydown(event: KeyboardEvent, tabId: string): void {
@@ -137,7 +162,7 @@ function onMenuKeydown(event: KeyboardEvent): void {
     return
   } else if (event.key === 'Tab') {
     event.preventDefault()
-    closeAllTabs(true)
+    closeAllTabsToAdjacent(event.shiftKey)
     return
   } else return
   event.preventDefault()
@@ -188,9 +213,9 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
             class="btn-ghost tool-button tab-x"
             :title="`关闭 ${labelOf(tab)}`"
             :aria-label="`关闭 ${labelOf(tab)}`"
-            @click.stop="requestClose(tab.id)"
-            @keydown.enter.stop.prevent="requestClose(tab.id)"
-            @keydown.space.stop.prevent="requestClose(tab.id)"
+            @click.stop="requestClose(tab.id, $event)"
+            @keydown.enter.stop.prevent="requestClose(tab.id, $event)"
+            @keydown.space.stop.prevent="requestClose(tab.id, $event)"
           >
             <NavIcon name="close" :size="10" />
           </button>
@@ -245,11 +270,20 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
       脏标签的关闭确认：就地出现在标签栏下面，不弹模态。
       三个选项对应三种真实意图，用户不用二选一。
     -->
-    <div v-if="askingTab" class="ask" data-test="tab-close-ask">
-      <span class="ask-text">
+    <div
+      v-if="askingTab"
+      class="ask"
+      data-test="tab-close-ask"
+      role="alertdialog"
+      aria-modal="false"
+      aria-labelledby="tab-close-title"
+      aria-describedby="tab-close-description"
+    >
+      <span id="tab-close-title" class="sr-only">未保存改动</span>
+      <span id="tab-close-description" class="ask-text">
         「{{ labelOf(askingTab) }}」有未保存的改动
       </span>
-      <button type="button" class="btn-primary askbtn" data-test="tab-save-close" @click="emit('save-close', askingTab.id)">
+      <button ref="saveCloseEl" type="button" class="btn-primary askbtn" data-test="tab-save-close" @click="emit('save-close', askingTab.id)">
         保存后关闭
       </button>
       <button type="button" class="btn-danger askbtn" data-test="tab-discard-close" @click="emit('discard-close', askingTab.id)">
