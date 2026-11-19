@@ -444,6 +444,26 @@ button {
   color: var(--text);
 }
 
+/* S17：列表与编辑器共享的扁平操作带。组件以这个工作区容器可靠测量，不把窗口宽度误当可用宽度。 */
+.body {
+  container-name: workspace;
+  container-type: inline-size;
+}
+
+.flat-toolbar,
+.action-group {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 5px;
+}
+
+.flat-toolbar > *,
+.action-group > * {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 /* 危险：只在菜单里，红字 */
 .btn-danger {
   background: none;
@@ -539,6 +559,21 @@ button {
   display: flex;
   flex-direction: column;
   z-index: 60;
+}
+
+.overflow-menu {
+  min-width: 156px;
+}
+
+.overflow-menu .menu-item {
+  min-height: 30px;
+}
+
+.overflow-menu .menu-item:focus-visible {
+  outline: 1px solid var(--accent-line);
+  outline-offset: -1px;
+  background: var(--ctl-bg-hover);
+  color: var(--text);
 }
 
 .menu-item {

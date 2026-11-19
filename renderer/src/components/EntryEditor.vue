@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 条目编辑器及其属性、预览和附件检查器入口。 */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { type SecurityLevel } from '@shared/domain'
 import { renderMarkdown } from '../lib/markdown'
 import { attachmentCacheVersion, imageFilesFrom } from '../lib/clipboard-images'
@@ -94,18 +94,61 @@ function onDelete(): void {
 }
 
 const menuWrap = ref<HTMLElement | null>(null)
+const menuButton = ref<HTMLButtonElement | null>(null)
+const menuItems = ref<HTMLElement[]>([])
+
+function setMenuItem(element: unknown, index: number): void {
+  if (element instanceof HTMLElement) menuItems.value[index] = element
+}
+
+async function toggleMenu(): Promise<void> {
+  menuOpen.value = !menuOpen.value
+  if (menuOpen.value) {
+    await nextTick()
+    menuItems.value[0]?.focus()
+  }
+}
+
+function closeMenu(restoreFocus = false): void {
+  if (!menuOpen.value) return
+  if (restoreFocus) menuButton.value?.focus()
+  menuOpen.value = false
+}
+
+function onMenuKeydown(event: KeyboardEvent): void {
+  const items = menuItems.value.filter(item => item?.offsetParent)
+  const current = items.indexOf(document.activeElement as HTMLElement)
+  if (event.key === 'Tab') {
+    closeMenu()
+    return
+  }
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    closeMenu(true)
+    return
+  }
+  let next = current
+  if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = (current + 1 + items.length) % items.length
+  else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = (current - 1 + items.length) % items.length
+  else if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = items.length - 1
+  else return
+  event.preventDefault()
+  items[next]?.focus()
+}
 
 /** 点外部 / Esc 关菜单：只靠 mouseleave 在触控板与窄屏上收不起来 */
 function onDocPointerDown(event: MouseEvent): void {
   if (!menuOpen.value) return
   if (menuWrap.value?.contains(event.target as Node)) return
-  menuOpen.value = false
+  closeMenu()
 }
 
 function onDocKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape' && menuOpen.value) {
     event.stopPropagation()
-    menuOpen.value = false
+    closeMenu(true)
   }
 }
 
@@ -129,14 +172,15 @@ onBeforeUnmount(() => {
       <div class="ed-actions">
         <button type="button" class="btn-primary" data-test="editor-save" :disabled="!canSave || busy" :aria-busy="saving" @click="emit('save')">{{ saving ? '保存中…' : '保存' }}</button>
         <button type="button" class="btn-ghost branch-summary" data-test="branch-picker" :title="`选择分支（当前：${branchName || '未选'}）`" @click="emit('open-branch-picker')"><span class="bname">{{ branchName || '未选分支' }}</span></button>
-        <button type="button" class="btn-ghost property-trigger" data-test="editor-properties-toggle" title="编辑属性" aria-label="编辑属性" :aria-expanded="propertiesOpen" @click="emit('open-properties')">
-          <span class="property-summary">{{ security }}</span>
-          <NavIcon name="chevron" :size="12" />
-        </button>
-        <div class="segmented" role="group" aria-label="编辑模式">
-          <button type="button" :aria-pressed="!preview" @click="preview = false">编辑</button>
-          <button type="button" :aria-pressed="preview" @click="preview = true">预览</button>
-        </div>
+        <div class="action-group" role="group" aria-label="编辑器操作" data-test="editor-action-group">
+          <button type="button" class="btn-ghost property-trigger" data-test="editor-properties-toggle" title="编辑属性" aria-label="编辑属性" :aria-expanded="propertiesOpen" @click="emit('open-properties')">
+            <span class="property-summary">{{ security }}</span>
+            <NavIcon name="chevron" :size="12" />
+          </button>
+          <div class="segmented" role="group" aria-label="编辑模式">
+            <button type="button" :aria-pressed="!preview" @click="preview = false">编辑</button>
+            <button type="button" :aria-pressed="preview" @click="preview = true">预览</button>
+          </div>
 
         <!--
           编辑区缩放（#13）：点一下复位。倍率直接写在按钮上，
@@ -166,34 +210,38 @@ onBeforeUnmount(() => {
 
         <div ref="menuWrap" class="menu-wrap">
           <button
+            ref="menuButton"
             type="button"
             class="btn-ghost tool-button"
             title="更多"
             aria-haspopup="menu"
             :aria-expanded="menuOpen"
             data-test="editor-menu"
-            @click="menuOpen = !menuOpen"
+            @click="toggleMenu"
           >
             <NavIcon name="more" :size="14" />
           </button>
-          <div v-if="menuOpen" class="menu" role="menu">
-            <button type="button" class="menu-item" role="menuitem" @click="emit('open-templates'); menuOpen = false">
+          <div v-if="menuOpen" class="menu overflow-menu" role="menu" aria-label="更多编辑器操作" @keydown="onMenuKeydown">
+            <button :ref="(el) => setMenuItem(el, 0)" type="button" class="menu-item" role="menuitem" tabindex="-1" @click="emit('open-templates'); closeMenu()">
               <NavIcon name="pencil" :size="12" />模板管理
             </button>
             <button
               v-if="editing"
+              :ref="(el) => setMenuItem(el, 1)"
               type="button"
               class="menu-item"
               role="menuitem"
-              @click="menuOpen = false; emit('cancel')"
+              tabindex="-1"
+              @click="closeMenu(); emit('cancel')"
             >
-              取消编辑
+              <NavIcon name="close" :size="12" />取消编辑
             </button>
             <div v-if="editing" class="menu-sep" />
-            <button v-if="editing" type="button" class="menu-item danger" role="menuitem" @click="onDelete">
+            <button v-if="editing" :ref="(el) => setMenuItem(el, 2)" type="button" class="menu-item danger" role="menuitem" tabindex="-1" @click="onDelete">
               <NavIcon name="trash" :size="12" />删除条目
             </button>
           </div>
+        </div>
         </div>
       </div>
     </div>

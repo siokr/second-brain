@@ -263,13 +263,14 @@ const selectedCase = process.argv.includes('--case')
   ? process.argv[process.argv.indexOf('--case') + 1]
   : 'all'
 
-const cases = ['template-icons', 'property-form', 'property-surfaces', 'editor-tabs']
+const cases = ['template-icons', 'property-form', 'property-surfaces', 'editor-tabs', 'responsive-actions']
 if (selectedCase !== 'all' && !cases.includes(selectedCase)) throw new Error(`未知 S17 控件验收用例：${selectedCase}`)
 async function runCase(name) {
   if (name === 'template-icons') await (await import('./verify-s17-template-icons.mjs')).verifyTemplateIcons({ ROOT, seed, check, click })
   else if (name === 'property-form') await verifyPropertyForm()
   else if (name === 'property-surfaces') await verifyPropertySurfaces()
-  else await (await import('./verify-s17-editor-tabs.mjs')).verifyEditorTabs({ ROOT, openAppDatabase, check, seed, requireClick, requireInput, q })
+  else if (name === 'editor-tabs') await (await import('./verify-s17-editor-tabs.mjs')).verifyEditorTabs({ ROOT, openAppDatabase, check, seed, requireClick, requireInput, q })
+  else await (await import('./verify-s17-responsive-actions.mjs')).verifyResponsiveActions({ ROOT, seed, check, requireClick })
 }
 if (selectedCase === 'all') for (const name of cases) await runCase(name)
 else await runCase(selectedCase)

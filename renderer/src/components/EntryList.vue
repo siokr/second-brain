@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** 条目列表：侧栏卡片为默认形态，wide 形态供浮层和窄窗口使用。 */
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { Branch, Entry } from '@shared/domain'
 import { SECURITY_CLASS, SECURITY_LABEL, fieldCount, formatShortDate } from '../lib/format'
 import NavIcon from './NavIcon.vue'
@@ -46,10 +47,87 @@ function pickSort(value: string): void {
   const option = sortOptions.find(option => option.value === value)
   if (option && option.value !== props.sortKey) emit('sort', option.value)
 }
+
+const actionsMenuOpen = ref(false)
+const listArea = ref<HTMLElement | null>(null)
+const compactActions = ref(false)
+const actionsMenuWrap = ref<HTMLElement | null>(null)
+const actionsMenuButton = ref<HTMLButtonElement | null>(null)
+const actionsMenuItems = ref<HTMLElement[]>([])
+
+function setActionsMenuItem(element: unknown, index: number): void {
+  if (element instanceof HTMLElement) actionsMenuItems.value[index] = element
+}
+
+async function toggleActionsMenu(): Promise<void> {
+  actionsMenuOpen.value = !actionsMenuOpen.value
+  if (actionsMenuOpen.value) {
+    await nextTick()
+    actionsMenuItems.value[0]?.focus()
+  }
+}
+
+function closeActionsMenu(restoreFocus = false): void {
+  if (!actionsMenuOpen.value) return
+  if (restoreFocus) actionsMenuButton.value?.focus()
+  actionsMenuOpen.value = false
+}
+
+function runOverflowAction(action: 'import' | 'ai'): void {
+  closeActionsMenu()
+  if (action === 'import') emit('import')
+  else emit('ai')
+}
+
+function onActionsMenuKeydown(event: KeyboardEvent): void {
+  const items = actionsMenuItems.value.filter(Boolean)
+  const current = items.indexOf(document.activeElement as HTMLElement)
+  if (event.key === 'Tab') {
+    closeActionsMenu()
+    return
+  }
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    closeActionsMenu(true)
+    return
+  }
+  let next = current
+  if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = (current + 1 + items.length) % items.length
+  else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = (current - 1 + items.length) % items.length
+  else if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = items.length - 1
+  else return
+  event.preventDefault()
+  items[next]?.focus()
+}
+
+function onDocumentPointerDown(event: MouseEvent): void {
+  if (actionsMenuOpen.value && !actionsMenuWrap.value?.contains(event.target as Node)) closeActionsMenu()
+}
+
+let workspaceObserver: ResizeObserver | null = null
+
+onMounted(() => {
+  document.addEventListener('mousedown', onDocumentPointerDown)
+  const workspace = listArea.value?.closest<HTMLElement>('.body')
+  if (!workspace) return
+  const update = (): void => {
+    compactActions.value = workspace.getBoundingClientRect().width <= 1050
+    if (!compactActions.value) closeActionsMenu()
+  }
+  workspaceObserver = new ResizeObserver(update)
+  workspaceObserver.observe(workspace)
+  update()
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('mousedown', onDocumentPointerDown)
+  workspaceObserver?.disconnect()
+})
 </script>
 
 <template>
-  <div class="list-area" :class="variant ?? 'panel'">
+  <div ref="listArea" class="list-area" :class="variant ?? 'panel'">
     <nav v-if="path.length > 1" class="branch-path" aria-label="上级分支">
       <template v-for="(crumb, index) in path.slice(0, -1)" :key="crumb.id">
         <span v-if="index > 0" class="sep" aria-hidden="true">/</span>
@@ -80,12 +158,12 @@ function pickSort(value: string): void {
       </button>
     </div>
 
-    <div class="action-row">
-      <button type="button" class="btn-secondary action-btn" data-test="act-import" @click="emit('import')">
+    <div class="action-row flat-toolbar">
+      <button v-if="!compactActions" type="button" class="btn-secondary action-btn" data-test="act-import" @click="emit('import')">
         <NavIcon name="import" :size="13" />
         <span>导入</span>
       </button>
-      <button type="button" class="btn-secondary action-btn" data-test="act-ai" @click="emit('ai')">
+      <button v-if="!compactActions" type="button" class="btn-secondary action-btn" data-test="act-ai" @click="emit('ai')">
         <NavIcon name="ai" :size="13" />
         <span>AI 提取</span>
       </button>
@@ -93,6 +171,36 @@ function pickSort(value: string): void {
         <NavIcon name="plus" :size="13" />
         <span>新建</span>
       </button>
+      <div v-if="compactActions" ref="actionsMenuWrap" class="menu-wrap list-actions-more">
+        <button
+          ref="actionsMenuButton"
+          type="button"
+          class="btn-ghost tool-button"
+          data-test="list-actions-menu"
+          title="更多列表操作"
+          aria-label="更多列表操作"
+          aria-haspopup="menu"
+          :aria-expanded="actionsMenuOpen"
+          @click="toggleActionsMenu"
+        >
+          <NavIcon name="more" :size="14" />
+        </button>
+        <div
+          v-if="actionsMenuOpen"
+          class="menu overflow-menu"
+          data-test="list-actions-overflow"
+          role="menu"
+          aria-label="列表操作"
+          @keydown="onActionsMenuKeydown"
+        >
+          <button :ref="(el) => setActionsMenuItem(el, 0)" type="button" class="menu-item" role="menuitem" tabindex="-1" @click="runOverflowAction('import')">
+            <NavIcon name="import" :size="13" /><span>导入</span>
+          </button>
+          <button :ref="(el) => setActionsMenuItem(el, 1)" type="button" class="menu-item" role="menuitem" tabindex="-1" @click="runOverflowAction('ai')">
+            <NavIcon name="ai" :size="13" /><span>AI 提取</span>
+          </button>
+        </div>
+      </div>
     </div>
 
     <div v-if="(variant ?? 'panel') === 'panel'" class="cards">
@@ -257,6 +365,10 @@ function pickSort(value: string): void {
   padding: 6px 10px;
   border-bottom: 1px solid var(--line);
   background: var(--panel);
+}
+
+.list-actions-more {
+  flex: 0 0 auto;
 }
 
 .action-btn {
