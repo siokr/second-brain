@@ -444,12 +444,7 @@ button {
   color: var(--text);
 }
 
-/* S17：列表与编辑器共享的扁平操作带。组件以这个工作区容器可靠测量，不把窗口宽度误当可用宽度。 */
-.body {
-  container-name: workspace;
-  container-type: inline-size;
-}
-
+/* S17：列表与编辑器共享的扁平操作带。 */
 .flat-toolbar,
 .action-group {
   display: flex;

@@ -240,9 +240,21 @@ async function main(session) {
   await click(tab(SAVED_TITLE))
   await fill(editorBody, '切换标签期间保存的正文')
   await startDelayedSave()
+  const busyMore = await evaluate(`(() => {
+    const trigger = document.querySelector('[data-test="editor-menu"]')
+    trigger?.click()
+    return { disabled: trigger?.disabled, opened: Boolean(document.querySelector('[aria-label="更多编辑器操作"]')) }
+  })()`)
+  check('保存 busy 时更多入口禁用且菜单不可打开', busyMore.disabled && !busyMore.opened, JSON.stringify(busyMore))
   await click(tab(OTHER))
   check('B 不显示 A 的保存中提示', await evaluate(`${saveButton}.disabled && ${saveButton}.textContent.trim() === '保存'`))
   await finishDelayedSave()
+  const recoveredEnabled = await evaluate(`!document.querySelector('[data-test="editor-menu"]')?.disabled`)
+  await click(select('[data-test="editor-menu"]'))
+  const recoveredOpened = await waitFor(`Boolean(document.querySelector('[aria-label="更多编辑器操作"]'))`, 500)
+  await click(select('[data-test="editor-menu"]'))
+  const recoveredMore = { enabled: recoveredEnabled, opened: recoveredOpened }
+  check('保存完成后更多入口恢复可用', recoveredMore.enabled && recoveredMore.opened, JSON.stringify(recoveredMore))
   check('保存 A 成功后 B 不显示 A 的反馈', !(await evaluate(saveStatus)))
   await click(tab(SAVED_TITLE))
   check('切回 A 可看到自己的保存成功反馈', await evaluate(`${saveStatus} === '已保存'`))

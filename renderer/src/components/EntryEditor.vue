@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 条目编辑器及其属性、预览和附件检查器入口。 */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { type SecurityLevel } from '@shared/domain'
 import { renderMarkdown } from '../lib/markdown'
 import { attachmentCacheVersion, imageFilesFrom } from '../lib/clipboard-images'
@@ -89,6 +89,7 @@ function onPaste(event: ClipboardEvent): void {
 }
 
 function onDelete(): void {
+  if (props.busy) return
   menuOpen.value = false
   emit('delete')
 }
@@ -102,6 +103,7 @@ function setMenuItem(element: unknown, index: number): void {
 }
 
 async function toggleMenu(): Promise<void> {
+  if (props.busy) return
   menuOpen.value = !menuOpen.value
   if (menuOpen.value) {
     await nextTick()
@@ -138,6 +140,13 @@ function onMenuKeydown(event: KeyboardEvent): void {
   items[next]?.focus()
 }
 
+function runMenuAction(action: 'templates' | 'cancel'): void {
+  if (props.busy) return
+  closeMenu()
+  if (action === 'templates') emit('open-templates')
+  else emit('cancel')
+}
+
 /** 点外部 / Esc 关菜单：只靠 mouseleave 在触控板与窄屏上收不起来 */
 function onDocPointerDown(event: MouseEvent): void {
   if (!menuOpen.value) return
@@ -152,9 +161,18 @@ function onDocKeydown(event: KeyboardEvent): void {
   }
 }
 
-onMounted(() => {
-  document.addEventListener('mousedown', onDocPointerDown)
-  document.addEventListener('keydown', onDocKeydown)
+watch(menuOpen, (open) => {
+  if (open) {
+    document.addEventListener('mousedown', onDocPointerDown)
+    document.addEventListener('keydown', onDocKeydown)
+  } else {
+    document.removeEventListener('mousedown', onDocPointerDown)
+    document.removeEventListener('keydown', onDocKeydown)
+  }
+})
+
+watch(() => props.busy, (busy) => {
+  if (busy) closeMenu()
 })
 
 onBeforeUnmount(() => {
@@ -216,13 +234,14 @@ onBeforeUnmount(() => {
             title="更多"
             aria-haspopup="menu"
             :aria-expanded="menuOpen"
+            :disabled="busy"
             data-test="editor-menu"
             @click="toggleMenu"
           >
             <NavIcon name="more" :size="14" />
           </button>
           <div v-if="menuOpen" class="menu overflow-menu" role="menu" aria-label="更多编辑器操作" @keydown="onMenuKeydown">
-            <button :ref="(el) => setMenuItem(el, 0)" type="button" class="menu-item" role="menuitem" tabindex="-1" @click="emit('open-templates'); closeMenu()">
+            <button :ref="(el) => setMenuItem(el, 0)" type="button" class="menu-item" role="menuitem" tabindex="-1" :disabled="busy" @click="runMenuAction('templates')">
               <NavIcon name="pencil" :size="12" />模板管理
             </button>
             <button
@@ -232,12 +251,13 @@ onBeforeUnmount(() => {
               class="menu-item"
               role="menuitem"
               tabindex="-1"
-              @click="closeMenu(); emit('cancel')"
+              :disabled="busy"
+              @click="runMenuAction('cancel')"
             >
               <NavIcon name="close" :size="12" />取消编辑
             </button>
             <div v-if="editing" class="menu-sep" />
-            <button v-if="editing" :ref="(el) => setMenuItem(el, 2)" type="button" class="menu-item danger" role="menuitem" tabindex="-1" @click="onDelete">
+            <button v-if="editing" :ref="(el) => setMenuItem(el, 2)" type="button" class="menu-item danger" role="menuitem" tabindex="-1" :disabled="busy" @click="onDelete">
               <NavIcon name="trash" :size="12" />删除条目
             </button>
           </div>

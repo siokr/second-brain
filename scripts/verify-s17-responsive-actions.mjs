@@ -1,3 +1,4 @@
+import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { withElectronFixture } from './electron-ui-fixture.mjs'
 
@@ -5,13 +6,19 @@ export async function verifyResponsiveActions({ ROOT, seed, check, requireClick 
   await withElectronFixture({
     root: ROOT,
     label: 's17-responsive-actions',
+    app: join(ROOT, 'scripts/fixtures/s16-editor-main.cjs'),
+    env: ({ workspace }) => ({ SECOND_BRAIN_EDITOR_TEST_CONTROLS: workspace }),
     seed: ({ userData }) => seed(join(userData, 'second-brain.db'))
-  }, async (cdp) => {
+  }, async (cdp, { workspace }) => {
     await cdp.send('Page.enable')
     await cdp.send('Runtime.enable')
-    const resize = (width) => cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 820, deviceScaleFactor: 1, mobile: false })
-    await resize(1280)
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 960, height: 820, deviceScaleFactor: 1, mobile: false })
     if (!await cdp.waitFor(`Boolean(document.querySelector('[data-test="act-new"]'))`, 1500)) throw new Error('列表操作没有载入')
+    const setListWidth = async (width) => {
+      await cdp.evaluate(`(() => { const list = document.querySelector('.list-area'); list.style.flex = 'none'; list.style.width = '${width}px' })()`)
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    await setListWidth(320)
     const wide = await cdp.evaluate(`(() => ({
       direct: ['act-import', 'act-ai', 'act-new'].filter(id => document.querySelector('[data-test="' + id + '"]')?.offsetParent).length,
       labels: [...document.querySelectorAll('.action-row > button')].filter(el => el.offsetParent).map(el => el.textContent.trim()),
@@ -20,7 +27,7 @@ export async function verifyResponsiveActions({ ROOT, seed, check, requireClick 
       overflow: Boolean(document.querySelector('[data-test="list-actions-menu"]')?.offsetParent)
     }))()`)
 
-    await resize(960)
+    await setListWidth(240)
     await cdp.waitFor(`Boolean(document.querySelector('[data-test="list-actions-menu"]')?.offsetParent)`, 500)
     const medium = await cdp.evaluate(`(() => ({
       newText: document.querySelector('[data-test="act-new"]')?.offsetParent ? document.querySelector('[data-test="act-new"]')?.textContent.trim() : '',
@@ -32,6 +39,66 @@ export async function verifyResponsiveActions({ ROOT, seed, check, requireClick 
     }))()`)
     check('列表宽屏显示三项且新建是唯一主按钮', wide.direct === 3 && wide.labels.join(',') === '导入,AI 提取,新建' && wide.primaryCount === 1 && wide.primaryText === '新建' && !wide.overflow, JSON.stringify(wide))
     check('列表中宽仅保留文字新建且它是唯一主按钮', medium.newText === '新建' && medium.importHidden && medium.aiHidden && medium.primaryCount === 1 && medium.primaryText === '新建' && medium.overflow, JSON.stringify(medium))
+
+    const exclusivity = await cdp.evaluate(`(() => {
+      const hidden = [...document.querySelectorAll('[data-test="act-import"], [data-test="act-ai"]')]
+      const overflow = document.querySelector('[data-test="list-actions-menu"]')
+      return { hidden: hidden.every(el => !el.offsetParent), hiddenAtHitPoint: hidden.every(el => {
+        const rect = el.getBoundingClientRect()
+        return document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) !== el
+      }), overflowVisible: Boolean(overflow?.offsetParent) }
+    })()`)
+    check('容器收窄时 direct 与 overflow 互斥且隐藏项不可命中', exclusivity.hidden && exclusivity.hiddenAtHitPoint && exclusivity.overflowVisible, JSON.stringify(exclusivity))
+
+    const holdUpdate = join(workspace, 'hold-update')
+    const updatePending = join(workspace, 'update-pending')
+    await requireClick(cdp, `[...document.querySelectorAll('.cards .card')].find(el => el.textContent.includes('测试条目'))`, 'busy 验收测试条目')
+    writeFileSync(holdUpdate, '')
+    await cdp.evaluate(`(() => {
+      const body = document.querySelector('.body-input')
+      body.value += '\\n响应式 busy 验收'
+      body.dispatchEvent(new Event('input', { bubbles: true }))
+      document.querySelector('[data-test="editor-save"]').click()
+    })()`)
+    for (let attempt = 0; attempt < 80 && !existsSync(updatePending); attempt += 1) await new Promise(resolve => setTimeout(resolve, 25))
+    if (!existsSync(updatePending)) throw new Error('等待 busy 保存请求超时')
+    await requireClick(cdp, `document.querySelector('[data-test="list-actions-menu"]')`, '禁用态列表更多操作')
+    const disabledOverflow = await cdp.evaluate(`(() => {
+      const items = [...document.querySelectorAll('[data-test="list-actions-overflow"] [role="menuitem"]')]
+      items.forEach(item => item.click())
+      return { disabled: items.length === 2 && items.every(item => item.disabled), modal: Boolean(document.querySelector('.modal')) }
+    })()`)
+    check('导入不可用或 AI busy 时 overflow 项禁用且不可触发', disabledOverflow.disabled && !disabledOverflow.modal, JSON.stringify(disabledOverflow))
+    await cdp.evaluate(`document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`)
+    rmSync(holdUpdate, { force: true })
+    await cdp.waitFor(`!document.querySelector('[data-test="editor-save"]').disabled`, 1500)
+
+    await cdp.evaluate(`(() => {
+      const originalAdd = document.addEventListener.bind(document)
+      const originalRemove = document.removeEventListener.bind(document)
+      const active = new Set()
+      window.__listListenerAudit = { adds: 0, removes: 0, active, originalAdd, originalRemove }
+      document.addEventListener = (type, listener, options) => {
+        if (type === 'mousedown') { window.__listListenerAudit.adds += 1; active.add(listener) }
+        return originalAdd(type, listener, options)
+      }
+      document.removeEventListener = (type, listener, options) => {
+        if (type === 'mousedown') { window.__listListenerAudit.removes += 1; active.delete(listener) }
+        return originalRemove(type, listener, options)
+      }
+    })()`)
+    for (let index = 0; index < 2; index += 1) {
+      await requireClick(cdp, `document.querySelector('[data-test="list-actions-menu"]')`, '监听清理列表更多操作')
+      await cdp.evaluate(`document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`)
+      await cdp.waitFor(`!document.querySelector('[data-test="list-actions-overflow"]')`, 500)
+    }
+    const listenerAudit = await cdp.evaluate(`(() => {
+      const audit = window.__listListenerAudit
+      document.addEventListener = audit.originalAdd
+      document.removeEventListener = audit.originalRemove
+      return { adds: audit.adds, removes: audit.removes, active: audit.active.size }
+    })()`)
+    check('overflow 反复关闭后 document 监听无残留', listenerAudit.adds === listenerAudit.removes && listenerAudit.active === 0, JSON.stringify(listenerAudit))
 
     await requireClick(cdp, `document.querySelector('[data-test="list-actions-menu"]')`, '列表更多操作')
     const menuA11y = await cdp.evaluate(`(() => {
@@ -72,7 +139,7 @@ export async function verifyResponsiveActions({ ROOT, seed, check, requireClick 
     const aiClosed = await cdp.waitFor(`![...document.querySelectorAll('.modal h2')].some(el => el.textContent.includes('AI 提取'))`, 500)
     check('列表更多菜单操作真实触发并正规关闭导入与 AI 提取', importTriggered && importClosed && aiTriggered && aiClosed)
 
-    await resize(720)
+    await setListWidth(180)
     const narrow = await cdp.evaluate(`(() => {
       const row = document.querySelector('.action-row')?.getBoundingClientRect()
       const controls = [...document.querySelectorAll('.action-row > *')].filter(el => el.offsetParent).map(el => el.getBoundingClientRect())
@@ -84,7 +151,7 @@ export async function verifyResponsiveActions({ ROOT, seed, check, requireClick 
     })()`)
     check('窄宽列表操作不遮挡且新建是唯一主按钮', narrow.fits && narrow.primaryCount === 1 && narrow.primaryText === '新建', JSON.stringify(narrow))
 
-    await resize(1280)
+    await setListWidth(320)
     await requireClick(cdp, `[...document.querySelectorAll('.cards .card')].find(el => el.textContent.includes('测试条目'))`, '测试条目')
     const editor = await cdp.evaluate(`(() => {
       const group = document.querySelector('[data-test="editor-action-group"]')

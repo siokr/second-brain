@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 条目列表：侧栏卡片为默认形态，wide 形态供浮层和窄窗口使用。 */
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { Branch, Entry } from '@shared/domain'
 import { SECURITY_CLASS, SECURITY_LABEL, fieldCount, formatShortDate } from '../lib/format'
 import NavIcon from './NavIcon.vue'
@@ -24,6 +24,8 @@ const props = defineProps<{
    * 得给他两个能点的下一步：用 AI 起一棵树 / 手动建第一个。
    */
   branchCount?: number
+  aiDisabled?: boolean
+  importDisabled?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -49,8 +51,6 @@ function pickSort(value: string): void {
 }
 
 const actionsMenuOpen = ref(false)
-const listArea = ref<HTMLElement | null>(null)
-const compactActions = ref(false)
 const actionsMenuWrap = ref<HTMLElement | null>(null)
 const actionsMenuButton = ref<HTMLButtonElement | null>(null)
 const actionsMenuItems = ref<HTMLElement[]>([])
@@ -74,6 +74,7 @@ function closeActionsMenu(restoreFocus = false): void {
 }
 
 function runOverflowAction(action: 'import' | 'ai'): void {
+  if ((action === 'import' && props.importDisabled) || (action === 'ai' && props.aiDisabled)) return
   closeActionsMenu()
   if (action === 'import') emit('import')
   else emit('ai')
@@ -106,28 +107,17 @@ function onDocumentPointerDown(event: MouseEvent): void {
   if (actionsMenuOpen.value && !actionsMenuWrap.value?.contains(event.target as Node)) closeActionsMenu()
 }
 
-let workspaceObserver: ResizeObserver | null = null
-
-onMounted(() => {
-  document.addEventListener('mousedown', onDocumentPointerDown)
-  const workspace = listArea.value?.closest<HTMLElement>('.body')
-  if (!workspace) return
-  const update = (): void => {
-    compactActions.value = workspace.getBoundingClientRect().width <= 1050
-    if (!compactActions.value) closeActionsMenu()
-  }
-  workspaceObserver = new ResizeObserver(update)
-  workspaceObserver.observe(workspace)
-  update()
+watch(actionsMenuOpen, (open) => {
+  if (open) document.addEventListener('mousedown', onDocumentPointerDown)
+  else document.removeEventListener('mousedown', onDocumentPointerDown)
 })
 onBeforeUnmount(() => {
   document.removeEventListener('mousedown', onDocumentPointerDown)
-  workspaceObserver?.disconnect()
 })
 </script>
 
 <template>
-  <div ref="listArea" class="list-area" :class="variant ?? 'panel'">
+  <div class="list-area" :class="variant ?? 'panel'">
     <nav v-if="path.length > 1" class="branch-path" aria-label="上级分支">
       <template v-for="(crumb, index) in path.slice(0, -1)" :key="crumb.id">
         <span v-if="index > 0" class="sep" aria-hidden="true">/</span>
@@ -159,11 +149,11 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="action-row flat-toolbar">
-      <button v-if="!compactActions" type="button" class="btn-secondary action-btn" data-test="act-import" @click="emit('import')">
+      <button type="button" class="btn-secondary action-btn" data-test="act-import" :disabled="importDisabled" @click="emit('import')">
         <NavIcon name="import" :size="13" />
         <span>导入</span>
       </button>
-      <button v-if="!compactActions" type="button" class="btn-secondary action-btn" data-test="act-ai" @click="emit('ai')">
+      <button type="button" class="btn-secondary action-btn" data-test="act-ai" :disabled="aiDisabled" @click="emit('ai')">
         <NavIcon name="ai" :size="13" />
         <span>AI 提取</span>
       </button>
@@ -171,7 +161,7 @@ onBeforeUnmount(() => {
         <NavIcon name="plus" :size="13" />
         <span>新建</span>
       </button>
-      <div v-if="compactActions" ref="actionsMenuWrap" class="menu-wrap list-actions-more">
+      <div ref="actionsMenuWrap" class="menu-wrap list-actions-more">
         <button
           ref="actionsMenuButton"
           type="button"
@@ -193,10 +183,10 @@ onBeforeUnmount(() => {
           aria-label="列表操作"
           @keydown="onActionsMenuKeydown"
         >
-          <button :ref="(el) => setActionsMenuItem(el, 0)" type="button" class="menu-item" role="menuitem" tabindex="-1" @click="runOverflowAction('import')">
+          <button :ref="(el) => setActionsMenuItem(el, 0)" type="button" class="menu-item" role="menuitem" tabindex="-1" :disabled="importDisabled" @click="runOverflowAction('import')">
             <NavIcon name="import" :size="13" /><span>导入</span>
           </button>
-          <button :ref="(el) => setActionsMenuItem(el, 1)" type="button" class="menu-item" role="menuitem" tabindex="-1" @click="runOverflowAction('ai')">
+          <button :ref="(el) => setActionsMenuItem(el, 1)" type="button" class="menu-item" role="menuitem" tabindex="-1" :disabled="aiDisabled" @click="runOverflowAction('ai')">
             <NavIcon name="ai" :size="13" /><span>AI 提取</span>
           </button>
         </div>
@@ -279,6 +269,8 @@ onBeforeUnmount(() => {
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
+  container-name: entry-list;
+  container-type: inline-size;
 }
 
 .crumbs {
@@ -368,6 +360,7 @@ onBeforeUnmount(() => {
 }
 
 .list-actions-more {
+  display: none;
   flex: 0 0 auto;
 }
 
@@ -386,6 +379,17 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@container entry-list (max-width: 260px) {
+  .action-row > [data-test='act-import'],
+  .action-row > [data-test='act-ai'] {
+    display: none;
+  }
+
+  .list-actions-more {
+    display: block;
+  }
 }
 
 .cards {
