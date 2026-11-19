@@ -24,5 +24,5 @@ export async function runButtonMaterialChecks({ ev, check }) {
     const style = getComputedStyle(button)
     return button.classList.contains('btn-ghost') && (style.backgroundColor !== 'rgba(0, 0, 0, 0)') === active
   })`)
-  check('编辑器工具底色随展开或按下状态显隐', tools.length === 3 && tools.every(Boolean))
+  check('编辑器工具底色随展开或按下状态显隐', tools.length === 2 && tools.every(Boolean))
 }

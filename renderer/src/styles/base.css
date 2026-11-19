@@ -448,7 +448,9 @@ button {
 .flat-toolbar,
 .action-group {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  max-width: 100%;
   min-width: 0;
   gap: 5px;
 }
@@ -457,6 +459,10 @@ button {
 .action-group > * {
   flex-shrink: 0;
   white-space: nowrap;
+}
+
+.action-group > .menu-wrap {
+  margin-left: auto;
 }
 
 /* 危险：只在菜单里，红字 */
