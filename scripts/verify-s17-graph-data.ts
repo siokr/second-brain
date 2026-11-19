@@ -25,12 +25,19 @@ function throws(fn: () => unknown, pattern: RegExp, message: string): void {
   assert(pattern.test(caught.message), `${message}：错误信息应匹配 ${pattern}，实际 ${caught.message}`)
 }
 
+function allKeys(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(allKeys)
+  if (value === null || typeof value !== 'object') return []
+  return Object.entries(value).flatMap(([key, child]) => [key, ...allKeys(child)])
+}
+
 function main(): void {
   const dir = mkdtempSync(join(tmpdir(), 'second-brain-s17-graph-data-'))
   const dbPath = join(dir, 'second-brain.db')
   const scopeA = 'role:r1'
   const scopeB = 'role:r2'
   let branchId = ''
+  let otherBranchId = ''
 
   {
     const legacyPath = join(dir, 'legacy-v3.db')
@@ -55,15 +62,57 @@ function main(): void {
     assert(LATEST_VERSION === 4, '图偏好迁移是当前顺延后的 schema v4')
     equal(app.migration.to, 4, '新库迁移到 v4')
     equal(app.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'graph_%' ORDER BY name").all(), [{ name: 'graph_expansion' }, { name: 'graph_node_position' }], 'v4 创建两张图偏好表')
+    equal(
+      app.db.prepare('PRAGMA table_info(graph_node_position)').all<{ name: string; type: string; notnull: number; pk: number }>().map(({ name, type, notnull, pk }) => ({ name, type, notnull, pk })),
+      [
+        { name: 'scope_key', type: 'TEXT', notnull: 1, pk: 1 },
+        { name: 'layout_key', type: 'TEXT', notnull: 1, pk: 2 },
+        { name: 'node_id', type: 'TEXT', notnull: 1, pk: 3 },
+        { name: 'x', type: 'REAL', notnull: 1, pk: 0 },
+        { name: 'y', type: 'REAL', notnull: 1, pk: 0 },
+        { name: 'z', type: 'REAL', notnull: 1, pk: 0 },
+        { name: 'fixed', type: 'INTEGER', notnull: 1, pk: 0 },
+        { name: 'updated_at', type: 'INTEGER', notnull: 1, pk: 0 }
+      ],
+      'position 完整列、NOT NULL 与复合主键顺序'
+    )
+    equal(
+      app.db.prepare('PRAGMA table_info(graph_expansion)').all<{ name: string; type: string; notnull: number; pk: number }>().map(({ name, type, notnull, pk }) => ({ name, type, notnull, pk })),
+      [
+        { name: 'scope_key', type: 'TEXT', notnull: 1, pk: 1 },
+        { name: 'branch_id', type: 'TEXT', notnull: 1, pk: 2 },
+        { name: 'pinned', type: 'INTEGER', notnull: 1, pk: 0 },
+        { name: 'updated_at', type: 'INTEGER', notnull: 1, pk: 0 }
+      ],
+      'expansion 完整列、NOT NULL 与复合主键顺序'
+    )
+    const positionPk = app.db.prepare('PRAGMA index_list(graph_node_position)').all<{ name: string; origin: string }>().find((row) => row.origin === 'pk')
+    const expansionPk = app.db.prepare('PRAGMA index_list(graph_expansion)').all<{ name: string; origin: string }>().find((row) => row.origin === 'pk')
+    assert(positionPk !== undefined && expansionPk !== undefined, '两表都有 SQLite 复合主键索引')
+    equal(app.db.prepare(`PRAGMA index_info('${positionPk.name}')`).all<{ name: string }>().map((row) => row.name), ['scope_key', 'layout_key', 'node_id'], 'position PK 索引顺序')
+    equal(app.db.prepare(`PRAGMA index_info('${expansionPk.name}')`).all<{ name: string }>().map((row) => row.name), ['scope_key', 'branch_id'], 'expansion PK 索引顺序')
+    equal(
+      app.db.prepare('PRAGMA foreign_key_list(graph_expansion)').all<{ table: string; from: string; to: string; on_delete: string }>().map(({ table, from, to, on_delete }) => ({ table, from, to, on_delete })),
+      [{ table: 'branch', from: 'branch_id', to: 'id', on_delete: 'CASCADE' }],
+      'expansion branch FK 且 ON DELETE CASCADE'
+    )
+    const graphSql = app.db.prepare("SELECT group_concat(sql, ' ') AS sql FROM sqlite_master WHERE type = 'table' AND name IN ('graph_node_position', 'graph_expansion')").get<{ sql: string }>()?.sql ?? ''
+    assert(/fixed\s+IN\s*\(0,\s*1\)/iu.test(graphSql), 'position schema 含 fixed 0/1 CHECK')
+    assert(/pinned\s+IN\s*\(0,\s*1\)/iu.test(graphSql), 'expansion schema 含 pinned 0/1 CHECK')
 
     const role = app.repos.roles.create({ name: '图数据测试' })
     branchId = app.repos.branches.create({ roleId: role.id, name: '节点分支' }).id
+    otherBranchId = app.repos.branches.create({ roleId: role.id, name: '另一个节点分支' }).id
     const prefs = app.repos.graphPreferences
     prefs.upsertPosition({ scopeKey: scopeA, layoutKey: 'force-3d', nodeId: 'b1', x: 1, y: 2, z: 3, fixed: true })
     prefs.upsertPosition({ scopeKey: scopeA, layoutKey: 'force-3d', nodeId: 'b1', x: 4, y: 5, z: 6, fixed: true })
     equal(prefs.listPositions(scopeA, 'force-3d'), [{ nodeId: 'b1', x: 4, y: 5, z: 6, fixed: true }], '同 scope/layout/node upsert 覆盖')
     prefs.upsertPosition({ scopeKey: scopeB, layoutKey: 'force-3d', nodeId: 'b1', x: 7, y: 8, z: 9, fixed: true })
     equal(prefs.listPositions(scopeB, 'force-3d')[0]?.x, 7, '不同 scope 隔离')
+    prefs.upsertPosition({ scopeKey: scopeA, layoutKey: 'force-3d', nodeId: 'delete-target', x: 1, y: 1, z: 1, fixed: true })
+    prefs.upsertPosition({ scopeKey: scopeB, layoutKey: 'force-3d', nodeId: 'delete-target', x: 2, y: 2, z: 2, fixed: true })
+    assert(prefs.deletePosition(scopeA, 'force-3d', 'delete-target'), 'delete 删除目标 scope/layout/node')
+    assert(prefs.listPositions(scopeB, 'force-3d').some((item) => item.nodeId === 'delete-target'), 'delete 不影响其它 scope')
 
     prefs.upsertPosition({ scopeKey: scopeA, layoutKey: 'force-3d', nodeId: 'temporary', x: 1, y: 1, z: 1, fixed: false })
     equal(prefs.listPositions(scopeA, 'force-3d').map((item) => item.nodeId), ['b1'], 'fixed=false 的临时拖拽不落库')
@@ -73,7 +122,7 @@ function main(): void {
     prefs.upsertPosition({ scopeKey: scopeA, layoutKey: 'force-3d', nodeId: 'b', x: 4, y: 5, z: 6, fixed: true })
     equal(prefs.clearPositions(scopeA, 'force-3d'), 2, 'clear 返回删除数量')
     equal(prefs.listPositions(scopeA, 'force-3d'), [], 'clear 清空指定 scope/layout')
-    equal(prefs.listPositions(scopeB, 'force-3d').length, 1, 'clear 不影响其它 scope')
+    equal(prefs.listPositions(scopeB, 'force-3d').map((item) => item.nodeId), ['b1', 'delete-target'], 'clear 不影响其它 scope')
     app.db.prepare(
       `INSERT INTO graph_node_position
          (scope_key, layout_key, node_id, x, y, z, fixed, updated_at)
@@ -85,28 +134,45 @@ function main(): void {
       1,
       'clear 的 layout 过滤不误删其它布局数据'
     )
+    prefs.upsertPosition({ scopeKey: scopeA, layoutKey: 'force-3d', nodeId: 'persisted-position', x: 10, y: 20, z: 30, fixed: true })
+    equal(prefs.listPositions(scopeA, 'force-3d').map((item) => item.nodeId), ['persisted-position'], 'layout 隔离：force-3d 不读其它 layout')
 
     prefs.setExpanded(scopeA, branchId, true)
     equal(prefs.listExpanded(scopeA), [branchId], '固定展开写入')
+    prefs.setExpanded(scopeB, branchId, true)
+    equal(prefs.listExpanded(scopeB), [branchId], '固定展开不同 scope 隔离')
+    prefs.setExpanded(scopeA, otherBranchId, true)
+    equal(prefs.listExpanded(scopeB), [branchId], 'expansion 查询严格按 scope 过滤')
+    prefs.setExpanded(scopeA, otherBranchId, false)
     for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
       throws(() => prefs.upsertPosition({ scopeKey: scopeA, layoutKey: 'force-3d', nodeId: 'bad', x: bad, y: 0, z: 0, fixed: true }), /有限|finite/i, '非有限坐标拒绝')
     }
     throws(() => prefs.listPositions(scopeA, 'tree-vertical' as 'force-3d'), /layout/i, '结构布局不得读写固定坐标')
     throws(() => prefs.clearPositions('role:', 'force-3d'), /scope/i, '非法 scope 拒绝')
     throws(() => prefs.deletePosition(scopeA, 'force-3d', '   '), /node/i, '空 node id 拒绝')
+    throws(
+      () => prefs.upsertPosition({ scopeKey: scopeA, layoutKey: 'force-3d', nodeId: 'bad-fixed', x: 0, y: 0, z: 0, fixed: 'true' as unknown as boolean }),
+      /boolean/i,
+      'fixed 必须是 runtime boolean'
+    )
+    throws(() => prefs.setExpanded(scopeA, branchId, 1 as unknown as boolean), /boolean/i, 'pinned 必须是 runtime boolean')
 
     const ordinaryJson = renderJson(collectExport({ repos: app.repos, vaultLocked: false, scope: { kind: 'all' }, appVersion: 'test' }))
-    assert(!ordinaryJson.includes('graphPositions'), '普通 JSON 导出不含 graphPositions')
-    assert(!ordinaryJson.includes('expansion'), '普通 JSON 导出不含 expansion')
+    const parsedExport = JSON.parse(ordinaryJson) as unknown
+    const exportKeys = allKeys(parsedExport)
+    assert(!exportKeys.some((key) => ['graphPositions', 'graphExpansion', 'expansion'].includes(key)), '普通 JSON 导出结构不含图偏好字段')
+    assert(!JSON.stringify(parsedExport).includes(scopeA) && !JSON.stringify(parsedExport).includes('persisted-position'), '普通 JSON 导出值不含图偏好 scope/node')
     app.close()
   }
 
   {
     const reopened = openAppDatabase(dbPath)
     equal(reopened.migration.applied, [], 'reopen 不重复迁移')
+    equal(reopened.repos.graphPreferences.listPositions(scopeA, 'force-3d'), [{ nodeId: 'persisted-position', x: 10, y: 20, z: 30, fixed: true }], '固定位置跨重启保留')
     equal(reopened.repos.graphPreferences.listExpanded(scopeA), [branchId], '固定展开跨重启保留')
     reopened.repos.graphPreferences.setExpanded(scopeA, branchId, false)
     equal(reopened.repos.graphPreferences.listExpanded(scopeA), [], '取消固定展开删除偏好')
+    equal(reopened.repos.graphPreferences.listExpanded(scopeB), [branchId], '取消固定展开不影响其它 scope')
     reopened.repos.graphPreferences.setExpanded(scopeA, branchId, true)
 
     const backup = backupAndVerify({ db: reopened.db, sourcePath: dbPath, backupsRoot: join(dir, 'backups') })

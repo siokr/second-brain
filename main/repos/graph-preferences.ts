@@ -60,6 +60,11 @@ function finite(value: number): number {
   return value
 }
 
+function boolean(value: unknown, label: string): boolean {
+  if (typeof value !== 'boolean') throw new Error(`graph ${label} must be boolean`)
+  return value
+}
+
 function changed(statement: Statement, params: Parameters<Statement['run']>[0]): boolean {
   return statement.run(params).changes > 0
 }
@@ -102,13 +107,14 @@ export function createGraphPreferencesRepository(db: Database, now: () => number
     },
 
     upsertPosition(input) {
+      const fixed = boolean(input.fixed, 'fixed')
       const scope = scopeKey(input.scopeKey)
       const layout = layoutKey(input.layoutKey)
       const nodeId = validToken(input.nodeId, 'node')
       const x = finite(input.x)
       const y = finite(input.y)
       const z = finite(input.z)
-      if (!input.fixed) return
+      if (!fixed) return
       upsertPosition.run({ scopeKey: scope, layoutKey: layout, nodeId, x, y, z, updatedAt: now() })
     },
 
@@ -127,8 +133,9 @@ export function createGraphPreferencesRepository(db: Database, now: () => number
     },
 
     setExpanded(scope, branchId, pinned) {
+      const expanded = boolean(pinned, 'pinned')
       const base = { scopeKey: scopeKey(scope), branchId: validToken(branchId, 'branch') }
-      if (pinned) upsertExpanded.run({ ...base, updatedAt: now() })
+      if (expanded) upsertExpanded.run({ ...base, updatedAt: now() })
       else deleteExpanded.run(base)
     }
   }
