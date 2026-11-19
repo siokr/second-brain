@@ -15,6 +15,8 @@ export async function verifyResponsiveActions({ ROOT, seed, check, requireClick 
     const wide = await cdp.evaluate(`(() => ({
       direct: ['act-import', 'act-ai', 'act-new'].filter(id => document.querySelector('[data-test="' + id + '"]')?.offsetParent).length,
       labels: [...document.querySelectorAll('.action-row > button')].filter(el => el.offsetParent).map(el => el.textContent.trim()),
+      primaryCount: document.querySelectorAll('.action-row .btn-primary').length,
+      primaryText: document.querySelector('.action-row .btn-primary')?.textContent.trim(),
       overflow: Boolean(document.querySelector('[data-test="list-actions-menu"]')?.offsetParent)
     }))()`)
 
@@ -24,10 +26,12 @@ export async function verifyResponsiveActions({ ROOT, seed, check, requireClick 
       newText: document.querySelector('[data-test="act-new"]')?.offsetParent ? document.querySelector('[data-test="act-new"]')?.textContent.trim() : '',
       importHidden: !document.querySelector('[data-test="act-import"]')?.offsetParent,
       aiHidden: !document.querySelector('[data-test="act-ai"]')?.offsetParent,
+      primaryCount: document.querySelectorAll('.action-row .btn-primary').length,
+      primaryText: document.querySelector('.action-row .btn-primary')?.textContent.trim(),
       overflow: Boolean(document.querySelector('[data-test="list-actions-menu"]')?.offsetParent)
     }))()`)
-    check('列表宽屏显示导入、AI 提取与新建', wide.direct === 3 && wide.labels.join(',') === '导入,AI 提取,新建' && !wide.overflow, JSON.stringify(wide))
-    check('列表中宽仅保留文字新建并提供更多菜单', medium.newText === '新建' && medium.importHidden && medium.aiHidden && medium.overflow, JSON.stringify(medium))
+    check('列表宽屏显示三项且新建是唯一主按钮', wide.direct === 3 && wide.labels.join(',') === '导入,AI 提取,新建' && wide.primaryCount === 1 && wide.primaryText === '新建' && !wide.overflow, JSON.stringify(wide))
+    check('列表中宽仅保留文字新建且它是唯一主按钮', medium.newText === '新建' && medium.importHidden && medium.aiHidden && medium.primaryCount === 1 && medium.primaryText === '新建' && medium.overflow, JSON.stringify(medium))
 
     await requireClick(cdp, `document.querySelector('[data-test="list-actions-menu"]')`, '列表更多操作')
     const menuA11y = await cdp.evaluate(`(() => {
@@ -60,18 +64,25 @@ export async function verifyResponsiveActions({ ROOT, seed, check, requireClick 
     await requireClick(cdp, `[...document.querySelectorAll('[data-test="list-actions-overflow"] [role="menuitem"]')].find(el => el.textContent.includes('导入'))`, '菜单导入')
     const importTriggered = await cdp.waitFor(`[...document.querySelectorAll('.modal h2')].some(el => el.textContent.includes('批量导入'))`, 500)
     await requireClick(cdp, `[...document.querySelectorAll('.modal [aria-label="关闭"]')].find(el => el.offsetParent)`, '导入关闭')
+    const importClosed = await cdp.waitFor(`![...document.querySelectorAll('.modal h2')].some(el => el.textContent.includes('批量导入'))`, 500)
     await requireClick(cdp, `document.querySelector('[data-test="list-actions-menu"]')`, '列表更多操作')
     await requireClick(cdp, `[...document.querySelectorAll('[data-test="list-actions-overflow"] [role="menuitem"]')].find(el => el.textContent.includes('AI 提取'))`, '菜单 AI 提取')
     const aiTriggered = await cdp.waitFor(`[...document.querySelectorAll('.modal h2')].some(el => el.textContent.includes('AI 提取'))`, 500)
-    check('列表更多菜单操作真实触发导入与 AI 提取', importTriggered && aiTriggered)
+    await requireClick(cdp, `[...document.querySelectorAll('.modal [aria-label="关闭"]')].find(el => el.offsetParent)`, 'AI 提取关闭')
+    const aiClosed = await cdp.waitFor(`![...document.querySelectorAll('.modal h2')].some(el => el.textContent.includes('AI 提取'))`, 500)
+    check('列表更多菜单操作真实触发并正规关闭导入与 AI 提取', importTriggered && importClosed && aiTriggered && aiClosed)
 
     await resize(720)
     const narrow = await cdp.evaluate(`(() => {
       const row = document.querySelector('.action-row')?.getBoundingClientRect()
       const controls = [...document.querySelectorAll('.action-row > *')].filter(el => el.offsetParent).map(el => el.getBoundingClientRect())
-      return Boolean(row) && controls.every(rect => rect.left >= row.left && rect.right <= row.right) && controls.every((rect, index) => index === 0 || rect.left >= controls[index - 1].right)
+      return {
+        fits: Boolean(row) && controls.every(rect => rect.left >= row.left && rect.right <= row.right) && controls.every((rect, index) => index === 0 || rect.left >= controls[index - 1].right),
+        primaryCount: document.querySelectorAll('.action-row .btn-primary').length,
+        primaryText: document.querySelector('.action-row .btn-primary')?.textContent.trim()
+      }
     })()`)
-    check('窄宽列表操作不遮挡或溢出', narrow)
+    check('窄宽列表操作不遮挡且新建是唯一主按钮', narrow.fits && narrow.primaryCount === 1 && narrow.primaryText === '新建', JSON.stringify(narrow))
 
     await resize(1280)
     await requireClick(cdp, `[...document.querySelectorAll('.cards .card')].find(el => el.textContent.includes('测试条目'))`, '测试条目')

@@ -167,7 +167,7 @@ onBeforeUnmount(() => {
         <NavIcon name="ai" :size="13" />
         <span>AI 提取</span>
       </button>
-      <button type="button" class="action-btn" :class="entries.length ? 'btn-primary' : 'btn-secondary'" data-test="act-new" @click="emit('new')">
+      <button type="button" class="btn-primary action-btn" data-test="act-new" @click="emit('new')">
         <NavIcon name="plus" :size="13" />
         <span>新建</span>
       </button>
