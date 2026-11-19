@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const prototypeUrl = new URL('./prototypes/s17-force-graph.mjs', import.meta.url)
-const prototypePath = fileURLToPath(prototypeUrl)
+const prototypePath = process.env.S17_GRAPH_PROTOTYPE ?? fileURLToPath(prototypeUrl)
 const electronPath = fileURLToPath(new URL('../node_modules/electron/dist/electron.exe', import.meta.url))
 
 if (!existsSync(prototypePath)) {
@@ -51,8 +51,9 @@ async function runProbe(mode) {
 const normal = await runProbe('normal')
 const fallback = await runProbe('forced-fallback')
 
-assert.equal(fallback.result.contextLostHandled, true, 'forced fallback handler must run')
-assert.equal(fallback.result.fallback, 'forced', 'forced fallback must be reported explicitly')
+assert.equal(fallback.result.webgl, false, 'CHECK_FALLBACK: forced unavailable path must not create WebGL')
+assert.equal(fallback.result.contextLostHandled, true, 'CHECK_FALLBACK: capability fallback handler must run')
+assert.equal(fallback.result.fallback, 'webgl-unavailable', 'CHECK_FALLBACK: unavailable context must be diagnosed')
 
 if (!normal.result.webgl) {
   console.error('BLOCKED: real WebGL is unavailable; forced fallback passed but cannot substitute for the normal path')
@@ -60,10 +61,16 @@ if (!normal.result.webgl) {
   process.exitCode = 2
 } else {
   assert.equal(normal.code, 0, normal.stderr)
+  assert.equal(normal.result.nodeCount, 100, 'CHECK_NODE_COUNT: scene must contain 100 nodes')
+  assert.equal(normal.result.edgeCount, 180, 'CHECK_EDGE_COUNT: scene must contain 180 edges')
   assert.ok(normal.result.renderedPixels > 0, 'scene must render non-background pixels')
-  assert.equal(normal.result.pickedNode, 'node-0', 'raycaster must pick the known node')
-  assert.equal(normal.result.dragMovedNode, true, 'simulated drag must move node-0')
-  assert.equal(normal.result.contextLostHandled, true, 'context loss must invoke fallback handler')
+  assert.equal(normal.result.pickedNode, 'node-0', 'CHECK_DRAG: pointerdown raycast must pick node-0')
+  assert.equal(normal.result.dragMovedNode, true, 'CHECK_DRAG: pointer events must move node-0')
+  assert.equal(normal.result.dragRenderChanged, true, 'CHECK_DRAG: pointer move must update rendered pixels')
+  assert.equal(normal.result.contextLostHandled, true, 'CHECK_CONTEXT_LOSS: actual event must invoke fallback handler')
+  assert.equal(normal.result.fallback, 'context-lost', 'CHECK_CONTEXT_LOSS: actual loss must be observed')
+  assert.equal(normal.result.simulationStopped, true, 'CHECK_CLEANUP: simulation must stop')
+  assert.equal(normal.result.activeRaf, 0, 'CHECK_CLEANUP: no RAF may remain')
   console.log('PASS s17 graph stack')
   console.log(JSON.stringify({ normal: normal.result, fallback: fallback.result }, null, 2))
 }
