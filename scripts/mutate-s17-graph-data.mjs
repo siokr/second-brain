@@ -17,7 +17,9 @@ function run(command, args, cwd = ROOT) {
 function runVerify(root) {
   const compiled = run(process.execPath, [resolve(root, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.verify.json'], root)
   if (!compiled.ok) return compiled
-  return run(process.execPath, ['--disable-warning=ExperimentalWarning', 'out/verify/scripts/verify-s17-graph-data.js'], root)
+  const data = run(process.execPath, ['--disable-warning=ExperimentalWarning', 'out/verify/scripts/verify-s17-graph-data.js'], root)
+  if (!data.ok) return data
+  return run(process.execPath, ['--disable-warning=ExperimentalWarning', 'out/verify/scripts/verify-s17-graph-race.js'], root)
 }
 
 const mutations = [
@@ -48,27 +50,39 @@ const mutations = [
     expect: 'nonfinite 拒绝且归一为安全错误'
   },
   {
-    id: 'ipc-node-scope', file: 'main/ipc/graph.ts',
-    from: "      if (!graph.nodes.some((node) => node.id === nodeId)) throw new Error('unknown node')",
-    to: "      void graph",
-    expect: 'unknown node 拒绝且归一为安全错误'
-  },
-  {
-    id: 'ipc-branch-scope', file: 'main/ipc/graph.ts',
-    from: "      if (!activeBranches(repos, scoped.model).some((branch) => branch.id === branchId)) throw new Error('branch outside scope')",
-    to: "      void activeBranches",
-    expect: 'active branch 仍必须属于目标 scope'
-  },
-  {
     id: 'ipc-clear-scope', file: 'main/ipc/graph.ts',
     from: "repos.graphPreferences.clearPositions(scoped.key, 'force-3d')",
     to: "repos.graphPreferences.clearPositions(scoped.key === 'all' ? scoped.key : 'all', 'force-3d')",
-    expect: 'clear 不影响 all scope'
+    expect: 'clear 只清目标 scope 的 force-3d'
+  },
+  {
+    id: 'ipc-visible-position-filter', file: 'main/ipc/graph.ts',
+    from: '.filter((position) => visibleNodeIds.has(position.nodeId))',
+    to: '.filter((position) => visibleNodeIds.has(position.nodeId) || true)',
+    expect: 'query positions 只返回本次 graph.nodes 可见节点'
+  },
+  {
+    id: 'position-write-transaction', file: 'main/repos/graph-preferences.ts',
+    from: "      db.transaction(() => {\n        requireActiveNode(scope, nodeId)\n        upsertPosition.run({ scopeKey: scope, layoutKey: layout, nodeId, x, y, z, updatedAt: now() })\n      })",
+    to: "      requireActiveNode(scope, nodeId)\n      upsertPosition.run({ scopeKey: scope, layoutKey: layout, nodeId, x, y, z, updatedAt: now() })",
+    expect: '等待第二连接尝试写锁超时'
+  },
+  {
+    id: 'position-active-scope-guard', file: 'main/repos/graph-preferences.ts',
+    from: "    if (!statement.get(params)) throw new Error(`active graph node not found in scope: ${nodeId}`)",
+    to: "    if (!statement && params.nodeId === nodeId) throw new Error(`active graph node not found in scope: ${nodeId}`)",
+    expect: 'position repo 在写事务内拒绝不存在节点'
+  },
+  {
+    id: 'expansion-write-transaction', file: 'main/repos/graph-preferences.ts',
+    from: "      db.transaction(() => {\n        if (!activeBranch.get({ branchId: base.branchId, scopeRoleId: scopeRoleId(base.scopeKey) })) {\n          throw new Error(`active branch not found in scope: ${base.branchId}`)\n        }\n        if (expanded) upsertExpanded.run({ ...base, updatedAt: now() })\n        else deleteExpanded.run(base)\n      })",
+    to: "      if (!activeBranch.get({ branchId: base.branchId, scopeRoleId: scopeRoleId(base.scopeKey) })) {\n        throw new Error(`active branch not found in scope: ${base.branchId}`)\n      }\n      if (expanded) upsertExpanded.run({ ...base, updatedAt: now() })\n      else deleteExpanded.run(base)",
+    expect: '等待第二连接尝试写锁超时'
   },
   {
     id: 'active-branch-write-guard', file: 'main/repos/graph-preferences.ts',
-    from: '      if (!activeBranch.get({ branchId: base.branchId })) throw new Error(`active branch not found: ${base.branchId}`)',
-    to: '      void activeBranch', expect: '软删分支拒绝重新固定展开'
+    from: '        if (!activeBranch.get({ branchId: base.branchId, scopeRoleId: scopeRoleId(base.scopeKey) })) {',
+    to: '        if (!activeBranch && false) {', expect: '软删分支拒绝重新固定展开'
   },
   {
     id: 'soft-delete-expansion-cleanup', file: 'main/repos/branches.ts',

@@ -50,6 +50,16 @@ function scopeKey(value: string): string {
   return value
 }
 
+function scopeRoleId(scope: string): string | null {
+  return scope === 'all' ? null : scope.slice('role:'.length)
+}
+
+function semanticNode(value: string): { kind: 'role' | 'branch' | 'entry'; id: string } {
+  const match = /^(role|branch|entry):([^:\s]+)$/u.exec(validToken(value, 'node'))
+  if (!match) throw new Error('invalid graph node')
+  return { kind: match[1] as 'role' | 'branch' | 'entry', id: match[2] }
+}
+
 function layoutKey(value: string): GraphLayoutKey {
   if (value !== 'force-3d') throw new Error('invalid graph layout')
   return value
@@ -103,7 +113,34 @@ export function createGraphPreferencesRepository(db: Database, now: () => number
   const deleteExpanded = db.prepare(
     'DELETE FROM graph_expansion WHERE scope_key = :scopeKey AND branch_id = :branchId'
   )
-  const activeBranch = db.prepare('SELECT 1 AS active FROM branch WHERE id = :branchId AND deleted_at IS NULL')
+  const activeBranch = db.prepare(
+    `SELECT 1 AS active FROM branch
+      WHERE id = :branchId AND deleted_at IS NULL
+        AND (:scopeRoleId IS NULL OR role_id = :scopeRoleId)`
+  )
+  const activeRoleNode = db.prepare(
+    `SELECT 1 AS active FROM role
+      WHERE id = :nodeId AND deleted_at IS NULL
+        AND (:scopeRoleId IS NULL OR id = :scopeRoleId)`
+  )
+  const activeBranchNode = db.prepare(
+    `SELECT 1 AS active FROM branch
+      WHERE id = :nodeId AND deleted_at IS NULL
+        AND (:scopeRoleId IS NULL OR role_id = :scopeRoleId)`
+  )
+  const activeEntryNode = db.prepare(
+    `SELECT 1 AS active
+       FROM entry JOIN branch ON branch.id = entry.primary_branch_id
+      WHERE entry.id = :nodeId AND entry.deleted_at IS NULL AND branch.deleted_at IS NULL
+        AND (:scopeRoleId IS NULL OR branch.role_id = :scopeRoleId)`
+  )
+
+  function requireActiveNode(scope: string, nodeId: string): void {
+    const node = semanticNode(nodeId)
+    const params = { nodeId: node.id, scopeRoleId: scopeRoleId(scope) }
+    const statement = node.kind === 'role' ? activeRoleNode : node.kind === 'branch' ? activeBranchNode : activeEntryNode
+    if (!statement.get(params)) throw new Error(`active graph node not found in scope: ${nodeId}`)
+  }
 
   return {
     listPositions(scope, layout) {
@@ -120,7 +157,10 @@ export function createGraphPreferencesRepository(db: Database, now: () => number
       const y = finite(input.y)
       const z = finite(input.z)
       if (!fixed) return
-      upsertPosition.run({ scopeKey: scope, layoutKey: layout, nodeId, x, y, z, updatedAt: now() })
+      db.transaction(() => {
+        requireActiveNode(scope, nodeId)
+        upsertPosition.run({ scopeKey: scope, layoutKey: layout, nodeId, x, y, z, updatedAt: now() })
+      })
     },
 
     deletePosition(scope, layout, nodeId) {
@@ -140,9 +180,13 @@ export function createGraphPreferencesRepository(db: Database, now: () => number
     setExpanded(scope, branchId, pinned) {
       const expanded = boolean(pinned, 'pinned')
       const base = { scopeKey: scopeKey(scope), branchId: validToken(branchId, 'branch') }
-      if (!activeBranch.get({ branchId: base.branchId })) throw new Error(`active branch not found: ${base.branchId}`)
-      if (expanded) upsertExpanded.run({ ...base, updatedAt: now() })
-      else deleteExpanded.run(base)
+      db.transaction(() => {
+        if (!activeBranch.get({ branchId: base.branchId, scopeRoleId: scopeRoleId(base.scopeKey) })) {
+          throw new Error(`active branch not found in scope: ${base.branchId}`)
+        }
+        if (expanded) upsertExpanded.run({ ...base, updatedAt: now() })
+        else deleteExpanded.run(base)
+      })
     }
   }
 }

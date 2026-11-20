@@ -70,7 +70,10 @@ export function registerGraphIpc(options: GraphIpcOptions, registrar: GraphIpcRe
       const graph = buildGraphView({ repos, vaultLocked: options.isVaultLocked(), scope: parsed.graphScope, expandedBranchIds,
         showParentEdges: parsed.input.showParentEdges, showReferenceEdges: parsed.input.showReferenceEdges,
         query: parsed.input.query, focusNodeId: parsed.input.focusNodeId, hops: parsed.input.hops })
-      return { ok: true, graph, positions: repos.graphPreferences.listPositions(parsed.input.scopeKey, 'force-3d') }
+      const visibleNodeIds = new Set(graph.nodes.map((node) => node.id))
+      const positions = repos.graphPreferences.listPositions(parsed.input.scopeKey, 'force-3d')
+        .filter((position) => visibleNodeIds.has(position.nodeId))
+      return { ok: true, graph, positions }
     })
   })
   registrar.handle(IPC.GRAPH_SAVE_POSITION, async (_event, value): Promise<GraphWriteOutcome> => {
