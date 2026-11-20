@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, toRef } from 'vue'
+import { computed, ref, toRef, watch } from 'vue'
 import type { SemanticGraphNodeView } from '@shared/graph-semantic'
 import ForceGraph2D from '../graph/ForceGraph2D.vue'
 import GraphInspector from '../graph/GraphInspector.vue'
@@ -13,7 +13,8 @@ const state = useGraphState(toRef(props, 'activeRoleId'))
 const webglAvailable = (() => { const canvas = document.createElement('canvas'); return Boolean(canvas.getContext('webgl2') || canvas.getContext('webgl')) })()
 const searchIndex = ref(-1)
 const searchResults = computed(() => state.ui.value.query ? state.nodes.value.slice(0, 8) : [])
-const selectedBranchId = computed(() => state.selection.value?.kind === 'node' && state.selection.value.value.kind === 'branch' ? state.selection.value.value.sourceId : '')
+const selectedNode = computed(() => state.selection.value?.kind === 'node' ? state.nodes.value.find(node => node.id === state.selection.value?.id) ?? null : null)
+const selectedBranchId = computed(() => selectedNode.value?.kind === 'branch' ? selectedNode.value.sourceId : '')
 const selectedExpanded = computed(() => state.temporaryExpanded.value.has(selectedBranchId.value) || state.pinnedExpanded.value.has(selectedBranchId.value))
 const selectedPinned = computed(() => state.pinnedExpanded.value.has(selectedBranchId.value))
 function select(value: GraphSelection): void { state.selection.value = value }
@@ -24,8 +25,9 @@ function openNode(node: SemanticGraphNodeView): void {
 function searchKey(event: KeyboardEvent): void {
   if (!searchResults.value.length) return
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); searchIndex.value = (searchIndex.value + (event.key === 'ArrowDown' ? 1 : -1) + searchResults.value.length) % searchResults.value.length }
-  if (event.key === 'Enter' && searchIndex.value >= 0) { event.preventDefault(); state.selection.value = { kind: 'node', value: searchResults.value[searchIndex.value]! } }
+  if (event.key === 'Enter' && searchIndex.value >= 0) { const target = searchResults.value[searchIndex.value]; if (target) { event.preventDefault(); state.selection.value = { kind: 'node', id: target.id } } }
 }
+watch([() => state.ui.value.query, searchResults], () => { searchIndex.value = searchResults.value.length ? Math.min(Math.max(searchIndex.value, 0), searchResults.value.length - 1) : -1 })
 const scopeOptions = [{ value: 'current', label: '当前角色' }, { value: 'all', label: '全部角色' }]
 const hopOptions = [{ value: '0', label: '全部' }, { value: '1', label: '1 跳' }, { value: '2', label: '2 跳' }]
 const sizeOptions = [{ value: 'compact', label: '小' }, { value: 'normal', label: '中' }, { value: 'large', label: '大' }]
@@ -39,7 +41,7 @@ const appearanceOptions = [{ value: 'dark', label: '深色' }, { value: 'paper',
     <header class="toolbar">
       <div class="title"><h3>关系视图</h3><span>{{ state.nodes.value.length }} 点 · {{ state.edges.value.length }} 线</span></div>
       <label>范围<SelectField v-model="state.ui.value.scope" :options="scopeOptions" aria-label="图范围" /></label>
-      <label class="search">搜索<span><input v-model="state.ui.value.query" type="search" placeholder="标题或分支…" @keydown="searchKey" /><ul v-if="searchResults.length"><li v-for="(node,index) in searchResults" :key="node.id"><button type="button" :class="{ on:index===searchIndex }" @click="state.selection.value={kind:'node',value:node}">{{ node.locked && node.kind === 'entry' ? '匿名加密条目' : node.label }}</button></li></ul></span></label>
+      <label class="search">搜索<span><input v-model="state.ui.value.query" type="search" placeholder="标题或分支…" @keydown="searchKey" /><ul v-if="searchResults.length"><li v-for="(node,index) in searchResults" :key="node.id"><button type="button" :class="{ on:index===searchIndex }" @click="state.selection.value={kind:'node',id:node.id}">{{ node.locked && node.kind === 'entry' ? '匿名加密条目' : node.label }}</button></li></ul></span></label>
       <label>邻接<SelectField :model-value="String(state.ui.value.hops)" :options="hopOptions" aria-label="邻接跳数" @update:model-value="state.ui.value.hops = Number($event) as 0 | 1 | 2" /></label>
       <label><input v-model="state.ui.value.showParentEdges" data-test="show-parent" type="checkbox" />父子</label>
       <label><input v-model="state.ui.value.showReferenceEdges" data-test="show-reference" type="checkbox" />引用</label>
@@ -57,7 +59,7 @@ const appearanceOptions = [{ value: 'dark', label: '深色' }, { value: 'paper',
       <ForceGraph2D v-else :nodes="state.nodes.value" :edges="state.edges.value" :positions="state.positions.value"
         :selection="state.selection.value" :node-size="state.ui.value.nodeSize" :theme="state.ui.value.theme" :camera="state.ui.value.camera" :appearance="state.ui.value.appearance"
         @select="select" @open-node="openNode" @update:camera="state.ui.value.camera=$event" />
-      <GraphInspector :selection="state.selection.value" :nodes="state.nodes.value" :expanded="selectedExpanded" :pinned="selectedPinned" @open-branch="emit('open-branch', $event)"
+      <GraphInspector :selection="state.selection.value" :nodes="state.nodes.value" :edges="state.edges.value" :expanded="selectedExpanded" :pinned="selectedPinned" @open-branch="emit('open-branch', $event)"
         @open-entry="(entryId, branchId) => emit('open-entry', entryId, branchId)" @expand="state.setTemporary($event,true)" @collapse="state.setTemporary($event,false)" @pin="state.setPinned" />
     </div>
   </section>

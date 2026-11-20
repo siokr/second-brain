@@ -85,7 +85,7 @@ function draw(): void {
   ctx.save(); ctx.translate(transform.x, transform.y); ctx.scale(transform.k, transform.k)
   for (const edge of props.edges) {
     const a = pointById.get(edge.source), b = pointById.get(edge.target); if (!a || !b) continue
-    const selected = props.selection?.kind === 'edge' && props.selection.value.id === edge.id
+    const selected = props.selection?.kind === 'edge' && props.selection.id === edge.id
     ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y)
     ctx.strokeStyle = selected ? (props.appearance === 'paper' ? '#17191f' : '#ffffff') : edge.kind === 'parent' ? '#687080' : '#8064c8'
     ctx.globalAlpha = selected ? 1 : .62; ctx.lineWidth = (selected ? 3 : edge.kind === 'parent' ? 1 : 1 + (edge.weight ?? .5) * 2) / transform.k
@@ -93,7 +93,7 @@ function draw(): void {
   }
   ctx.setLineDash([]); ctx.globalAlpha = 1
   for (const point of points) {
-    const selected = props.selection?.kind === 'node' && props.selection.value.id === point.id
+    const selected = props.selection?.kind === 'node' && props.selection.id === point.id
     ctx.beginPath(); ctx.arc(point.x, point.y, (radius() + (selected ? 3 : 0)) / transform.k, 0, Math.PI * 2)
     ctx.fillStyle = palette(point); ctx.fill()
     if (selected) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 / transform.k; ctx.stroke() }
@@ -134,9 +134,9 @@ function hitEdge(x: number, y: number): SemanticGraphEdgeView | undefined {
 function pointerDown(event: PointerEvent): void {
   const p = graphPoint(event), point = hitNode(p.x, p.y)
   action = { mode: point ? 'node' : 'pan', point, x: event.clientX, y: event.clientY, moved: false }
-  canvas.value?.setPointerCapture(event.pointerId)
-  if (point) { point.fixed = true; emit('select', { kind: 'node', value: point }) }
-  else { const edge = hitEdge(p.x, p.y); emit('select', edge ? { kind: 'edge', value: edge } : null) }
+  try { canvas.value?.setPointerCapture(event.pointerId) } catch { /* synthetic/retargeted pointer */ }
+  if (point) { point.fixed = true; if (canvas.value) canvas.value.dataset.graphHit = `node:${point.id}`; emit('select', { kind: 'node', id: point.id }) }
+  else { const edge = hitEdge(p.x, p.y); if (canvas.value) canvas.value.dataset.graphHit = edge ? `edge:${edge.id}` : 'none'; emit('select', edge ? { kind: 'edge', id: edge.id } : null) }
   wake()
 }
 function pointerMove(event: PointerEvent): void {
@@ -153,7 +153,7 @@ function pointerUp(event: PointerEvent): void {
   if (action.point) {
     action.point.fixed = action.moved
   }
-  action = null; canvas.value?.releasePointerCapture(event.pointerId)
+  action = null; try { canvas.value?.releasePointerCapture(event.pointerId) } catch { /* already released */ }
   if (panned) emit('update:camera', { ...transform })
 }
 function doubleClick(event: MouseEvent): void {
@@ -172,13 +172,30 @@ function renderedPixels(): number {
   for (let i = 4; i < data.length; i += 4) if (data[i] !== data[0] || data[i + 1] !== data[1] || data[i + 2] !== data[2]) changed += 1
   return changed
 }
+function nodeClientPosition(id: string): { x: number; y: number } | null {
+  const point = pointById.get(id), rect = canvas.value?.getBoundingClientRect(); if (!point || !rect) return null
+  return { x: rect.left + transform.x + point.x * transform.k, y: rect.top + transform.y + point.y * transform.k }
+}
+function edgeClientPosition(id: string): { x: number; y: number } | null {
+  const edge = props.edges.find(item => item.id === id); if (!edge) return null
+  const source = nodeClientPosition(edge.source), target = nodeClientPosition(edge.target); if (!source || !target) return null
+  return { x: source.x + (target.x - source.x) * .35, y: source.y + (target.y - source.y) * .35 }
+}
+function hitClientPosition(x: number, y: number): string | null {
+  const rect = canvas.value?.getBoundingClientRect(); if (!rect) return null
+  const graph = { x: (x - rect.left - transform.x) / transform.k, y: (y - rect.top - transform.y) / transform.k }
+  const node = hitNode(graph.x, graph.y); if (node) return `node:${node.id}`
+  const edge = hitEdge(graph.x, graph.y); return edge ? `edge:${edge.id}` : null
+}
 
-onMounted(() => { context = canvas.value?.getContext('2d', { alpha: false }) ?? null; observer = new ResizeObserver(resize); if (host.value) observer.observe(host.value); window.addEventListener('pointerup', pointerUp); resize(); rebuild() })
-onBeforeUnmount(() => { observer?.disconnect(); observer = null; cancelAnimationFrame(frame); frame = 0; window.removeEventListener('pointerup', pointerUp); context = null; action = null; points = []; pointById.clear() })
+onMounted(() => { context = canvas.value?.getContext('2d', { alpha: false }) ?? null; if (canvas.value) Object.assign(canvas.value, { graphNodeClientPosition: nodeClientPosition, graphEdgeClientPosition: edgeClientPosition, graphHitClientPosition: hitClientPosition }); observer = new ResizeObserver(resize); if (host.value) observer.observe(host.value); window.addEventListener('pointerup', pointerUp); resize(); rebuild() })
+onBeforeUnmount(() => { observer?.disconnect(); observer = null; cancelAnimationFrame(frame); frame = 0; window.removeEventListener('pointerup', pointerUp); if (canvas.value) { const target = canvas.value as HTMLCanvasElement & { graphNodeClientPosition?: unknown; graphEdgeClientPosition?: unknown }; delete target.graphNodeClientPosition; delete target.graphEdgeClientPosition } context = null; action = null; points = []; pointById.clear() })
 watch(() => [props.nodes, props.positions], rebuild, { deep: false })
-watch(() => [props.edges, props.selection, props.nodeSize, props.theme], () => { alpha = Math.max(alpha, .08); wake() }, { deep: true })
+watch(() => [props.edges, props.selection, props.nodeSize, props.theme, props.appearance], () => { alpha = Math.max(alpha, .08); wake() }, { deep: true })
+watch(() => props.appearance, draw, { flush: 'post' })
+watch(() => [props.nodeSize, props.theme], draw, { flush: 'post' })
 watch(() => props.camera, (camera) => { transform = { ...camera }; draw() }, { deep: true })
-defineExpose({ renderedPixels })
+defineExpose({ renderedPixels, nodeClientPosition, edgeClientPosition })
 </script>
 
 <template><div ref="host" class="force-graph"><canvas ref="canvas" aria-label="2D 关系图" tabindex="0" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="pointerUp" @dblclick="doubleClick" @wheel="wheel" /></div></template>

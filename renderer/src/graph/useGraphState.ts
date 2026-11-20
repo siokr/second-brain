@@ -42,7 +42,7 @@ export function useGraphState(activeRoleId: Ref<string>) {
     const result = await window.bridge.graphQuery({
       scopeKey: scopeKey.value, showParentEdges: ui.value.showParentEdges,
       showReferenceEdges: ui.value.showReferenceEdges, query: ui.value.query,
-      focusNodeId: selection.value?.kind === 'node' && ui.value.hops > 0 ? selection.value.value.id : null,
+      focusNodeId: selection.value?.kind === 'node' && ui.value.hops > 0 ? selection.value.id : null,
       hops: ui.value.hops, expandedBranchIds: [...temporaryExpanded.value]
     })
     if (serial !== request) return
@@ -54,10 +54,9 @@ export function useGraphState(activeRoleId: Ref<string>) {
     pinnedExpanded.value = new Set(result.pinnedBranchIds)
     positions.value = new Map()
     if (selection.value?.kind === 'node') {
-      const fresh = nodes.value.find((node) => node.id === selection.value?.value.id)
+      const fresh = nodes.value.find((node) => node.id === selection.value?.id)
       if (!fresh) selection.value = null
-      else if (fresh.id !== selection.value.value.id || fresh.kind !== selection.value.value.kind) selection.value = { kind: 'node', value: fresh }
-    } else if (selection.value?.kind === 'edge' && !edges.value.some((edge) => edge.id === selection.value?.value.id)) {
+    } else if (selection.value?.kind === 'edge' && !edges.value.some((edge) => edge.id === selection.value?.id)) {
       selection.value = null
     }
   }

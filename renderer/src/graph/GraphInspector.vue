@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import type { GraphSelection } from './types'
 import type { SemanticGraphNodeView } from '@shared/graph-semantic'
 
-const props = defineProps<{ selection: GraphSelection; nodes: SemanticGraphNodeView[]; expanded: boolean; pinned: boolean }>()
+const props = defineProps<{ selection: GraphSelection; nodes: SemanticGraphNodeView[]; edges: import('@shared/graph-semantic').SemanticGraphEdgeView[]; expanded: boolean; pinned: boolean }>()
 const emit = defineEmits<{
   (event: 'open-branch', id: string): void
   (event: 'open-entry', entryId: string, branchId: string): void
@@ -11,8 +11,8 @@ const emit = defineEmits<{
   (event: 'collapse', branchId: string): void
   (event: 'pin', branchId: string, pinned: boolean): void
 }>()
-const node = computed(() => props.selection?.kind === 'node' ? props.selection.value : null)
-const edge = computed(() => props.selection?.kind === 'edge' ? props.selection.value : null)
+const node = computed(() => props.selection?.kind === 'node' ? props.nodes.find(item => item.id === props.selection?.id) ?? null : null)
+const edge = computed(() => props.selection?.kind === 'edge' ? props.edges.find(item => item.id === props.selection?.id) ?? null : null)
 const title = computed(() => node.value?.locked && node.value.kind === 'entry' ? '匿名加密条目' : (node.value?.label ?? '未选择'))
 const labelOf = (id: string): string => props.nodes.find((item) => item.id === id)?.label ?? '匿名节点'
 function toggleExpanded(branchId: string): void { if (props.expanded) emit('collapse', branchId); else emit('expand', branchId) }

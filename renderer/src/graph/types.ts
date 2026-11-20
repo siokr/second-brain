@@ -1,4 +1,4 @@
-import type { SemanticGraphEdgeView, SemanticGraphNodeView } from '@shared/graph-semantic'
+import type { SemanticGraphNodeView } from '@shared/graph-semantic'
 
 export type GraphTheme = 'role' | 'kind'
 export type GraphNodeSize = 'compact' | 'normal' | 'large'
@@ -25,6 +25,6 @@ export type GraphPoint = SemanticGraphNodeView & {
   fixed: boolean
 }
 export type GraphSelection =
-  | { kind: 'node'; value: SemanticGraphNodeView }
-  | { kind: 'edge'; value: SemanticGraphEdgeView }
+  | { kind: 'node'; id: string }
+  | { kind: 'edge'; id: string }
   | null
