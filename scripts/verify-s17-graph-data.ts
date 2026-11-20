@@ -119,8 +119,8 @@ async function main(): Promise<void> {
     assert(prefs.deletePosition(scopeA, 'force-3d', otherBranchNode), 'delete 删除目标 scope/layout/node')
     assert(prefs.listPositions(scopeB, 'force-3d').some((item) => item.nodeId === otherBranchNode), 'delete 不影响其它 scope')
 
-    prefs.upsertPosition({ scopeKey: scopeA, layoutKey: 'force-3d', nodeId: 'temporary', x: 1, y: 1, z: 1, fixed: false })
-    equal(prefs.listPositions(scopeA, 'force-3d').map((item) => item.nodeId), [branchNode], 'fixed=false 的临时拖拽不落库')
+    equal(prefs.upsertPosition({ scopeKey: scopeA, layoutKey: 'force-3d', nodeId: otherBranchNode, x: 1, y: 1, z: 1, fixed: false }), 0, '未固定节点取消固定返回 0')
+    equal(prefs.listPositions(scopeA, 'force-3d').map((item) => item.nodeId), [branchNode], 'fixed=false 不新增坐标')
     assert(prefs.deletePosition(scopeA, 'force-3d', branchNode), '删除已有固定位置返回 true')
     assert(!prefs.deletePosition(scopeA, 'force-3d', branchNode), '重复删除返回 false')
     prefs.upsertPosition({ scopeKey: scopeA, layoutKey: 'force-3d', nodeId: `role:${role.id}`, x: 1, y: 2, z: 3, fixed: true })

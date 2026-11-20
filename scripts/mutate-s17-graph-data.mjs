@@ -44,10 +44,10 @@ const mutations = [
     from: "const fixed = boolean(input.fixed, 'fixed')", to: 'const fixed = input.fixed', expect: 'fixed 必须是 runtime boolean'
   },
   {
-    id: 'ipc-finite-coordinate', file: 'main/ipc/graph.ts',
-    from: "if (!coordinates.every((coordinate) => typeof coordinate === 'number' && Number.isFinite(coordinate))) throw new Error('invalid coordinate')",
-    to: "if (!coordinates.every((coordinate) => typeof coordinate === 'number')) throw new Error('invalid coordinate')",
-    expect: 'nonfinite 拒绝且归一为安全错误'
+    id: 'finite-coordinate-domain-guard', file: 'main/repos/graph-preferences.ts',
+    from: "if (!Number.isFinite(value)) throw new InputError('graph coordinates must be finite（有限数）')",
+    to: "if (typeof value !== 'number') throw new InputError('graph coordinates must be finite（有限数）')",
+    expect: '非有限坐标拒绝'
   },
   {
     id: 'ipc-clear-scope', file: 'main/ipc/graph.ts',
@@ -63,21 +63,27 @@ const mutations = [
   },
   {
     id: 'position-write-transaction', file: 'main/repos/graph-preferences.ts',
-    from: "      db.transaction(() => {\n        requireActiveNode(scope, nodeId)\n        upsertPosition.run({ scopeKey: scope, layoutKey: layout, nodeId, x, y, z, updatedAt: now() })\n      })",
-    to: "      requireActiveNode(scope, nodeId)\n      upsertPosition.run({ scopeKey: scope, layoutKey: layout, nodeId, x, y, z, updatedAt: now() })",
+    from: "      return db.transaction(() => {\n        requireActiveNode(scope, nodeId)\n        if (!fixed) return deletePosition.run({ scopeKey: scope, layoutKey: layout, nodeId }).changes\n        return upsertPosition.run({ scopeKey: scope, layoutKey: layout, nodeId, x, y, z, updatedAt: now() }).changes\n      })",
+    to: "      requireActiveNode(scope, nodeId)\n      if (!fixed) return deletePosition.run({ scopeKey: scope, layoutKey: layout, nodeId }).changes\n      return upsertPosition.run({ scopeKey: scope, layoutKey: layout, nodeId, x, y, z, updatedAt: now() }).changes",
     expect: '等待第二连接尝试写锁超时'
   },
   {
     id: 'position-active-scope-guard', file: 'main/repos/graph-preferences.ts',
-    from: "    if (!statement.get(params)) throw new Error(`active graph node not found in scope: ${nodeId}`)",
-    to: "    if (!statement && params.nodeId === nodeId) throw new Error(`active graph node not found in scope: ${nodeId}`)",
+    from: "    if (!statement.get(params)) throw new InputError(`active graph node not found in scope: ${nodeId}`)",
+    to: "    if (!statement && params.nodeId === nodeId) throw new InputError(`active graph node not found in scope: ${nodeId}`)",
     expect: 'position repo 在写事务内拒绝不存在节点'
   },
   {
     id: 'expansion-write-transaction', file: 'main/repos/graph-preferences.ts',
-    from: "      db.transaction(() => {\n        if (!activeBranch.get({ branchId: base.branchId, scopeRoleId: scopeRoleId(base.scopeKey) })) {\n          throw new Error(`active branch not found in scope: ${base.branchId}`)\n        }\n        if (expanded) upsertExpanded.run({ ...base, updatedAt: now() })\n        else deleteExpanded.run(base)\n      })",
-    to: "      if (!activeBranch.get({ branchId: base.branchId, scopeRoleId: scopeRoleId(base.scopeKey) })) {\n        throw new Error(`active branch not found in scope: ${base.branchId}`)\n      }\n      if (expanded) upsertExpanded.run({ ...base, updatedAt: now() })\n      else deleteExpanded.run(base)",
+    from: "      return db.transaction(() => {\n        if (!activeBranch.get({ branchId: base.branchId, scopeRoleId: scopeRoleId(base.scopeKey) })) {\n          throw new InputError(`active branch not found in scope: ${base.branchId}`)\n        }\n        if (expanded) return upsertExpanded.run({ ...base, updatedAt: now() }).changes\n        return deleteExpanded.run(base).changes\n      })",
+    to: "      if (!activeBranch.get({ branchId: base.branchId, scopeRoleId: scopeRoleId(base.scopeKey) })) {\n        throw new InputError(`active branch not found in scope: ${base.branchId}`)\n      }\n      if (expanded) return upsertExpanded.run({ ...base, updatedAt: now() }).changes\n      return deleteExpanded.run(base).changes",
     expect: '等待第二连接尝试写锁超时'
+  },
+  {
+    id: 'ipc-internal-error-classification', file: 'main/ipc/graph.ts',
+    from: 'error instanceof InputError ? invalid() : internal()',
+    to: 'error instanceof InputError ? invalid() : invalid()',
+    expect: '非输入类内部故障归一为 INTERNAL'
   },
   {
     id: 'active-branch-write-guard', file: 'main/repos/graph-preferences.ts',

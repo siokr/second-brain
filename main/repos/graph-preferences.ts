@@ -1,4 +1,5 @@
 import type { Database, Statement } from '../db/database'
+import { InputError } from '../errors'
 
 export type GraphLayoutKey = 'force-3d'
 
@@ -22,11 +23,11 @@ export interface GraphPositionInput {
 
 export interface GraphPreferencesRepository {
   listPositions(scopeKey: string, layoutKey: GraphLayoutKey): GraphPosition[]
-  upsertPosition(input: GraphPositionInput): void
+  upsertPosition(input: GraphPositionInput): number
   deletePosition(scopeKey: string, layoutKey: GraphLayoutKey, nodeId: string): boolean
   clearPositions(scopeKey: string, layoutKey: GraphLayoutKey): number
   listExpanded(scopeKey: string): string[]
-  setExpanded(scopeKey: string, branchId: string, pinned: boolean): void
+  setExpanded(scopeKey: string, branchId: string, pinned: boolean): number
 }
 
 interface PositionRow {
@@ -39,14 +40,14 @@ interface PositionRow {
 
 function validToken(value: string, label: string, maxLength = 256): string {
   if (value !== value.trim() || value.length === 0 || value.length > maxLength || /[\u0000-\u001f\u007f\s]/u.test(value)) {
-    throw new Error(`invalid graph ${label}`)
+    throw new InputError(`invalid graph ${label}`)
   }
   return value
 }
 
 function scopeKey(value: string): string {
   validToken(value, 'scope', 128)
-  if (value !== 'all' && !/^role:[^:]+$/u.test(value)) throw new Error('invalid graph scope')
+  if (value !== 'all' && !/^role:[^:]+$/u.test(value)) throw new InputError('invalid graph scope')
   return value
 }
 
@@ -56,22 +57,22 @@ function scopeRoleId(scope: string): string | null {
 
 function semanticNode(value: string): { kind: 'role' | 'branch' | 'entry'; id: string } {
   const match = /^(role|branch|entry):([^:\s]+)$/u.exec(validToken(value, 'node'))
-  if (!match) throw new Error('invalid graph node')
+  if (!match) throw new InputError('invalid graph node')
   return { kind: match[1] as 'role' | 'branch' | 'entry', id: match[2] }
 }
 
 function layoutKey(value: string): GraphLayoutKey {
-  if (value !== 'force-3d') throw new Error('invalid graph layout')
+  if (value !== 'force-3d') throw new InputError('invalid graph layout')
   return value
 }
 
 function finite(value: number): number {
-  if (!Number.isFinite(value)) throw new Error('graph coordinates must be finite（有限数）')
+  if (!Number.isFinite(value)) throw new InputError('graph coordinates must be finite（有限数）')
   return value
 }
 
 function boolean(value: unknown, label: string): boolean {
-  if (typeof value !== 'boolean') throw new Error(`graph ${label} must be boolean`)
+  if (typeof value !== 'boolean') throw new InputError(`graph ${label} must be boolean`)
   return value
 }
 
@@ -90,7 +91,9 @@ export function createGraphPreferencesRepository(db: Database, now: () => number
     `INSERT INTO graph_node_position (scope_key, layout_key, node_id, x, y, z, fixed, updated_at)
      VALUES (:scopeKey, :layoutKey, :nodeId, :x, :y, :z, 1, :updatedAt)
      ON CONFLICT (scope_key, layout_key, node_id) DO UPDATE SET
-       x = excluded.x, y = excluded.y, z = excluded.z, fixed = 1, updated_at = excluded.updated_at`
+       x = excluded.x, y = excluded.y, z = excluded.z, fixed = 1, updated_at = excluded.updated_at
+     WHERE graph_node_position.x <> excluded.x OR graph_node_position.y <> excluded.y
+        OR graph_node_position.z <> excluded.z OR graph_node_position.fixed <> 1`
   )
   const deletePosition = db.prepare(
     'DELETE FROM graph_node_position WHERE scope_key = :scopeKey AND layout_key = :layoutKey AND node_id = :nodeId'
@@ -108,7 +111,8 @@ export function createGraphPreferencesRepository(db: Database, now: () => number
   const upsertExpanded = db.prepare(
     `INSERT INTO graph_expansion (scope_key, branch_id, pinned, updated_at)
      VALUES (:scopeKey, :branchId, 1, :updatedAt)
-     ON CONFLICT (scope_key, branch_id) DO UPDATE SET pinned = 1, updated_at = excluded.updated_at`
+     ON CONFLICT (scope_key, branch_id) DO UPDATE SET pinned = 1, updated_at = excluded.updated_at
+     WHERE graph_expansion.pinned <> 1`
   )
   const deleteExpanded = db.prepare(
     'DELETE FROM graph_expansion WHERE scope_key = :scopeKey AND branch_id = :branchId'
@@ -139,7 +143,7 @@ export function createGraphPreferencesRepository(db: Database, now: () => number
     const node = semanticNode(nodeId)
     const params = { nodeId: node.id, scopeRoleId: scopeRoleId(scope) }
     const statement = node.kind === 'role' ? activeRoleNode : node.kind === 'branch' ? activeBranchNode : activeEntryNode
-    if (!statement.get(params)) throw new Error(`active graph node not found in scope: ${nodeId}`)
+    if (!statement.get(params)) throw new InputError(`active graph node not found in scope: ${nodeId}`)
   }
 
   return {
@@ -156,10 +160,10 @@ export function createGraphPreferencesRepository(db: Database, now: () => number
       const x = finite(input.x)
       const y = finite(input.y)
       const z = finite(input.z)
-      if (!fixed) return
-      db.transaction(() => {
+      return db.transaction(() => {
         requireActiveNode(scope, nodeId)
-        upsertPosition.run({ scopeKey: scope, layoutKey: layout, nodeId, x, y, z, updatedAt: now() })
+        if (!fixed) return deletePosition.run({ scopeKey: scope, layoutKey: layout, nodeId }).changes
+        return upsertPosition.run({ scopeKey: scope, layoutKey: layout, nodeId, x, y, z, updatedAt: now() }).changes
       })
     },
 
@@ -180,12 +184,12 @@ export function createGraphPreferencesRepository(db: Database, now: () => number
     setExpanded(scope, branchId, pinned) {
       const expanded = boolean(pinned, 'pinned')
       const base = { scopeKey: scopeKey(scope), branchId: validToken(branchId, 'branch') }
-      db.transaction(() => {
+      return db.transaction(() => {
         if (!activeBranch.get({ branchId: base.branchId, scopeRoleId: scopeRoleId(base.scopeKey) })) {
-          throw new Error(`active branch not found in scope: ${base.branchId}`)
+          throw new InputError(`active branch not found in scope: ${base.branchId}`)
         }
-        if (expanded) upsertExpanded.run({ ...base, updatedAt: now() })
-        else deleteExpanded.run(base)
+        if (expanded) return upsertExpanded.run({ ...base, updatedAt: now() }).changes
+        return deleteExpanded.run(base).changes
       })
     }
   }
