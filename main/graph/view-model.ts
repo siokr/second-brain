@@ -1,51 +1,21 @@
-import type { SecurityLevel } from '../../shared/domain'
 import { isSensitiveLevel } from '../../shared/domain'
+import type {
+  SemanticBranchGraphNodeView,
+  SemanticEntryGraphNodeView,
+  SemanticGraphEdgeView,
+  SemanticGraphNodeView,
+  SemanticRoleGraphNodeView
+} from '../../shared/graph-semantic'
 import type { Repositories } from '../repos'
 
 export type GraphNodeKind = 'role' | 'branch' | 'entry'
 export type GraphEdgeKind = 'parent' | 'reference'
 
-interface GraphNodeBase {
-  id: string
-  sourceId: string
-  kind: GraphNodeKind
-  label: string | null
-  roleId: string
-  locked: boolean
-  referenceCount: number
-}
-
-export interface RoleGraphNode extends GraphNodeBase {
-  kind: 'role'
-  color: string | null
-  entryCount: number
-}
-
-export interface BranchGraphNode extends GraphNodeBase {
-  kind: 'branch'
-  parentId: string | null
-  security: SecurityLevel
-  entryCount: number
-  sort: number
-}
-
-export interface EntryGraphNode extends GraphNodeBase {
-  kind: 'entry'
-  branchId: string
-  security: SecurityLevel
-}
-
-export type GraphViewNode = RoleGraphNode | BranchGraphNode | EntryGraphNode
-
-export interface GraphViewEdge {
-  id: string
-  kind: GraphEdgeKind
-  from: string
-  to: string
-  weight?: number
-  note: string | null
-  entryId: string | null
-}
+export type RoleGraphNode = SemanticRoleGraphNodeView
+export type BranchGraphNode = SemanticBranchGraphNodeView
+export type EntryGraphNode = SemanticEntryGraphNodeView
+export type GraphViewNode = SemanticGraphNodeView
+export type GraphViewEdge = SemanticGraphEdgeView
 
 export interface GraphViewCounts {
   roles: number
@@ -155,7 +125,7 @@ export function buildGraphView(options: BuildGraphViewOptions): GraphView {
       const from = branch.parentId && branchesById.has(branch.parentId)
         ? branchNodeId(branch.parentId)
         : roleNodeId(branch.roleId)
-      edges.push({ id: `parent:${from}:${branchNodeId(branch.id)}`, kind: 'parent', from, to: branchNodeId(branch.id), note: null, entryId: null })
+      edges.push({ id: `parent:${from}:${branchNodeId(branch.id)}`, kind: 'parent', source: from, target: branchNodeId(branch.id), weight: null, note: null, entryId: null })
     }
 
     if (!expanded.has(branch.id)) continue
@@ -172,7 +142,7 @@ export function buildGraphView(options: BuildGraphViewOptions): GraphView {
       if (options.showParentEdges !== false) {
         edges.push({
           id: `parent:${branchNodeId(branch.id)}:${node.id}`,
-          kind: 'parent', from: branchNodeId(branch.id), to: node.id, note: null, entryId: null
+          kind: 'parent', source: branchNodeId(branch.id), target: node.id, weight: null, note: null, entryId: null
         })
       }
     }
@@ -183,8 +153,8 @@ export function buildGraphView(options: BuildGraphViewOptions): GraphView {
     const source = entriesById.get(ref.entryId)
     if (!source) continue
     edges.push({
-      id: `reference:${ref.id}`, kind: 'reference', from: source.id,
-      to: branchNodeId(ref.branchId), weight: ref.weight,
+      id: `reference:${ref.id}`, kind: 'reference', source: source.id,
+      target: branchNodeId(ref.branchId), weight: ref.weight,
       note: ref.locked ? null : ref.note, entryId: ref.entryId
     })
   }
@@ -223,7 +193,7 @@ function filterView(view: GraphView, options: BuildGraphViewOptions): GraphView 
   if (selected === null) return view
   return {
     nodes: view.nodes.filter((node) => selected.has(node.id)),
-    edges: view.edges.filter((edge) => selected.has(edge.from) && selected.has(edge.to)),
+    edges: view.edges.filter((edge) => selected.has(edge.source) && selected.has(edge.target)),
     counts: view.counts
   }
 }
@@ -235,8 +205,8 @@ function neighborhoodOf(view: GraphView, focus: string, hops: 0 | 1 | 2): Set<st
   for (let distance = 0; distance < hops; distance += 1) {
     const next = new Set<string>()
     for (const edge of view.edges) {
-      if (frontier.has(edge.from) && !found.has(edge.to)) next.add(edge.to)
-      if (frontier.has(edge.to) && !found.has(edge.from)) next.add(edge.from)
+      if (frontier.has(edge.source) && !found.has(edge.target)) next.add(edge.target)
+      if (frontier.has(edge.target) && !found.has(edge.source)) next.add(edge.source)
     }
     for (const id of next) found.add(id)
     frontier = next

@@ -71,15 +71,39 @@ const mutations = [
   },
   {
     id: 'semantic-hop-undirected', file: 'main/graph/view-model.ts',
-    from: "      if (frontier.has(edge.to) && !found.has(edge.from)) next.add(edge.from)\n",
+    from: "      if (frontier.has(edge.target) && !found.has(edge.source)) next.add(edge.source)\n",
     to: '',
-    expect: 'focus hops=1 包含 parent 与 reference 邻居'
+    expect: 'focus hops=1 精确包含双向 parent/reference 邻居'
   },
   {
     id: 'semantic-reference-count', file: 'main/graph/view-model.ts',
     from: 'referenceCount: branchReferenceCounts.get(branch.id) ?? 0,',
     to: 'referenceCount: 0,',
     expect: 'branch referenceCount 统计流入旁支引用'
+  },
+  {
+    id: 'semantic-reference-direction', file: 'main/graph/view-model.ts',
+    from: 'id: `reference:${ref.id}`, kind: \'reference\', source: source.id,\n      target: branchNodeId(ref.branchId), weight: ref.weight,',
+    to: 'id: `reference:${ref.id}`, kind: \'reference\', source: branchNodeId(ref.branchId),\n      target: source.id, weight: ref.weight,',
+    expect: 'reference source 是来源 entry'
+  },
+  {
+    id: 'semantic-reference-entry-id', file: 'main/graph/view-model.ts',
+    from: 'note: ref.locked ? null : ref.note, entryId: ref.entryId',
+    to: 'note: ref.locked ? null : ref.note, entryId: ref.branchId',
+    expect: 'reference entryId 保留领域 entry ID'
+  },
+  {
+    id: 'semantic-current-scope-count', file: 'main/graph/view-model.ts',
+    from: 'const home = branchesById.get(entry.primaryBranchId)',
+    to: "const home = branchesById.get(entry.primaryBranchId) ?? { roleId: 'outside-scope' }",
+    expect: '隐藏 reference edge 不改变业务计数'
+  },
+  {
+    id: 'semantic-query-focus-intersection', file: 'main/graph/view-model.ts',
+    from: 'selected = selected === null ? neighborhood : new Set([...selected].filter((id) => neighborhood.has(id)))',
+    to: 'selected = selected === null ? neighborhood : new Set([...selected, ...neighborhood])',
+    expect: 'query 与 focus neighborhood 取交集'
   },
   {
     id: 'semantic-entry-id-prefix', file: 'main/graph/view-model.ts',
@@ -92,6 +116,7 @@ const mutations = [
 const relativeProtected = [...new Set([
   ...mutations.map((mutation) => mutation.file),
   'scripts/verify-s17-graph-data.ts',
+  'scripts/verify-s17-graph-model.ts',
   'scripts/mutate-s17-graph-data.mjs'
 ])]
 const digest = (file) => createHash('sha256').update(readFileSync(file)).digest('hex')

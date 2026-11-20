@@ -181,10 +181,11 @@ function main(): void {
     const exportKeys = allKeys(parsedExport)
     assert(!exportKeys.some((key) => ['graphPositions', 'graphExpansion', 'expansion'].includes(key)), '普通 JSON 导出结构不含图偏好字段')
     assert(!JSON.stringify(parsedExport).includes(scopeA) && !JSON.stringify(parsedExport).includes('persisted-position'), '普通 JSON 导出值不含图偏好 scope/node')
-    const [visible, locked, deleted] = model.entryIds
-    app.db.prepare('DELETE FROM ref WHERE entry_id IN (:visible, :locked, :deleted)').run({ visible, locked, deleted })
-    app.db.prepare('DELETE FROM entry_role WHERE entry_id IN (:visible, :locked, :deleted)').run({ visible, locked, deleted })
-    app.db.prepare('DELETE FROM entry WHERE id IN (:visible, :locked, :deleted)').run({ visible, locked, deleted })
+    const [visible, locked, deleted, outside] = model.entryIds
+    const cleanupEntries = { visible, locked, deleted, outside }
+    app.db.prepare('DELETE FROM ref WHERE entry_id IN (:visible, :locked, :deleted, :outside)').run(cleanupEntries)
+    app.db.prepare('DELETE FROM entry_role WHERE entry_id IN (:visible, :locked, :deleted, :outside)').run(cleanupEntries)
+    app.db.prepare('DELETE FROM entry WHERE id IN (:visible, :locked, :deleted, :outside)').run(cleanupEntries)
     app.db.prepare('DELETE FROM branch WHERE id = :id').run({ id: model.childBranchId })
     app.close()
   }

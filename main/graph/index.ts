@@ -68,8 +68,8 @@ export function adaptGraphViewToLayout(view: GraphView): GraphLayout {
     refs: view.edges
       .filter((edge) => edge.kind === 'reference')
       .flatMap((edge) => {
-        const entry = entriesByNodeId.get(edge.from)
-        const target = branchesByNodeId.get(edge.to)
+        const entry = entriesByNodeId.get(edge.source)
+        const target = branchesByNodeId.get(edge.target)
         return entry && target
           ? [{ id: edge.id.slice('reference:'.length), entryId: entry.sourceId, branchId: target.sourceId, note: edge.note, weight: edge.weight ?? 0 }]
           : []
