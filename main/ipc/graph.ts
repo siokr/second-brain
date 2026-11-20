@@ -40,8 +40,11 @@ function queryInput(value: unknown, repos: Repositories): { input: GraphQuery; g
   if (typeof raw.query !== 'string' || raw.query.length > 500) throw new InputError('invalid query')
   const focusNodeId = raw.focusNodeId === null ? null : token(raw.focusNodeId)
   if (raw.hops !== 0 && raw.hops !== 1 && raw.hops !== 2) throw new InputError('invalid hops')
+  const expandedBranchIds = raw.expandedBranchIds === undefined ? [] : raw.expandedBranchIds
+  if (!Array.isArray(expandedBranchIds) || expandedBranchIds.length > 500) throw new InputError('invalid expansion')
   return { input: { scopeKey: scoped.key as GraphQuery['scopeKey'], showParentEdges: strictBoolean(raw.showParentEdges),
-    showReferenceEdges: strictBoolean(raw.showReferenceEdges), query: raw.query, focusNodeId, hops: raw.hops }, graphScope: scoped.model }
+    showReferenceEdges: strictBoolean(raw.showReferenceEdges), query: raw.query, focusNodeId, hops: raw.hops,
+    expandedBranchIds: expandedBranchIds.map((id) => token(id, 64)) }, graphScope: scoped.model }
 }
 function safely<T extends GraphQueryOutcome | GraphWriteOutcome>(run: () => T): T {
   try { return run() } catch (error) { return (error instanceof InputError ? invalid() : internal()) as T }
@@ -62,7 +65,8 @@ export function registerGraphIpc(options: GraphIpcOptions, registrar: GraphIpcRe
     if (!repos) return internal()
     return safely(() => {
       const parsed = queryInput(value, repos)
-      const expandedBranchIds = repos.graphPreferences.listExpanded(parsed.input.scopeKey)
+      const pinnedBranchIds = repos.graphPreferences.listExpanded(parsed.input.scopeKey)
+      const expandedBranchIds = [...new Set([...pinnedBranchIds, ...(parsed.input.expandedBranchIds ?? [])])]
       if (parsed.input.focusNodeId) {
         const unfiltered = buildGraphView({ repos, vaultLocked: options.isVaultLocked(), scope: parsed.graphScope,
           expandedBranchIds, showParentEdges: parsed.input.showParentEdges, showReferenceEdges: parsed.input.showReferenceEdges })
@@ -74,7 +78,7 @@ export function registerGraphIpc(options: GraphIpcOptions, registrar: GraphIpcRe
       const visibleNodeIds = new Set(graph.nodes.map((node) => node.id))
       const positions = repos.graphPreferences.listPositions(parsed.input.scopeKey, 'force-3d')
         .filter((position) => visibleNodeIds.has(position.nodeId))
-      return { ok: true, graph, positions }
+      return { ok: true, graph, positions, pinnedBranchIds }
     })
   })
   registrar.handle(IPC.GRAPH_SAVE_POSITION, async (_event, value): Promise<GraphWriteOutcome> => {

@@ -2,18 +2,20 @@ import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import type { GraphScopeKey } from '@shared/graph-ipc'
 import type { SemanticGraphEdgeView, SemanticGraphNodeView } from '@shared/graph-semantic'
 import type { GraphSelection, GraphUiPreferences } from './types'
+import { readJson, writeJson } from '../lib/storage'
 
 const STORAGE_KEY = 'second-brain:graph-ui:v1'
 const defaults: GraphUiPreferences = {
   scope: 'current', query: '', hops: 0, showParentEdges: true,
   showReferenceEdges: true, nodeSize: 'normal', theme: 'role'
+  , rendererPreference: 'auto', camera: { x: 0, y: 0, k: 1 }, appearance: 'dark'
 }
 
 function readPreferences(): GraphUiPreferences {
-  try {
-    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as Partial<GraphUiPreferences>
-    return { ...defaults, ...raw, query: '', hops: raw.hops === 1 || raw.hops === 2 ? raw.hops : 0 }
-  } catch { return { ...defaults } }
+  const raw = readJson(STORAGE_KEY, (value) => value && typeof value === 'object' ? value as Partial<GraphUiPreferences> : null) ?? {}
+  const camera = raw.camera && Number.isFinite(raw.camera.x) && Number.isFinite(raw.camera.y) && Number.isFinite(raw.camera.k)
+    ? { x: raw.camera.x, y: raw.camera.y, k: Math.max(.25, Math.min(4, raw.camera.k)) } : defaults.camera
+  return { ...defaults, ...raw, camera, query: '', hops: raw.hops === 1 || raw.hops === 2 ? raw.hops : 0 }
 }
 
 export function useGraphState(activeRoleId: Ref<string>) {
@@ -25,6 +27,8 @@ export function useGraphState(activeRoleId: Ref<string>) {
   const loading = ref(false)
   const error = ref('')
   const selection = ref<GraphSelection>(null)
+  const temporaryExpanded = ref(new Set<string>())
+  const pinnedExpanded = ref(new Set<string>())
   let request = 0
   let debounce: ReturnType<typeof setTimeout> | undefined
 
@@ -39,18 +43,22 @@ export function useGraphState(activeRoleId: Ref<string>) {
       scopeKey: scopeKey.value, showParentEdges: ui.value.showParentEdges,
       showReferenceEdges: ui.value.showReferenceEdges, query: ui.value.query,
       focusNodeId: selection.value?.kind === 'node' && ui.value.hops > 0 ? selection.value.value.id : null,
-      hops: ui.value.hops
+      hops: ui.value.hops, expandedBranchIds: [...temporaryExpanded.value]
     })
     if (serial !== request) return
     loading.value = false
-    if (!result.ok) { error.value = `${result.message} ${result.hint}`; nodes.value = []; edges.value = []; return }
+    if (!result.ok) { error.value = `${result.message} ${result.hint}`; return }
     nodes.value = result.graph.nodes
     edges.value = result.graph.edges
     counts.value = result.graph.counts
-    positions.value = new Map(result.positions.map((item) => [item.nodeId, { x: item.x, y: item.y, fixed: item.fixed }]))
+    pinnedExpanded.value = new Set(result.pinnedBranchIds)
+    positions.value = new Map()
     if (selection.value?.kind === 'node') {
       const fresh = nodes.value.find((node) => node.id === selection.value?.value.id)
-      if (fresh) selection.value = { kind: 'node', value: fresh }
+      if (!fresh) selection.value = null
+      else if (fresh.id !== selection.value.value.id || fresh.kind !== selection.value.value.kind) selection.value = { kind: 'node', value: fresh }
+    } else if (selection.value?.kind === 'edge' && !edges.value.some((edge) => edge.id === selection.value?.value.id)) {
+      selection.value = null
     }
   }
 
@@ -58,18 +66,19 @@ export function useGraphState(activeRoleId: Ref<string>) {
     clearTimeout(debounce)
     debounce = setTimeout(() => void load(), 120)
   }
-  async function setExpanded(branchId: string, pinned: boolean): Promise<void> {
+  async function setPinned(branchId: string, pinned: boolean): Promise<void> {
     const result = await window.bridge.graphSetExpanded({ scopeKey: scopeKey.value, branchId, pinned })
     if (!result.ok) { error.value = result.message; return }
     await load()
   }
-  async function savePosition(nodeId: string, x: number, y: number, fixed: boolean): Promise<void> {
-    const result = await window.bridge.graphSavePosition({ scopeKey: scopeKey.value, layoutKey: 'force-3d', nodeId, x, y, z: 0, fixed })
-    if (!result.ok) error.value = result.message
+  function setTemporary(branchId: string, expanded: boolean): void {
+    const next = new Set(temporaryExpanded.value)
+    if (expanded) next.add(branchId); else next.delete(branchId)
+    temporaryExpanded.value = next; scheduleLoad()
   }
   function persistUi(): void {
     const { query: _query, ...persistent } = ui.value
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(persistent))
+    writeJson(STORAGE_KEY, persistent)
   }
 
   watch([scopeKey, () => ui.value.showParentEdges, () => ui.value.showReferenceEdges], scheduleLoad, { immediate: true })
@@ -78,5 +87,5 @@ export function useGraphState(activeRoleId: Ref<string>) {
   watch(ui, persistUi, { deep: true })
   watch(selection, () => { if (ui.value.hops > 0) scheduleLoad() })
   onBeforeUnmount(() => { request += 1; clearTimeout(debounce) })
-  return { ui, nodes, edges, positions, counts, loading, error, selection, scopeKey, load, setExpanded, savePosition }
+  return { ui, nodes, edges, positions, counts, loading, error, selection, scopeKey, temporaryExpanded, pinnedExpanded, load, setPinned, setTemporary }
 }

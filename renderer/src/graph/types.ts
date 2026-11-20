@@ -2,6 +2,9 @@ import type { SemanticGraphEdgeView, SemanticGraphNodeView } from '@shared/graph
 
 export type GraphTheme = 'role' | 'kind'
 export type GraphNodeSize = 'compact' | 'normal' | 'large'
+export type GraphRendererPreference = 'auto' | '2d'
+export type GraphAppearance = 'dark' | 'paper'
+export interface GraphCamera { x: number; y: number; k: number }
 export interface GraphUiPreferences {
   scope: 'all' | 'current'
   query: string
@@ -10,6 +13,9 @@ export interface GraphUiPreferences {
   showReferenceEdges: boolean
   nodeSize: GraphNodeSize
   theme: GraphTheme
+  rendererPreference: GraphRendererPreference
+  camera: GraphCamera
+  appearance: GraphAppearance
 }
 export type GraphPoint = SemanticGraphNodeView & {
   x: number

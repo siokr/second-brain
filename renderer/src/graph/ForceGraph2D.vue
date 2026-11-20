@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { SemanticGraphEdgeView, SemanticGraphNodeView } from '@shared/graph-semantic'
-import type { GraphNodeSize, GraphPoint, GraphSelection, GraphTheme } from './types'
+import type { GraphAppearance, GraphCamera, GraphNodeSize, GraphPoint, GraphSelection, GraphTheme } from './types'
 
 const props = defineProps<{
   nodes: SemanticGraphNodeView[]
@@ -10,11 +10,13 @@ const props = defineProps<{
   selection: GraphSelection
   nodeSize: GraphNodeSize
   theme: GraphTheme
+  camera: GraphCamera
+  appearance: GraphAppearance
 }>()
 const emit = defineEmits<{
   (event: 'select', value: GraphSelection): void
-  (event: 'save-position', nodeId: string, x: number, y: number, fixed: boolean): void
   (event: 'open-node', node: SemanticGraphNodeView): void
+  (event: 'update:camera', camera: GraphCamera): void
 }>()
 
 const host = ref<HTMLDivElement | null>(null)
@@ -25,7 +27,7 @@ let frame = 0
 let points: GraphPoint[] = []
 let pointById = new Map<string, GraphPoint>()
 let alpha = 0
-let transform = { x: 0, y: 0, k: 1 }
+let transform = { ...props.camera }
 let action: { mode: 'node' | 'pan'; point?: GraphPoint; x: number; y: number; moved: boolean } | null = null
 const radius = (): number => props.nodeSize === 'compact' ? 5 : props.nodeSize === 'large' ? 10 : 7
 
@@ -79,13 +81,13 @@ function draw(): void {
   const ctx = context, el = canvas.value; if (!ctx || !el) return
   const dpr = window.devicePixelRatio || 1, width = el.width / dpr, height = el.height / dpr
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, width, height)
-  ctx.fillStyle = getComputedStyle(el).getPropertyValue('--bg') || '#111318'; ctx.fillRect(0, 0, width, height)
+  ctx.fillStyle = props.appearance === 'paper' ? '#f4f0e6' : (getComputedStyle(el).getPropertyValue('--bg') || '#111318'); ctx.fillRect(0, 0, width, height)
   ctx.save(); ctx.translate(transform.x, transform.y); ctx.scale(transform.k, transform.k)
   for (const edge of props.edges) {
     const a = pointById.get(edge.source), b = pointById.get(edge.target); if (!a || !b) continue
     const selected = props.selection?.kind === 'edge' && props.selection.value.id === edge.id
     ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y)
-    ctx.strokeStyle = selected ? '#ffffff' : edge.kind === 'parent' ? '#687080' : '#9b7df0'
+    ctx.strokeStyle = selected ? (props.appearance === 'paper' ? '#17191f' : '#ffffff') : edge.kind === 'parent' ? '#687080' : '#8064c8'
     ctx.globalAlpha = selected ? 1 : .62; ctx.lineWidth = (selected ? 3 : edge.kind === 'parent' ? 1 : 1 + (edge.weight ?? .5) * 2) / transform.k
     ctx.setLineDash(edge.kind === 'reference' ? [5 / transform.k, 4 / transform.k] : []); ctx.stroke()
   }
@@ -96,6 +98,10 @@ function draw(): void {
     ctx.fillStyle = palette(point); ctx.fill()
     if (selected) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 / transform.k; ctx.stroke() }
     if (point.locked) { ctx.fillStyle = '#17191f'; ctx.fillRect(point.x - 2 / transform.k, point.y - 2 / transform.k, 4 / transform.k, 4 / transform.k) }
+    if (selected || transform.k > 1.25 || points.length <= 24) {
+      ctx.fillStyle = props.appearance === 'paper' ? '#25272c' : point.locked ? '#a8abb2' : '#e8eaf0'; ctx.font = `${11 / transform.k}px sans-serif`; ctx.textAlign = 'center'
+      ctx.fillText(point.locked && point.kind === 'entry' ? '匿名加密条目' : (point.label ?? point.kind), point.x, point.y - (radius() + 7) / transform.k)
+    }
   }
   ctx.restore()
 }
@@ -106,7 +112,7 @@ function resize(): void {
   const dpr = window.devicePixelRatio || 1, width = Math.max(1, box.clientWidth), height = Math.max(1, box.clientHeight)
   el.width = Math.round(width * dpr); el.height = Math.round(height * dpr); el.style.width = `${width}px`; el.style.height = `${height}px`; draw()
 }
-function graphPoint(event: PointerEvent | WheelEvent): { x: number; y: number } {
+function graphPoint(event: MouseEvent | PointerEvent | WheelEvent): { x: number; y: number } {
   const rect = canvas.value!.getBoundingClientRect()
   return { x: (event.clientX - rect.left - transform.x) / transform.k, y: (event.clientY - rect.top - transform.y) / transform.k }
 }
@@ -143,16 +149,22 @@ function pointerMove(event: PointerEvent): void {
 }
 function pointerUp(event: PointerEvent): void {
   if (!action) return
+  const panned = action.mode === 'pan' && action.moved
   if (action.point) {
-    if (!action.moved) emit('open-node', action.point)
-    else emit('save-position', action.point.id, action.point.x, action.point.y, true)
+    action.point.fixed = action.moved
   }
   action = null; canvas.value?.releasePointerCapture(event.pointerId)
+  if (panned) emit('update:camera', { ...transform })
+}
+function doubleClick(event: MouseEvent): void {
+  const point = graphPoint(event); const node = hitNode(point.x, point.y)
+  if (node) emit('open-node', node)
 }
 function wheel(event: WheelEvent): void {
   event.preventDefault(); const before = graphPoint(event), factor = Math.exp(-event.deltaY * .001)
   transform.k = Math.max(.25, Math.min(4, transform.k * factor))
   const rect = canvas.value!.getBoundingClientRect(); transform.x = event.clientX - rect.left - before.x * transform.k; transform.y = event.clientY - rect.top - before.y * transform.k; draw()
+  emit('update:camera', { ...transform })
 }
 function renderedPixels(): number {
   if (!context || !canvas.value) return 0
@@ -165,8 +177,9 @@ onMounted(() => { context = canvas.value?.getContext('2d', { alpha: false }) ?? 
 onBeforeUnmount(() => { observer?.disconnect(); observer = null; cancelAnimationFrame(frame); frame = 0; window.removeEventListener('pointerup', pointerUp); context = null; action = null; points = []; pointById.clear() })
 watch(() => [props.nodes, props.positions], rebuild, { deep: false })
 watch(() => [props.edges, props.selection, props.nodeSize, props.theme], () => { alpha = Math.max(alpha, .08); wake() }, { deep: true })
+watch(() => props.camera, (camera) => { transform = { ...camera }; draw() }, { deep: true })
 defineExpose({ renderedPixels })
 </script>
 
-<template><div ref="host" class="force-graph"><canvas ref="canvas" aria-label="2D 关系图" tabindex="0" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="pointerUp" @wheel="wheel" /></div></template>
+<template><div ref="host" class="force-graph"><canvas ref="canvas" aria-label="2D 关系图" tabindex="0" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="pointerUp" @dblclick="doubleClick" @wheel="wheel" /></div></template>
 <style scoped>.force-graph{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;background:var(--bg);cursor:grab}.force-graph:active{cursor:grabbing}canvas{display:block;touch-action:none;outline:none}canvas:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}</style>

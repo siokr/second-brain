@@ -8,15 +8,19 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const mutations = [
   { name: 'privacy', file: 'renderer/src/graph/GraphInspector.vue', from: "node.value?.locked && node.value.kind === 'entry'", to: 'false', expected: 'CHECK_PRIVACY' },
   { name: 'fallback', file: 'renderer/src/graph/ForceGraph2D.vue', from: '<canvas ref="canvas"', to: '<div ref="canvas"', expected: 'CHECK_CANVAS' },
-  { name: 'cleanup', file: 'renderer/src/graph/ForceGraph2D.vue', from: 'cancelAnimationFrame(frame)', to: 'void frame', expected: 'CHECK_CLEANUP' }
+  { name: 'cleanup', file: 'renderer/src/graph/ForceGraph2D.vue', from: 'cancelAnimationFrame(frame)', to: 'void frame', expected: 'CHECK_CLEANUP' },
+  { name: 'single-click-opens', file: 'renderer/src/graph/ForceGraph2D.vue', from: "action.point.fixed = action.moved", to: "if (!action.moved) emit('open-node', action.point)", expected: 'CHECK_SINGLE_CLICK' },
+  { name: 'drag-persists-3d', file: 'renderer/src/graph/ForceGraph2D.vue', from: "action.point.fixed = action.moved", to: "window.bridge.graphSavePosition({})", expected: 'CHECK_DRAG_PERSIST' },
+  { name: 'query-loop', file: 'renderer/src/graph/useGraphState.ts', from: "if (!fresh) selection.value = null", to: "if (fresh) selection.value = { kind: 'node', value: fresh }", expected: 'CHECK_QUERY_LOOP' },
+  { name: 'last-good-cleared', file: 'renderer/src/graph/useGraphState.ts', from: "if (!result.ok) { error.value = `${result.message} ${result.hint}`; return }", to: "if (!result.ok) { nodes.value = []; error.value = result.message; return }", expected: 'CHECK_LAST_GOOD' }
 ]
-function run(cwd) { return spawnSync(process.execPath, ['scripts/verify-s17-graph-ui.mjs'], { cwd, encoding: 'utf8' }) }
+function run(cwd) { return spawnSync(process.execPath, ['scripts/verify-s17-graph-ui.mjs'], { cwd, encoding: 'utf8', env: { ...process.env, S17_GRAPH_UI_SKIP_ELECTRON: '1' } }) }
 const workspace = mkdtempSync(join(tmpdir(), 's17-graph-ui-mutate-'))
 let linked = false, caught = 0
 try {
   const added = spawnSync('git', ['worktree', 'add', '--detach', workspace, 'HEAD'], { cwd: root, encoding: 'utf8' })
   if (added.status !== 0) throw new Error(added.stderr)
-  for (const relative of ['scripts/verify-s17-graph-ui.mjs', 'renderer/src/graph/ForceGraph2D.vue', 'renderer/src/graph/GraphInspector.vue', 'renderer/src/graph/useGraphState.ts', 'renderer/src/components/GraphPanel.vue']) {
+  for (const relative of ['scripts/verify-s17-graph-ui.mjs', 'scripts/fixtures/s17-graph-ui-electron.cjs', 'scripts/fixtures/s17-graph-ui-preload.cjs', 'scripts/fixtures/s17-graph-ui-app/package.json', 'renderer/src/graph/ForceGraph2D.vue', 'renderer/src/graph/GraphInspector.vue', 'renderer/src/graph/useGraphState.ts', 'renderer/src/components/GraphPanel.vue', 'main/ipc/graph.ts']) {
     const target = resolve(workspace, relative); mkdirSync(dirname(target), { recursive: true }); copyFileSync(resolve(root, relative), target)
   }
   if (existsSync(resolve(root, 'node_modules'))) { symlinkSync(resolve(root, 'node_modules'), resolve(workspace, 'node_modules'), 'junction'); linked = true }
