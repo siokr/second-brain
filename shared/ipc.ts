@@ -625,3 +625,41 @@ export type GraphOutcome =
       message: string
     }
   | VaultFailure
+
+/* Renderer-neutral graph bridge (S17).
+ * No channel uses this yet: the existing graphLayout IPC remains source-compatible.
+ * Keeping the transport shape in shared lets the future renderer adopt semantics
+ * without importing main-process code or inheriting legacy x/y layout fields. */
+export type SemanticGraphNodeKind = 'role' | 'branch' | 'entry'
+export type SemanticGraphEdgeKind = 'parent' | 'reference'
+
+export interface SemanticGraphNodeView {
+  id: string
+  sourceId: string
+  kind: SemanticGraphNodeKind
+  label: string | null
+  roleId: string
+  locked: boolean
+  referenceCount: number
+  color?: string | null
+  parentId?: string | null
+  branchId?: string
+  security?: SecurityLevel
+  entryCount?: number
+  sort?: number
+}
+
+export interface SemanticGraphEdgeView {
+  id: string
+  kind: SemanticGraphEdgeKind
+  from: string
+  to: string
+  weight?: number
+  note: string | null
+  entryId: string | null
+}
+
+/** Explicit legacy names keep downstream code readable during the staged migration. */
+export type LegacyGraphNodeView = GraphNodeView
+export type LegacyGraphEdgeView = GraphEdgeView
+export type LegacyGraphOutcome = GraphOutcome

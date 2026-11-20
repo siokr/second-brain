@@ -56,6 +56,36 @@ const mutations = [
     from: '  return {\n    schemaVersion:',
     to: "  return {\n    ...({ graphPositions: ['role:r1'] } as Record<string, unknown>),\n    schemaVersion:",
     expect: '普通 JSON 导出结构不含图偏好字段'
+  },
+  {
+    id: 'semantic-locked-label-privacy', file: 'main/graph/view-model.ts',
+    from: 'label: entry.locked ? null : entry.title, roleId: branch.roleId,',
+    to: 'label: entry.title, roleId: branch.roleId,',
+    expect: '锁定 entry label 必须为 null'
+  },
+  {
+    id: 'semantic-locked-note-privacy', file: 'main/graph/view-model.ts',
+    from: 'note: ref.locked ? null : ref.note, entryId: ref.entryId',
+    to: 'note: ref.note, entryId: ref.entryId',
+    expect: 'GraphView 深序列化不得泄漏：锁定备注绝不能进入图'
+  },
+  {
+    id: 'semantic-hop-undirected', file: 'main/graph/view-model.ts',
+    from: "      if (frontier.has(edge.to) && !found.has(edge.from)) next.add(edge.from)\n",
+    to: '',
+    expect: 'focus hops=1 包含 parent 与 reference 邻居'
+  },
+  {
+    id: 'semantic-reference-count', file: 'main/graph/view-model.ts',
+    from: 'referenceCount: branchReferenceCounts.get(branch.id) ?? 0,',
+    to: 'referenceCount: 0,',
+    expect: 'branch referenceCount 统计流入旁支引用'
+  },
+  {
+    id: 'semantic-entry-id-prefix', file: 'main/graph/view-model.ts',
+    from: 'const entryNodeId = (id: string): string => `entry:${id}`',
+    to: 'const entryNodeId = (id: string): string => id',
+    expect: 'entry semantic node ID 保持 entry kind 前缀'
   }
 ]
 

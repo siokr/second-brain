@@ -6,6 +6,7 @@ import { openAppDatabase, openDatabase } from '../main/db/index'
 import { LATEST_VERSION, MIGRATIONS } from '../main/db/migrations'
 import { collectExport } from '../main/export/collect'
 import { renderJson } from '../main/export/json'
+import { verifyGraphModel } from './verify-s17-graph-model'
 
 let checks = 0
 
@@ -173,11 +174,18 @@ function main(): void {
     )
     throws(() => prefs.setExpanded(scopeA, branchId, 1 as unknown as boolean), /boolean/i, 'pinned 必须是 runtime boolean')
 
+    const model = verifyGraphModel(app, role.id, branchId, assert, equal)
+
     const ordinaryJson = renderJson(collectExport({ repos: app.repos, vaultLocked: false, scope: { kind: 'all' }, appVersion: 'test' }))
     const parsedExport = JSON.parse(ordinaryJson) as unknown
     const exportKeys = allKeys(parsedExport)
     assert(!exportKeys.some((key) => ['graphPositions', 'graphExpansion', 'expansion'].includes(key)), '普通 JSON 导出结构不含图偏好字段')
     assert(!JSON.stringify(parsedExport).includes(scopeA) && !JSON.stringify(parsedExport).includes('persisted-position'), '普通 JSON 导出值不含图偏好 scope/node')
+    const [visible, locked, deleted] = model.entryIds
+    app.db.prepare('DELETE FROM ref WHERE entry_id IN (:visible, :locked, :deleted)').run({ visible, locked, deleted })
+    app.db.prepare('DELETE FROM entry_role WHERE entry_id IN (:visible, :locked, :deleted)').run({ visible, locked, deleted })
+    app.db.prepare('DELETE FROM entry WHERE id IN (:visible, :locked, :deleted)').run({ visible, locked, deleted })
+    app.db.prepare('DELETE FROM branch WHERE id = :id').run({ id: model.childBranchId })
     app.close()
   }
 
