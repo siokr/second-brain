@@ -270,7 +270,7 @@ async function openFromSearch(entryId: string, branchId: string): Promise<void> 
   }
 }
 
-/** 从关系视图点分支（S12） */
+/** 从关系视图点分支 */
 async function openFromGraph(branchId: string): Promise<void> {
   await selectBranch(branchId)
   activeNav.value = 'memory'
@@ -778,8 +778,7 @@ onBeforeUnmount(() => {
       </aside>
 
       <main class="center" :class="{ 'insp-open': inspectorVisible && !isGraphNav }">
-        <!-- 关系视图占满整行（S12）：图要横向空间，280px 里画不出能读的树 -->
-        <GraphPanel v-if="isGraphNav" @open-branch="openFromGraph" />
+        <GraphPanel v-if="isGraphNav" :active-role-id="activeRoleId" @open-branch="openFromGraph" @open-entry="openFromSearch" />
 
         <template v-else>
         <div class="editor-col">
