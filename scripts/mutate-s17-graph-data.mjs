@@ -134,6 +134,12 @@ const mutations = [
     from: '.filter((id) => !visibleEntries.has(id))',
     to: '.filter(() => true)',
     expect: '展开条目与引用条目不重复查询'
+  },
+  {
+    id: 'sql-in-first-chunk-only', file: 'main/repos/sql-batch.ts',
+    from: 'return chunks',
+    to: 'return chunks.slice(0, 1)',
+    expect: '动态 IN 使用统一安全批大小并跨三块执行'
   }
 ]
 

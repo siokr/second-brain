@@ -5,6 +5,7 @@ import { camelize, camelizeAll, toParams } from '../db/rows'
 import { resolveWeight } from '../../shared/weight'
 import { findActiveBranch } from './branches'
 import type { WeightRepo } from './weights'
+import { sqlInChunks } from './sql-batch'
 
 export interface AddRefInput {
   entryId: string
@@ -122,12 +123,12 @@ export function createRefRepo(db: Database, now: () => number, weights: WeightRe
     },
 
     listByBranches(branchIds) {
-      if (branchIds.length === 0) return []
-      const params = Object.fromEntries(branchIds.map((id, index) => [`branch${index}`, id]))
-      const placeholders = branchIds.map((_, index) => `:branch${index}`).join(', ')
-      return decorateMany(camelizeAll<Ref>(
-        db.prepare(`SELECT * FROM ref WHERE branch_id IN (${placeholders}) AND deleted_at IS NULL ORDER BY created_at ASC, id ASC`).all(params)
-      ))
+      const refs = sqlInChunks(branchIds).flatMap((chunk) => {
+        const params = Object.fromEntries(chunk.map((id, index) => [`branch${index}`, id]))
+        const placeholders = chunk.map((_, index) => `:branch${index}`).join(', ')
+        return camelizeAll<Ref>(db.prepare(`SELECT * FROM ref WHERE branch_id IN (${placeholders}) AND deleted_at IS NULL`).all(params))
+      })
+      return decorateMany(refs)
     },
 
     setWeight: (id, weightManual) => db.transaction(() => {

@@ -1,6 +1,7 @@
 import type { openAppDatabase } from '../main/db/index'
 import { adaptGraphViewToLayout, buildGraph } from '../main/graph/index'
 import { buildGraphView } from '../main/graph/view-model'
+import { SQL_IN_CHUNK_SIZE, sqlInChunks } from '../main/repos/sql-batch'
 import type { SemanticGraphEdgeView, SemanticGraphNodeView } from '../shared/graph-semantic'
 
 type App = ReturnType<typeof openAppDatabase>
@@ -131,7 +132,64 @@ export function verifyGraphModel(
   assert(!JSON.stringify(focus2).includes(outsideEntry.id), 'focus hops 不越 current role scope')
   verifyBoundedGraphQueries(app, roleId, [branchId, childBranch.id], equal)
   verifyStableEntryPaging(app, roleId, assert, equal)
+  verifySqlBatchChunking(equal)
+  verifyRepositoriesAcrossChunks(app, roleId, branchId, assert, equal)
   return { entryIds: [visibleEntry.id, lockedEntry.id, deletedEntry.id, outsideEntry.id], childBranchId: childBranch.id }
+}
+
+function verifySqlBatchChunking(equal: Equal): void {
+  const ids = Array.from({ length: SQL_IN_CHUNK_SIZE * 2 + 5 }, (_, index) => `id-${index}`)
+  const chunks = sqlInChunks([...ids, ids[0], ids.at(-1)!])
+  equal(chunks.map((chunk) => chunk.length), [SQL_IN_CHUNK_SIZE, SQL_IN_CHUNK_SIZE, 5], '动态 IN 使用统一安全批大小并跨三块执行')
+  equal(chunks.flat(), ids, '动态 IN 分块去重且无遗漏并保持输入顺序')
+}
+
+function verifyRepositoriesAcrossChunks(app: App, roleId: string, homeBranchId: string, assert: Assert, equal: Equal): void {
+  const count = SQL_IN_CHUNK_SIZE * 2 + 5
+  const entryIds = Array.from({ length: count }, (_, index) => `chunk-entry-${String(index).padStart(4, '0')}`)
+  const branchIds = Array.from({ length: count }, (_, index) => `chunk-branch-${String(index).padStart(4, '0')}`)
+  app.db.transaction(() => {
+    const insertEntry = app.db.prepare(`INSERT INTO entry (id, primary_branch_id, title, body_md, template_id, fields, security, created_at, updated_at)
+      VALUES (:id, :branchId, :id, '', NULL, '{}', 'public', 777, 777)`)
+    const insertRole = app.db.prepare('INSERT INTO entry_role (entry_id, role_id, created_at) VALUES (:id, :roleId, 777)')
+    const insertWeight = app.db.prepare(`INSERT INTO weight_stat (target_type, target_id, visit_count, last_visit_at, ref_in_count, updated_at)
+      VALUES ('entry', :id, 1, 777, 1, 777)`)
+    const insertBranch = app.db.prepare(`INSERT INTO branch (id, role_id, parent_id, name, security, sort, created_at, updated_at)
+      VALUES (:id, :roleId, NULL, :id, 'public', 0, 777, 777)`)
+    const insertRef = app.db.prepare(`INSERT INTO ref (id, entry_id, branch_id, weight_manual, note, created_at, updated_at)
+      VALUES (:id, :entryId, :branchId, NULL, :id, 777, 777)`)
+    for (let index = 0; index < count; index += 1) {
+      insertEntry.run({ id: entryIds[index], branchId: homeBranchId })
+      insertRole.run({ id: entryIds[index], roleId })
+      insertWeight.run({ id: entryIds[index] })
+      insertBranch.run({ id: branchIds[index], roleId })
+      insertRef.run({ id: `chunk-ref-${String(index).padStart(4, '0')}`, entryId: entryIds[0], branchId: branchIds[index] })
+    }
+  })
+  const entries = app.repos.entries.getMany([...entryIds].reverse())
+  equal(entries.map((entry) => entry.id), entryIds, 'entry 与 entry_role 跨多块查询后全局稳定排序且无遗漏')
+  assert(entries.every((entry) => entry.roleIds.includes(roleId)), 'entry_role 跨多块装饰完整')
+  const weights = app.repos.weights.autoWeights('entry', [...entryIds, entryIds[0]])
+  equal(weights.size, count, 'weight 跨多块查询去重且装饰完整')
+  assert([...weights.values()].every((weight) => weight > 0), '每块 weight 均参与自动权重计算')
+  const refs = app.repos.refs.listByBranches([...branchIds].reverse())
+  equal(refs.length, count, 'ref 分支 ID 跨多块查询无重复遗漏')
+  equal(new Set(refs.map((ref) => ref.id)).size, count, 'ref 跨块合并保持唯一')
+  app.db.transaction(() => {
+    for (const ids of sqlInChunks(branchIds)) {
+      const params = Object.fromEntries(ids.map((id, index) => [`id${index}`, id]))
+      const placeholders = ids.map((_, index) => `:id${index}`).join(', ')
+      app.db.prepare(`DELETE FROM ref WHERE branch_id IN (${placeholders})`).run(params)
+      app.db.prepare(`DELETE FROM branch WHERE id IN (${placeholders})`).run(params)
+    }
+    for (const ids of sqlInChunks(entryIds)) {
+      const params = Object.fromEntries(ids.map((id, index) => [`id${index}`, id]))
+      const placeholders = ids.map((_, index) => `:id${index}`).join(', ')
+      app.db.prepare(`DELETE FROM weight_stat WHERE target_id IN (${placeholders})`).run(params)
+      app.db.prepare(`DELETE FROM entry_role WHERE entry_id IN (${placeholders})`).run(params)
+      app.db.prepare(`DELETE FROM entry WHERE id IN (${placeholders})`).run(params)
+    }
+  })
 }
 
 function verifyBoundedGraphQueries(app: App, roleId: string, expanded: string[], equal: Equal): void {

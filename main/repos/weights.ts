@@ -2,6 +2,7 @@ import type { Database } from '../db/database'
 import { camelize } from '../db/rows'
 import type { WeightStat, WeightTarget } from '../../shared/domain'
 import { computeAutoWeight } from '../../shared/weight'
+import { sqlInChunks } from './sql-batch'
 
 export interface WeightRepo {
   get(target: WeightTarget, id: string): WeightStat | null
@@ -65,10 +66,11 @@ export function createWeightRepo(db: Database, now: () => number): WeightRepo {
 
     autoWeights(target, ids) {
       const result = new Map(ids.map((id) => [id, autoOf(null)]))
-      if (ids.length === 0) return result
-      const params = { targetType: target, ...Object.fromEntries(ids.map((id, index) => [`id${index}`, id])) }
-      const placeholders = ids.map((_, index) => `:id${index}`).join(', ')
-      const rows = db.prepare(`SELECT * FROM weight_stat WHERE target_type = :targetType AND target_id IN (${placeholders})`).all(params)
+      const rows = sqlInChunks(ids).flatMap((chunk) => {
+        const params = { targetType: target, ...Object.fromEntries(chunk.map((id, index) => [`id${index}`, id])) }
+        const placeholders = chunk.map((_, index) => `:id${index}`).join(', ')
+        return db.prepare(`SELECT * FROM weight_stat WHERE target_type = :targetType AND target_id IN (${placeholders})`).all(params)
+      })
       for (const row of rows) {
         const stat = camelize<WeightStat>(row)
         if (stat) result.set(stat.targetId, autoOf(stat))

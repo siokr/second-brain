@@ -3,6 +3,7 @@ import { SECURITY_RANK, type Branch, type SecurityLevel } from '../../shared/dom
 import type { ProposedBranchNode } from '../../shared/ai'
 import type { BranchImpact } from '../../shared/ipc'
 import type { Database } from '../db/database'
+import { sqlInChunks } from './sql-batch'
 import { camelize, camelizeAll, toParams } from '../db/rows'
 
 export interface CreateBranchInput {
@@ -242,12 +243,11 @@ export function createBranchRepo(db: Database, now: () => number): BranchRepo {
     },
 
     listByRoles(roleIds) {
-      if (roleIds.length === 0) return []
-      const params = Object.fromEntries(roleIds.map((id, index) => [`role${index}`, id]))
-      const placeholders = roleIds.map((_, index) => `:role${index}`).join(', ')
-      return camelizeAll<Branch>(
-        db.prepare(`SELECT * FROM branch WHERE role_id IN (${placeholders}) AND deleted_at IS NULL ORDER BY role_id ASC, sort ASC, created_at ASC, id ASC`).all(params)
-      )
+      return sqlInChunks(roleIds).flatMap((chunk) => {
+        const params = Object.fromEntries(chunk.map((id, index) => [`role${index}`, id]))
+        const placeholders = chunk.map((_, index) => `:role${index}`).join(', ')
+        return camelizeAll<Branch>(db.prepare(`SELECT * FROM branch WHERE role_id IN (${placeholders}) AND deleted_at IS NULL`).all(params))
+      }).sort((a, b) => a.roleId.localeCompare(b.roleId) || a.sort - b.sort || a.createdAt - b.createdAt || a.id.localeCompare(b.id))
     },
 
     children: childrenOf,
