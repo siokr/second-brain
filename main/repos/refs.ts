@@ -27,6 +27,7 @@ export interface RefRepo {
   listByEntry(entryId: string): RefWithWeight[]
   /** 某分支下挂着的旁支条目（按权重降序，列表默认只显示主路径，展开才看这个） */
   listByBranch(branchId: string): RefWithWeight[]
+  listByBranches(branchIds: readonly string[]): RefWithWeight[]
   setWeight(id: string, weightManual: number | null): RefWithWeight
   setNote(id: string, note: string | null): RefWithWeight
   softDelete(id: string): void
@@ -54,6 +55,14 @@ export function createRefRepo(db: Database, now: () => number, weights: WeightRe
 
   function decorateAll(refs: Ref[]): RefWithWeight[] {
     return refs.map(withWeight).sort((a, b) => b.weight - a.weight)
+  }
+
+  function decorateMany(refs: Ref[]): RefWithWeight[] {
+    const autoWeights = weights.autoWeights('entry', [...new Set(refs.map((ref) => ref.entryId))])
+    return refs.map((ref) => {
+      const autoWeight = autoWeights.get(ref.entryId) ?? 0
+      return { ...ref, autoWeight, weight: resolveWeight(ref.weightManual, autoWeight) }
+    }).sort((a, b) => b.weight - a.weight || a.id.localeCompare(b.id))
   }
 
   return {
@@ -110,6 +119,15 @@ export function createRefRepo(db: Database, now: () => number, weights: WeightRe
             .all({ branchId })
         )
       )
+    },
+
+    listByBranches(branchIds) {
+      if (branchIds.length === 0) return []
+      const params = Object.fromEntries(branchIds.map((id, index) => [`branch${index}`, id]))
+      const placeholders = branchIds.map((_, index) => `:branch${index}`).join(', ')
+      return decorateMany(camelizeAll<Ref>(
+        db.prepare(`SELECT * FROM ref WHERE branch_id IN (${placeholders}) AND deleted_at IS NULL ORDER BY created_at ASC, id ASC`).all(params)
+      ))
     },
 
     setWeight: (id, weightManual) => db.transaction(() => {

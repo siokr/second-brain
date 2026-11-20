@@ -23,12 +23,11 @@ export interface BuildGraphOptions {
 
 /** Keep the old IPC contract alive through exactly one semantic-to-layout adapter. */
 export function buildGraph(options: BuildGraphOptions): GraphData {
-  const roles = options.repos.roles.list()
-  const branches = roles.flatMap((role) => options.repos.branches.listByRole(role.id))
   const semantic = buildGraphView({
     ...options,
     scope: { kind: 'all' },
-    expandedBranchIds: branches.map((branch) => branch.id),
+    expandedBranchIds: [],
+    includeReferencedEntries: true,
     showParentEdges: true,
     showReferenceEdges: true
   })

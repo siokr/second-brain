@@ -8,9 +8,6 @@ import type {
 } from '../../shared/graph-semantic'
 import type { Repositories } from '../repos'
 
-export type GraphNodeKind = 'role' | 'branch' | 'entry'
-export type GraphEdgeKind = 'parent' | 'reference'
-
 export type RoleGraphNode = SemanticRoleGraphNodeView
 export type BranchGraphNode = SemanticBranchGraphNodeView
 export type EntryGraphNode = SemanticEntryGraphNodeView
@@ -44,6 +41,8 @@ export interface BuildGraphViewOptions {
   query?: string
   focusNodeId?: string | null
   hops?: 0 | 1 | 2
+  /** Legacy adapter only: materialize referenced entries, never whole branches. */
+  includeReferencedEntries?: boolean
 }
 
 const roleNodeId = (id: string): string => `role:${id}`
@@ -59,13 +58,13 @@ export function buildGraphView(options: BuildGraphViewOptions): GraphView {
   const roles = repos.roles
     .list()
     .filter((role) => options.scope.kind === 'all' || role.id === options.scope.roleId)
-  const branches = roles.flatMap((role) => repos.branches.listByRole(role.id))
+  const branches = repos.branches.listByRoles(roles.map((role) => role.id))
   const branchesById = new Map(branches.map((branch) => [branch.id, branch]))
-  const expanded = new Set(options.expandedBranchIds ?? [])
+  const expanded = new Set((options.expandedBranchIds ?? []).filter((id) => branchesById.has(id)))
   const nodes: GraphViewNode[] = []
   const edges: GraphViewEdge[] = []
   const entriesById = new Map<string, EntryGraphNode>()
-  const entryCounts = new Map<string, number>()
+  const entryCounts = repos.entries.countByBranches(branches.map((branch) => branch.id))
   const entryReferenceCounts = new Map<string, number>()
   const branchReferenceCounts = new Map<string, number>()
   const roleReferenceCounts = new Map<string, number>()
@@ -80,32 +79,46 @@ export function buildGraphView(options: BuildGraphViewOptions): GraphView {
   let lockedEntries = 0
   let skippedDeletedReferences = 0
 
-  for (const branch of branches) {
-    for (const ref of repos.refs.listByBranch(branch.id)) {
-      const entry = repos.entries.get(ref.entryId)
-      if (!entry) {
-        skippedDeletedReferences += 1
-        continue
-      }
-      const home = branchesById.get(entry.primaryBranchId)
-      if (!home || entry.primaryBranchId === branch.id) continue
-      references.push({ ...ref, locked: entry.locked === true })
-      entryReferenceCounts.set(entry.id, (entryReferenceCounts.get(entry.id) ?? 0) + 1)
-      branchReferenceCounts.set(branch.id, (branchReferenceCounts.get(branch.id) ?? 0) + 1)
-      for (const roleId of new Set([home.roleId, branch.roleId])) {
-        roleReferenceCounts.set(roleId, (roleReferenceCounts.get(roleId) ?? 0) + 1)
-      }
+  const expandedEntries = repos.entries.listByBranches([...expanded])
+  const visibleEntries = new Map(expandedEntries.map((entry) => [entry.id, entry]))
+  const rawRefs = repos.refs.listByBranches(branches.map((branch) => branch.id))
+  const referencedEntryIds = [...new Set(rawRefs.map((ref) => ref.entryId))]
+    .filter((id) => !visibleEntries.has(id))
+  const fetchedReferencedEntries = repos.entries.getMany(referencedEntryIds)
+  const referencedById = new Map(expandedEntries.map((entry) => [entry.id, entry]))
+  for (const entry of fetchedReferencedEntries) referencedById.set(entry.id, entry)
+  const visibleEntriesByBranch = new Map<string, typeof expandedEntries>()
+  for (const ref of rawRefs) {
+    const entry = referencedById.get(ref.entryId)
+    if (!entry) {
+      skippedDeletedReferences += 1
+      continue
     }
+    const home = branchesById.get(entry.primaryBranchId)
+    if (!home || entry.primaryBranchId === ref.branchId) continue
+    references.push({ ...ref, locked: entry.locked === true })
+    entryReferenceCounts.set(entry.id, (entryReferenceCounts.get(entry.id) ?? 0) + 1)
+    branchReferenceCounts.set(ref.branchId, (branchReferenceCounts.get(ref.branchId) ?? 0) + 1)
+    const target = branchesById.get(ref.branchId)!
+    for (const roleId of new Set([home.roleId, target.roleId])) {
+      roleReferenceCounts.set(roleId, (roleReferenceCounts.get(roleId) ?? 0) + 1)
+    }
+  }
+
+  if (options.includeReferencedEntries) {
+    for (const entry of referencedById.values()) {
+      if (branchesById.has(entry.primaryBranchId)) visibleEntries.set(entry.id, entry)
+    }
+  }
+  for (const entry of visibleEntries.values()) {
+    const branchEntries = visibleEntriesByBranch.get(entry.primaryBranchId) ?? []
+    branchEntries.push(entry)
+    visibleEntriesByBranch.set(entry.primaryBranchId, branchEntries)
   }
 
   for (const role of roles) {
     const roleBranches = branches.filter((branch) => branch.roleId === role.id)
-    let entryCount = 0
-    for (const branch of roleBranches) {
-      const count = repos.entries.countByBranch(branch.id)
-      entryCounts.set(branch.id, count)
-      entryCount += count
-    }
+    const entryCount = roleBranches.reduce((sum, branch) => sum + (entryCounts.get(branch.id) ?? 0), 0)
     nodes.push({
       id: roleNodeId(role.id), sourceId: role.id, kind: 'role', label: role.name,
       roleId: role.id, color: role.color, entryCount,
@@ -128,8 +141,7 @@ export function buildGraphView(options: BuildGraphViewOptions): GraphView {
       edges.push({ id: `parent:${from}:${branchNodeId(branch.id)}`, kind: 'parent', source: from, target: branchNodeId(branch.id), weight: null, note: null, entryId: null })
     }
 
-    if (!expanded.has(branch.id)) continue
-    for (const entry of listAllEntries(repos, branch.id)) {
+    for (const entry of visibleEntriesByBranch.get(branch.id) ?? []) {
       const node: EntryGraphNode = {
         id: entryNodeId(entry.id), sourceId: entry.id, kind: 'entry',
         label: entry.locked ? null : entry.title, roleId: branch.roleId,
@@ -139,7 +151,7 @@ export function buildGraphView(options: BuildGraphViewOptions): GraphView {
       if (node.locked) lockedEntries += 1
       nodes.push(node)
       entriesById.set(entry.id, node)
-      if (options.showParentEdges !== false) {
+      if (expanded.has(branch.id) && options.showParentEdges !== false) {
         edges.push({
           id: `parent:${branchNodeId(branch.id)}:${node.id}`,
           kind: 'parent', source: branchNodeId(branch.id), target: node.id, weight: null, note: null, entryId: null
@@ -168,16 +180,6 @@ export function buildGraphView(options: BuildGraphViewOptions): GraphView {
     skippedDeletedReferences
   }
   return filterView({ nodes, edges, counts }, options)
-}
-
-function listAllEntries(repos: Repositories, branchId: string): ReturnType<Repositories['entries']['listByBranch']> {
-  const result: ReturnType<Repositories['entries']['listByBranch']> = []
-  const limit = 200
-  for (let offset = 0; ; offset += limit) {
-    const page = repos.entries.listByBranch(branchId, { limit, offset })
-    result.push(...page)
-    if (page.length < limit) return result
-  }
 }
 
 function filterView(view: GraphView, options: BuildGraphViewOptions): GraphView {

@@ -1,5 +1,5 @@
 import type { openAppDatabase } from '../main/db/index'
-import { adaptGraphViewToLayout } from '../main/graph/index'
+import { adaptGraphViewToLayout, buildGraph } from '../main/graph/index'
 import { buildGraphView } from '../main/graph/view-model'
 import type { SemanticGraphEdgeView, SemanticGraphNodeView } from '../shared/graph-semantic'
 
@@ -46,8 +46,18 @@ export function verifyGraphModel(
           ? { ...entry, locked: true as const }
           : entry
       },
+      getMany(ids: readonly string[]) {
+        return app.repos.entries.getMany(ids).map((entry) =>
+          entry.id === lockedEntry.id ? { ...entry, locked: true as const } : entry
+        )
+      },
       listByBranch(id: string, options?: { limit?: number; offset?: number }) {
         return app.repos.entries.listByBranch(id, options).map((entry) =>
+          entry.id === lockedEntry.id ? { ...entry, locked: true as const } : entry
+        )
+      },
+      listByBranches(ids: readonly string[]) {
+        return app.repos.entries.listByBranches(ids).map((entry) =>
           entry.id === lockedEntry.id ? { ...entry, locked: true as const } : entry
         )
       }
@@ -119,7 +129,70 @@ export function verifyGraphModel(
   const queryFocus = buildGraphView({ ...focusOptions, focusNodeId: `entry:${visibleEntry.id}`, hops: 1, query: '子节点' })
   equal(ids(queryFocus.nodes), [`branch:${childBranch.id}`], 'query 与 focus neighborhood 取交集')
   assert(!JSON.stringify(focus2).includes(outsideEntry.id), 'focus hops 不越 current role scope')
+  verifyBoundedGraphQueries(app, roleId, [branchId, childBranch.id], equal)
+  verifyStableEntryPaging(app, roleId, assert, equal)
   return { entryIds: [visibleEntry.id, lockedEntry.id, deletedEntry.id, outsideEntry.id], childBranchId: childBranch.id }
+}
+
+function verifyBoundedGraphQueries(app: App, roleId: string, expanded: string[], equal: Equal): void {
+  const calls = { branches: 0, refs: 0, getMany: 0, counts: 0, expanded: 0 }
+  let expandedIds = -1
+  let fetchedEntryIds: string[] = []
+  let expandedEntryIds: string[] = []
+  const repos = {
+    ...app.repos,
+    branches: {
+      ...app.repos.branches,
+      listByRole() { throw new Error('graph assembler must not call scalar listByRole') },
+      listByRoles(ids: readonly string[]) { calls.branches += 1; return app.repos.branches.listByRoles(ids) }
+    },
+    refs: {
+      ...app.repos.refs,
+      listByBranch() { throw new Error('graph assembler must not call scalar listByBranch') },
+      listByBranches(ids: readonly string[]) { calls.refs += 1; return app.repos.refs.listByBranches(ids) }
+    },
+    entries: {
+      ...app.repos.entries,
+      get() { throw new Error('graph assembler must not call scalar get') },
+      countByBranch() { throw new Error('graph assembler must not call scalar countByBranch') },
+      listByBranch() { throw new Error('graph assembler must not page with scalar listByBranch') },
+      getMany(ids: readonly string[]) { calls.getMany += 1; fetchedEntryIds = [...ids]; return app.repos.entries.getMany(ids) },
+      countByBranches(ids: readonly string[]) { calls.counts += 1; return app.repos.entries.countByBranches(ids) },
+      listByBranches(ids: readonly string[]) {
+        calls.expanded += 1
+        expandedIds = ids.length
+        const entries = app.repos.entries.listByBranches(ids)
+        expandedEntryIds = entries.map((entry) => entry.id)
+        return entries
+      }
+    }
+  } as typeof app.repos
+  buildGraphView({ repos, vaultLocked: false, scope: { kind: 'current', roleId }, expandedBranchIds: expanded })
+  equal(calls, { branches: 1, refs: 1, getMany: 1, counts: 1, expanded: 1 }, 'GraphView 仓储读取固定为五次批量调用，不随 branch/ref 数线性增长')
+  equal(expandedIds, expanded.length, 'GraphView 只批量读取请求展开的分支')
+  equal(fetchedEntryIds.filter((id) => expandedEntryIds.includes(id)), [], '展开条目与引用条目不重复查询')
+
+  calls.branches = calls.refs = calls.getMany = calls.counts = calls.expanded = 0
+  buildGraph({ repos, vaultLocked: false })
+  equal(calls, { branches: 1, refs: 1, getMany: 1, counts: 1, expanded: 1 }, 'legacy 使用批量查询且不按全部分支展开条目')
+  equal(expandedIds, 0, 'legacy 保持所有 entry 分支折叠')
+}
+
+function verifyStableEntryPaging(app: App, roleId: string, assert: Assert, equal: Equal): void {
+  const branch = app.repos.branches.create({ roleId, name: '稳定分页夹具' })
+  const ids = Array.from({ length: 205 }, (_, index) => `paging-${String(index).padStart(3, '0')}`)
+  app.db.transaction(() => {
+    const insert = app.db.prepare(`INSERT INTO entry (id, primary_branch_id, title, body_md, template_id, fields, security, created_at, updated_at)
+      VALUES (:id, :branchId, :title, '', NULL, '{}', 'public', 123456, 123456)`)
+    for (const id of [...ids].reverse()) insert.run({ id, branchId: branch.id, title: id })
+  })
+  const first = app.repos.entries.listByBranch(branch.id, { limit: 200, offset: 0 })
+  const second = app.repos.entries.listByBranch(branch.id, { limit: 200, offset: 200 })
+  const paged = [...first, ...second].map((entry) => entry.id)
+  equal(paged, ids, '同 created_at 的 205 条跨页按 id 稳定排序')
+  assert(new Set(paged).size === 205, '跨页无重复且无遗漏')
+  app.db.prepare('DELETE FROM entry WHERE primary_branch_id = :branchId').run({ branchId: branch.id })
+  app.db.prepare('DELETE FROM branch WHERE id = :branchId').run({ branchId: branch.id })
 }
 
 function ids(nodes: SemanticGraphNodeView[]): string[] {

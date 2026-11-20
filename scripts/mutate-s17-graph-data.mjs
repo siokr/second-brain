@@ -110,6 +110,30 @@ const mutations = [
     from: 'const entryNodeId = (id: string): string => `entry:${id}`',
     to: 'const entryNodeId = (id: string): string => id',
     expect: 'entry semantic node ID 保持 entry kind 前缀'
+  },
+  {
+    id: 'semantic-batch-branches', file: 'main/graph/view-model.ts',
+    from: 'const branches = repos.branches.listByRoles(roles.map((role) => role.id))',
+    to: 'const branches = roles.flatMap((role) => repos.branches.listByRole(role.id))',
+    expect: 'graph assembler must not call scalar listByRole'
+  },
+  {
+    id: 'legacy-expand-all-entries', file: 'main/graph/index.ts',
+    from: 'expandedBranchIds: [],',
+    to: 'expandedBranchIds: options.repos.roles.list().flatMap((role) => options.repos.branches.listByRole(role.id)).map((branch) => branch.id),',
+    expect: 'graph assembler must not call scalar listByRole'
+  },
+  {
+    id: 'entry-page-tie-break', file: 'main/repos/entry-batch.ts',
+    from: 'ORDER BY created_at DESC, id ASC\n      LIMIT :limit OFFSET :offset',
+    to: 'ORDER BY created_at DESC, id DESC\n      LIMIT :limit OFFSET :offset',
+    expect: '同 created_at 的 205 条跨页按 id 稳定排序'
+  },
+  {
+    id: 'duplicate-reference-entry-fetch', file: 'main/graph/view-model.ts',
+    from: '.filter((id) => !visibleEntries.has(id))',
+    to: '.filter(() => true)',
+    expect: '展开条目与引用条目不重复查询'
   }
 ]
 

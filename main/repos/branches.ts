@@ -40,6 +40,7 @@ export interface BranchRepo {
   createTree(input: CreateTreeInput): Branch[]
   get(id: string): Branch | null
   listByRole(roleId: string): Branch[]
+  listByRoles(roleIds: readonly string[]): Branch[]
   children(parentId: string): Branch[]
   update(id: string, patch: UpdateBranchInput): Branch
   /** 拖拽移动：改父节点。拒绝成环、拒绝跨角色树，并重算整棵子树的密级 */
@@ -237,6 +238,15 @@ export function createBranchRepo(db: Database, now: () => number): BranchRepo {
         db
           .prepare('SELECT * FROM branch WHERE role_id = :roleId AND deleted_at IS NULL ORDER BY sort ASC, created_at ASC, id ASC')
           .all({ roleId })
+      )
+    },
+
+    listByRoles(roleIds) {
+      if (roleIds.length === 0) return []
+      const params = Object.fromEntries(roleIds.map((id, index) => [`role${index}`, id]))
+      const placeholders = roleIds.map((_, index) => `:role${index}`).join(', ')
+      return camelizeAll<Branch>(
+        db.prepare(`SELECT * FROM branch WHERE role_id IN (${placeholders}) AND deleted_at IS NULL ORDER BY role_id ASC, sort ASC, created_at ASC, id ASC`).all(params)
       )
     },
 
