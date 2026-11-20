@@ -37,6 +37,7 @@ import type {
   PrepareImportPayload,
   ProcessImportPayload
 } from './import'
+import type { GraphPositionInput, GraphQuery, GraphQueryOutcome, GraphWriteOutcome } from './graph-ipc'
 
 export const IPC = {
   APP_INFO: 'app:get-info',
@@ -111,7 +112,11 @@ export const IPC = {
 
   SEARCH_RUN: 'search:run',
 
-  GRAPH_LAYOUT: 'graph:layout'
+  GRAPH_LAYOUT: 'graph:layout',
+  GRAPH_QUERY: 'graph:query',
+  GRAPH_SAVE_POSITION: 'graph:save-position',
+  GRAPH_CLEAR_POSITIONS: 'graph:clear-positions',
+  GRAPH_SET_EXPANDED: 'graph:set-expanded'
 } as const
 
 export interface CreateRolePayload {
@@ -350,6 +355,10 @@ export interface BridgeApi {
 
   /* 关系视图（S12） */
   graphLayout(): Promise<GraphOutcome>
+  graphQuery(input: GraphQuery): Promise<GraphQueryOutcome>
+  graphSavePosition(input: GraphPositionInput): Promise<GraphWriteOutcome>
+  graphClearPositions(input: { scopeKey: string }): Promise<GraphWriteOutcome>
+  graphSetExpanded(input: { scopeKey: string; branchId: string; pinned: boolean }): Promise<GraphWriteOutcome>
 }
 
 /* ── 保险库（S8.3）─────────────────────────────────────────
@@ -628,6 +637,7 @@ export type GraphOutcome =
 
 /* Renderer-neutral S17 contract lives separately to keep this transport file bounded. */
 export * from './graph-semantic'
+export * from './graph-ipc'
 
 /** Explicit legacy names keep downstream code readable during the staged migration. */
 export type LegacyGraphNodeView = GraphNodeView

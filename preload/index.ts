@@ -81,7 +81,11 @@ const bridge: BridgeApi = {
 
   searchRun: (payload) => ipcRenderer.invoke(IPC.SEARCH_RUN, payload),
 
-  graphLayout: () => ipcRenderer.invoke(IPC.GRAPH_LAYOUT)
+  graphLayout: () => ipcRenderer.invoke(IPC.GRAPH_LAYOUT),
+  graphQuery: (input) => ipcRenderer.invoke(IPC.GRAPH_QUERY, input),
+  graphSavePosition: (input) => ipcRenderer.invoke(IPC.GRAPH_SAVE_POSITION, input),
+  graphClearPositions: (input) => ipcRenderer.invoke(IPC.GRAPH_CLEAR_POSITIONS, input),
+  graphSetExpanded: (input) => ipcRenderer.invoke(IPC.GRAPH_SET_EXPANDED, input)
 }
 
 if (process.contextIsolated) {

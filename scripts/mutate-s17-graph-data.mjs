@@ -42,6 +42,30 @@ const mutations = [
     from: "const fixed = boolean(input.fixed, 'fixed')", to: 'const fixed = input.fixed', expect: 'fixed 必须是 runtime boolean'
   },
   {
+    id: 'ipc-finite-coordinate', file: 'main/ipc/graph.ts',
+    from: "if (!coordinates.every((coordinate) => typeof coordinate === 'number' && Number.isFinite(coordinate))) throw new Error('invalid coordinate')",
+    to: "if (!coordinates.every((coordinate) => typeof coordinate === 'number')) throw new Error('invalid coordinate')",
+    expect: 'nonfinite 拒绝且归一为安全错误'
+  },
+  {
+    id: 'ipc-node-scope', file: 'main/ipc/graph.ts',
+    from: "      if (!graph.nodes.some((node) => node.id === nodeId)) throw new Error('unknown node')",
+    to: "      void graph",
+    expect: 'unknown node 拒绝且归一为安全错误'
+  },
+  {
+    id: 'ipc-branch-scope', file: 'main/ipc/graph.ts',
+    from: "      if (!activeBranches(repos, scoped.model).some((branch) => branch.id === branchId)) throw new Error('branch outside scope')",
+    to: "      void activeBranches",
+    expect: 'active branch 仍必须属于目标 scope'
+  },
+  {
+    id: 'ipc-clear-scope', file: 'main/ipc/graph.ts',
+    from: "repos.graphPreferences.clearPositions(scoped.key, 'force-3d')",
+    to: "repos.graphPreferences.clearPositions(scoped.key === 'all' ? scoped.key : 'all', 'force-3d')",
+    expect: 'clear 不影响 all scope'
+  },
+  {
     id: 'active-branch-write-guard', file: 'main/repos/graph-preferences.ts',
     from: '      if (!activeBranch.get({ branchId: base.branchId })) throw new Error(`active branch not found: ${base.branchId}`)',
     to: '      void activeBranch', expect: '软删分支拒绝重新固定展开'
