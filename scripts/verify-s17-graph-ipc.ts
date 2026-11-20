@@ -77,6 +77,7 @@ export async function verifyGraphIpc(
 
   for (const [label, channel, input] of [
     ['invalid scope', IPC.GRAPH_QUERY, { ...base, scopeKey: 'role:' }],
+    ['unknown clear scope', IPC.GRAPH_CLEAR_POSITIONS, { scopeKey: 'role:missing' }],
     ['unknown focus node', IPC.GRAPH_QUERY, { ...base, focusNodeId: 'branch:missing', hops: 1 }],
     ['unknown node', IPC.GRAPH_SAVE_POSITION, { scopeKey: base.scopeKey, layoutKey: 'force-3d', nodeId: 'branch:missing', x: 0, y: 0, z: 0, fixed: true }],
     ['unknown unpin node', IPC.GRAPH_SAVE_POSITION, { scopeKey: base.scopeKey, layoutKey: 'force-3d', nodeId: 'branch:missing', x: 0, y: 0, z: 0, fixed: false }],
@@ -100,6 +101,9 @@ export async function verifyGraphIpc(
   assertCheck(!deleted.ok && deleted.code === 'INVALID_INPUT', '软删 branch 拒绝 pinned')
   const deletedUnpin = await invoke(IPC.GRAPH_SAVE_POSITION, { scopeKey: `role:${otherRole.id}`, layoutKey: 'force-3d', nodeId: `branch:${otherBranch.id}`, x: 0, y: 0, z: 0, fixed: false }) as { ok: boolean; code?: string }
   assertCheck(!deletedUnpin.ok && deletedUnpin.code === 'INVALID_INPUT', 'fixed=false 拒绝软删节点')
+  app.repos.roles.softDelete(otherRole.id)
+  const deletedClear = await invoke(IPC.GRAPH_CLEAR_POSITIONS, { scopeKey: `role:${otherRole.id}` }) as { ok: boolean; code?: string }
+  assertCheck(!deletedClear.ok && deletedClear.code === 'INVALID_INPUT', 'clear 拒绝软删 role scope')
 
   const faultHandlers = new Map<string, (...args: unknown[]) => unknown>()
   registerGraphIpc({

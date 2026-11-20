@@ -30,10 +30,13 @@ function strictBoolean(value: unknown): boolean {
   if (typeof value !== 'boolean') throw new InputError('invalid boolean')
   return value
 }
+function requireActiveRoleScope(repos: Repositories, scoped: ReturnType<typeof scope>): void {
+  if (scoped.model.kind === 'current' && !repos.roles.get(scoped.model.roleId)) throw new InputError('invalid scope')
+}
 function queryInput(value: unknown, repos: Repositories): { input: GraphQuery; graphScope: GraphScope } {
   const raw = object(value)
   const scoped = scope(raw.scopeKey)
-  if (scoped.model.kind === 'current' && !repos.roles.get(scoped.model.roleId)) throw new InputError('invalid scope')
+  requireActiveRoleScope(repos, scoped)
   if (typeof raw.query !== 'string' || raw.query.length > 500) throw new InputError('invalid query')
   const focusNodeId = raw.focusNodeId === null ? null : token(raw.focusNodeId)
   if (raw.hops !== 0 && raw.hops !== 1 && raw.hops !== 2) throw new InputError('invalid hops')
@@ -90,7 +93,11 @@ export function registerGraphIpc(options: GraphIpcOptions, registrar: GraphIpcRe
   registrar.handle(IPC.GRAPH_CLEAR_POSITIONS, async (_event, value): Promise<GraphWriteOutcome> => {
     const repos = options.getRepos()
     if (!repos) return internal()
-    return safely(() => { const scoped = scope(object(value).scopeKey); return { ok: true, changed: repos.graphPreferences.clearPositions(scoped.key, 'force-3d') } })
+    return safely(() => {
+      const scoped = scope(object(value).scopeKey)
+      requireActiveRoleScope(repos, scoped)
+      return { ok: true, changed: repos.graphPreferences.clearPositions(scoped.key, 'force-3d') }
+    })
   })
   registrar.handle(IPC.GRAPH_SET_EXPANDED, async (_event, value): Promise<GraphWriteOutcome> => {
     const repos = options.getRepos()

@@ -56,6 +56,12 @@ const mutations = [
     expect: 'clear 只清目标 scope 的 force-3d'
   },
   {
+    id: 'ipc-clear-active-role', file: 'main/ipc/graph.ts',
+    from: '      requireActiveRoleScope(repos, scoped)\n      return { ok: true, changed: repos.graphPreferences.clearPositions',
+    to: '      void repos\n      return { ok: true, changed: repos.graphPreferences.clearPositions',
+    expect: 'unknown clear scope 拒绝且归一为安全错误'
+  },
+  {
     id: 'ipc-visible-position-filter', file: 'main/ipc/graph.ts',
     from: '.filter((position) => visibleNodeIds.has(position.nodeId))',
     to: '.filter((position) => visibleNodeIds.has(position.nodeId) || true)',
