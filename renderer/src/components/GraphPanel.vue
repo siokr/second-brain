@@ -78,7 +78,7 @@ const appearanceOptions = [{ value: 'dark', label: '深色' }, { value: 'paper',
       <ForceGraph2D v-else :nodes="state.nodes.value" :edges="state.edges.value" :positions="state.positions.value"
         :selection="state.selection.value" :node-size="state.ui.value.nodeSize" :theme="state.ui.value.theme" :camera="state.ui.value.camera" :appearance="state.ui.value.appearance"
         @select="select" @open-node="openNode" @update:camera="state.ui.value.camera=$event" />
-      <GraphInspector :selection="state.selection.value" :nodes="state.nodes.value" :edges="state.edges.value" :expanded="selectedExpanded" :pinned="selectedPinned" :position-pinned="selectedPositionPinned" @open-branch="emit('open-branch', $event)"
+      <GraphInspector :selection="state.selection.value" :nodes="state.nodes.value" :edges="state.edges.value" :expanded="selectedExpanded" :pinned="selectedPinned" :position-pinned="selectedPositionPinned" :mode="use3d ? '3d' : '2d'" @open-branch="emit('open-branch', $event)"
         @open-entry="(entryId, branchId) => emit('open-entry', entryId, branchId)" @expand="state.setTemporary($event,true)" @collapse="state.setTemporary($event,false)" @pin="state.setPinned" @pin-position="pinPosition" />
     </div>
   </section>

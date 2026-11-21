@@ -12,8 +12,9 @@ const forceGraph3dSource = readFileSync(fileURLToPath(new URL('../renderer/src/g
 assert.match(forceGraph3dSource, /new THREE\.WebGLRenderer/, 'CHECK_3D_RENDERER: 3D mode must use a real Three.js WebGL renderer')
 assert.match(forceGraph3dSource, /forceSimulation\([^,]+,\s*3\)/, 'CHECK_3D_LAYOUT: force simulation must calculate real XYZ coordinates')
 const electronEnv = { ...process.env }; delete electronEnv.ELECTRON_RUN_AS_NODE
+const rendererMode = process.argv.includes('--renderer') ? process.argv[process.argv.indexOf('--renderer') + 1] : (process.argv.find(value => value.startsWith('--renderer='))?.split('=')[1] ?? '2d')
 const resultDir = mkdtempSync(join(tmpdir(), 's17-graph-ui-')), resultFile = join(resultDir, 'result.json')
-const probe = spawnSync(electron, ['scripts/fixtures/s17-graph-ui-app', '--no-sandbox', `--result-file=${resultFile}`], { encoding: 'utf8', timeout: 60000, env: electronEnv })
+const probe = spawnSync(electron, ['scripts/fixtures/s17-graph-ui-app', '--no-sandbox', `--renderer=${rendererMode}`, `--result-file=${resultFile}`], { encoding: 'utf8', timeout: 60000, env: electronEnv })
 assert.equal(probe.status, 0, `CHECK_ELECTRON: ${probe.stderr || probe.stdout}`)
 const actual = JSON.parse(readFileSync(resultFile, 'utf8')); rmSync(resultDir, { recursive: true, force: true })
 console.log('S17 graph UI probe', actual)

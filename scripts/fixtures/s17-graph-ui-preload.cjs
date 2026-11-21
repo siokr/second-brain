@@ -2,7 +2,8 @@ window.__calls=[]; window.__activeRaf=new Set(); window.__graphRaf=new Set(); wi
 window.__errors=[]; window.addEventListener('error',event=>window.__errors.push(String(event.error||event.message))); window.addEventListener('unhandledrejection',event=>window.__errors.push(String(event.reason)))
 localStorage.clear()
 const oldGet=HTMLCanvasElement.prototype.getContext
-HTMLCanvasElement.prototype.getContext=function(kind,...args){ if(kind==='webgl'||kind==='webgl2') return null; return oldGet.call(this,kind,...args) }
+const force2d=process.argv.includes('--renderer=2d')
+HTMLCanvasElement.prototype.getContext=function(kind,...args){ if(force2d&&(kind==='webgl'||kind==='webgl2')) return null; return oldGet.call(this,kind,...args) }
 const oldRaf=requestAnimationFrame, oldCancel=cancelAnimationFrame
 window.requestAnimationFrame=(fn)=>{ window.__rafCalls++;let id=0,isGraph=fn.name==='tick'; id=oldRaf((t)=>{window.__activeRaf.delete(id);window.__graphRaf.delete(id);fn(t)}); window.__activeRaf.add(id);if(isGraph)window.__graphRaf.add(id);return id }
 window.cancelAnimationFrame=(id)=>{window.__activeRaf.delete(id);window.__graphRaf.delete(id);return oldCancel(id)}

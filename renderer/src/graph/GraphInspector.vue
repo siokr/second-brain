@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import type { GraphSelection } from './types'
 import type { SemanticGraphNodeView } from '@shared/graph-semantic'
 
-const props = defineProps<{ selection: GraphSelection; nodes: SemanticGraphNodeView[]; edges: import('@shared/graph-semantic').SemanticGraphEdgeView[]; expanded: boolean; pinned: boolean; positionPinned?: boolean }>()
+const props = defineProps<{ selection: GraphSelection; nodes: SemanticGraphNodeView[]; edges: import('@shared/graph-semantic').SemanticGraphEdgeView[]; expanded: boolean; pinned: boolean; positionPinned?: boolean; mode: '2d' | '3d' }>()
 const emit = defineEmits<{
   (event: 'open-branch', id: string): void
   (event: 'open-entry', entryId: string, branchId: string): void
@@ -27,7 +27,8 @@ function toggleExpanded(branchId: string): void { if (props.expanded) emit('coll
       <p v-if="node.locked && node.kind === 'entry'" class="privacy">匿名加密条目 · 解锁前不显示标题或内容</p>
       <button v-if="node.kind === 'branch'" type="button" @click="toggleExpanded(node.sourceId)">{{ expanded ? '收起条目' : '临时展开' }}</button>
       <button v-if="node.kind === 'branch'" type="button" @click="emit('pin', node.sourceId, !pinned)">{{ pinned ? '取消固定展开' : '固定展开' }}</button>
-      <button type="button" @click="emit('pin-position', node.id, !positionPinned)">{{ positionPinned ? '取消固定位置' : '固定位置' }}</button>
+      <button v-if="mode === '3d'" type="button" @click="emit('pin-position', node.id, !positionPinned)">{{ positionPinned ? '取消固定位置' : '固定位置' }}</button>
+      <p v-else class="privacy">2D 拖动仅在当前会话生效；固定位置只适用于 3D 探索。</p>
       <button v-if="node.kind === 'branch'" type="button" @click="emit('open-branch', node.sourceId)">打开分支</button>
       <button v-if="node.kind === 'entry'" type="button" :disabled="node.locked" @click="emit('open-entry', node.sourceId, node.branchId)">打开条目</button>
     </template>

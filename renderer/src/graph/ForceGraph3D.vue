@@ -27,6 +27,8 @@ const emit = defineEmits<{
 const host = ref<HTMLDivElement | null>(null)
 const canvas = ref<HTMLCanvasElement | null>(null)
 const labels = ref<Array<{ id: string; text: string; x: number; y: number; node: SemanticGraphNodeView }>>([])
+const activeIndex = ref(0)
+const nodeVersion = ref(0)
 let renderer: THREE.WebGLRenderer | null = null
 let scene: THREE.Scene | null = null
 let camera: THREE.PerspectiveCamera | null = null
@@ -80,6 +82,7 @@ function rebuild(): void {
     return point
   })
   pointById = new Map(points.map(point => [point.id, point]))
+  activeIndex.value = Math.min(activeIndex.value, Math.max(0, points.length - 1)); nodeVersion.value += 1
   points.forEach(point => emit('position', point.id, { x: point.x, y: point.y, z: point.z }))
   if (mesh) scene.remove(mesh)
   geometry?.dispose(); material?.dispose()
@@ -156,6 +159,16 @@ function pointerUp(event: PointerEvent): void {
 }
 function wheel(event: WheelEvent): void { event.preventDefault(); orbit.distance = Math.max(30, Math.min(900, orbit.distance * Math.exp(event.deltaY * .001))); updateCamera(); emit('update:camera', { ...orbit }); dirty = true; wake() }
 function doubleClick(event: MouseEvent): void { const point = hitNode(event); if (point) emit('open-node', point) }
+function keydown(event: KeyboardEvent): void {
+  if (!points.length) return
+  if (event.key === 'Home') activeIndex.value = 0
+  else if (event.key === 'End') activeIndex.value = points.length - 1
+  else if (event.key === 'ArrowRight' || event.key === 'ArrowDown') activeIndex.value = (activeIndex.value + 1) % points.length
+  else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') activeIndex.value = (activeIndex.value - 1 + points.length) % points.length
+  else if (event.key === 'Enter') { emit('open-node', points[activeIndex.value]!); event.preventDefault(); return }
+  else return
+  emit('select', { kind: 'node', id: points[activeIndex.value]!.id }); event.preventDefault()
+}
 function contextLost(event: Event): void { event.preventDefault(); emit('unavailable', 'WebGL 上下文已丢失，已降级到 2D') }
 
 onMounted(() => {
@@ -181,5 +194,5 @@ watch(() => props.camera, value => { orbit = { ...value }; updateCamera(); dirty
 watch(() => props.appearance, value => { if (scene) scene.background = new THREE.Color(value === 'paper' ? '#f4f0e6' : '#111318'); lineMaterial?.color.set(value === 'paper' ? '#737782' : '#687080'); dirty = true; wake() })
 </script>
 
-<template><div ref="host" class="force-graph-3d" data-test="force-graph-3d"><canvas ref="canvas" aria-label="3D 关系图" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="pointerUp" @dblclick="doubleClick" @wheel="wheel" /><button v-for="label in labels" :key="label.id" type="button" class="node-label" :class="{ selected:selection?.kind==='node'&&selection.id===label.id }" :data-graph-node-id="label.id" :style="{left:label.x+'px',top:label.y+'px'}" @click="emit('select',{kind:'node',id:label.id})" @dblclick="emit('open-node',label.node)">{{ label.text }}</button></div></template>
-<style scoped>.force-graph-3d{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;background:var(--bg);cursor:grab}.force-graph-3d:active{cursor:grabbing}canvas{display:block;width:100%;height:100%;touch-action:none}.node-label{position:absolute;z-index:2;transform:translate(-50%,-180%);height:auto;max-width:130px;padding:1px 3px;border:0;background:color-mix(in srgb,var(--panel) 78%,transparent);color:var(--text);font-size:var(--fs-xs);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.node-label.selected,.node-label:focus-visible{outline:1px solid var(--accent);background:var(--panel)}</style>
+<template><div ref="host" class="force-graph-3d" data-test="force-graph-3d"><div class="canvas-a11y" role="listbox" :data-node-version="nodeVersion" :aria-activedescendant="points[activeIndex]?.id ? `graph-3d-option-${points[activeIndex].id}` : undefined" tabindex="0" @keydown="keydown"><canvas ref="canvas" aria-hidden="true" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="pointerUp" @dblclick="doubleClick" @wheel="wheel" /><div class="sr-only"><span v-for="(point,index) in points" :id="`graph-3d-option-${point.id}`" :key="point.id" role="option" :aria-selected="index===activeIndex" :aria-posinset="index+1" :aria-setsize="points.length">{{ point.locked&&point.kind==='entry'?'匿名加密条目':(point.label??point.kind) }}</span></div></div><button v-for="label in labels" :key="label.id" type="button" class="node-label" :class="{ selected:selection?.kind==='node'&&selection.id===label.id }" :data-graph-node-id="label.id" :style="{left:label.x+'px',top:label.y+'px'}" @click="emit('select',{kind:'node',id:label.id})" @dblclick="emit('open-node',label.node)">{{ label.text }}</button></div></template>
+<style scoped>.force-graph-3d{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;background:var(--bg);cursor:grab}.force-graph-3d:active{cursor:grabbing}.canvas-a11y{position:absolute;inset:0;outline:none}canvas{display:block;width:100%;height:100%;touch-action:none}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.node-label{position:absolute;z-index:2;transform:translate(-50%,-180%);height:auto;max-width:130px;padding:1px 3px;border:0;background:color-mix(in srgb,var(--panel) 78%,transparent);color:var(--text);font-size:var(--fs-xs);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.node-label.selected,.node-label:focus-visible{outline:1px solid var(--accent);background:var(--panel)}</style>

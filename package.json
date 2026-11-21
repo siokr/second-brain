@@ -21,7 +21,7 @@
     "verify:s17:controls": "npm run build && node scripts/verify-s17-controls.mjs",
     "verify:s17:graph-stack": "node scripts/verify-s17-graph-stack.mjs",
     "verify:s17:graph-data": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s17-graph-data.js && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s17-graph-race.js",
-    "verify:s17:graph-ui": "npm run build && node scripts/verify-s17-graph-ui.mjs",
+    "verify:s17:graph-ui": "npm run build && node scripts/verify-s17-graph-ui.mjs --renderer 2d && node scripts/verify-s17-graph-ui.mjs --renderer 3d",
     "mutate:s17:graph-ui": "node scripts/mutate-s17-graph-ui.mjs",
     "mutate:s17:graph-data": "node scripts/mutate-s17-graph-data.mjs",
     "mutate:s17:graph-stack": "node scripts/mutate-s17-graph-stack.mjs",
