@@ -21,7 +21,8 @@ const uiMutations = [
   { name: 'size-theme-idle-ui', file: 'renderer/src/graph/ForceGraph2D.vue', from: "watch(() => [props.nodeSize, props.theme], draw, { flush: 'post' })", to: '', expected: 'CHECK_STYLE_UI' },
   { name: 'edge-hit-disabled-ui', file: 'renderer/src/graph/ForceGraph2D.vue', from: 'return best?.edge', to: 'return undefined', expected: 'CHECK_EDGE_UI' },
   { name: 'pan-disabled-ui', file: 'renderer/src/graph/ForceGraph2D.vue', from: 'else { transform.x += dx; transform.y += dy }', to: 'else { transform.x += dx * 0; transform.y += dy * 0 }', expected: 'CHECK_PAN' },
-  { name: 'drag-disabled-ui', file: 'renderer/src/graph/ForceGraph2D.vue', from: ":style=\"{left:item.x+'px',top:item.y+'px'}\"", to: ":style=\"{left:'0px',top:'0px'}\"", expected: 'CHECK_DOUBLE_CLICK' },
+  { name: 'drag-disabled-ui', file: 'renderer/src/graph/ForceGraph2D.vue', from: "action = { mode: point ? 'node' : 'pan', point, x: event.clientX, y: event.clientY, moved: false }", to: "action = point ? null : { mode: 'pan', point, x: event.clientX, y: event.clientY, moved: false }", expected: 'CHECK_DRAG_UI' },
+  { name: 'center-covered-ui', file: 'renderer/src/graph/ForceGraph2D.vue', from: 'transform:translate(-50%,-190%)', to: 'transform:translate(-50%,-50%)', expected: 'CHECK_CENTER_HIT' },
   { name: 'filter-disabled-ui', file: 'renderer/src/components/GraphPanel.vue', from: 'data-test="show-parent" type="checkbox"', to: 'data-test="show-parent" type="checkbox" disabled', expected: 'CHECK_FILTER_UI' },
   { name: 'hops-disabled-ui', file: 'renderer/src/components/GraphPanel.vue', from: 'state.ui.value.hops = Number($event) as 0 | 1 | 2', to: 'state.ui.value.hops = 0', expected: 'CHECK_FILTER_UI' },
   { name: 'hidpi-disabled-ui', file: 'renderer/src/graph/ForceGraph2D.vue', from: 'const dpr = window.devicePixelRatio || 1, width = Math.max(1, box.clientWidth)', to: 'const dpr = 1, width = Math.max(1, box.clientWidth)', expected: 'CHECK_PIXELS' }
