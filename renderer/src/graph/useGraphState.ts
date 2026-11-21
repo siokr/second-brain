@@ -39,25 +39,28 @@ export function useGraphState(activeRoleId: Ref<string>) {
     const serial = ++request
     loading.value = true
     error.value = ''
-    const result = await window.bridge.graphQuery({
-      scopeKey: scopeKey.value, showParentEdges: ui.value.showParentEdges,
-      showReferenceEdges: ui.value.showReferenceEdges, query: ui.value.query,
-      focusNodeId: selection.value?.kind === 'node' && ui.value.hops > 0 ? selection.value.id : null,
-      hops: ui.value.hops, expandedBranchIds: [...temporaryExpanded.value]
-    })
-    if (serial !== request) return
-    loading.value = false
-    if (!result.ok) { error.value = `${result.message} ${result.hint}`; return }
-    nodes.value = result.graph.nodes
-    edges.value = result.graph.edges
-    counts.value = result.graph.counts
-    pinnedExpanded.value = new Set(result.pinnedBranchIds)
-    positions.value = new Map()
-    if (selection.value?.kind === 'node') {
-      const fresh = nodes.value.find((node) => node.id === selection.value?.id)
-      if (!fresh) selection.value = null
-    } else if (selection.value?.kind === 'edge' && !edges.value.some((edge) => edge.id === selection.value?.id)) {
-      selection.value = null
+    try {
+      const result = await window.bridge.graphQuery({
+        scopeKey: scopeKey.value, showParentEdges: ui.value.showParentEdges,
+        showReferenceEdges: ui.value.showReferenceEdges, query: ui.value.query,
+        focusNodeId: selection.value?.kind === 'node' && ui.value.hops > 0 ? selection.value.id : null,
+        hops: ui.value.hops, expandedBranchIds: [...temporaryExpanded.value]
+      })
+      if (serial !== request) return
+      if (!result.ok) { error.value = `${result.message} ${result.hint}`; return }
+      nodes.value = result.graph.nodes
+      edges.value = result.graph.edges
+      counts.value = result.graph.counts
+      pinnedExpanded.value = new Set(result.pinnedBranchIds)
+      positions.value = new Map()
+      if (selection.value?.kind === 'node') {
+        const fresh = nodes.value.find((node) => node.id === selection.value?.id)
+        if (!fresh) selection.value = null
+      } else if (selection.value?.kind === 'edge' && !edges.value.some((edge) => edge.id === selection.value?.id)) selection.value = null
+    } catch {
+      if (serial === request) error.value = '关系图暂时无法刷新，请重试。'
+    } finally {
+      if (serial === request) loading.value = false
     }
   }
 

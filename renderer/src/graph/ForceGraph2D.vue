@@ -21,6 +21,7 @@ const emit = defineEmits<{
 
 const host = ref<HTMLDivElement | null>(null)
 const canvas = ref<HTMLCanvasElement | null>(null)
+const labelPositions = ref<Array<{ id: string; label: string; x: number; y: number; selected: boolean; node: SemanticGraphNodeView }>>([])
 let context: CanvasRenderingContext2D | null = null
 let observer: ResizeObserver | null = null
 let frame = 0
@@ -104,6 +105,10 @@ function draw(): void {
     }
   }
   ctx.restore()
+  labelPositions.value = points.filter(point => points.length <= 24 || transform.k > 1.25 || props.selection?.kind === 'node' && props.selection.id === point.id).map(point => ({
+    id: point.id, label: point.locked && point.kind === 'entry' ? '匿名加密条目' : (point.label ?? point.kind),
+    x: transform.x + point.x * transform.k, y: transform.y + point.y * transform.k, selected: props.selection?.kind === 'node' && props.selection.id === point.id, node: point
+  }))
 }
 function tick(): void { frame = 0; simulate(); draw(); if (alpha >= .002 || action) frame = requestAnimationFrame(tick) }
 function wake(): void { if (!frame) frame = requestAnimationFrame(tick) }
@@ -135,8 +140,8 @@ function pointerDown(event: PointerEvent): void {
   const p = graphPoint(event), point = hitNode(p.x, p.y)
   action = { mode: point ? 'node' : 'pan', point, x: event.clientX, y: event.clientY, moved: false }
   try { canvas.value?.setPointerCapture(event.pointerId) } catch { /* synthetic/retargeted pointer */ }
-  if (point) { point.fixed = true; if (canvas.value) canvas.value.dataset.graphHit = `node:${point.id}`; emit('select', { kind: 'node', id: point.id }) }
-  else { const edge = hitEdge(p.x, p.y); if (canvas.value) canvas.value.dataset.graphHit = edge ? `edge:${edge.id}` : 'none'; emit('select', edge ? { kind: 'edge', id: edge.id } : null) }
+  if (point) { point.fixed = true; emit('select', { kind: 'node', id: point.id }) }
+  else { const edge = hitEdge(p.x, p.y); emit('select', edge ? { kind: 'edge', id: edge.id } : null) }
   wake()
 }
 function pointerMove(event: PointerEvent): void {
@@ -172,31 +177,16 @@ function renderedPixels(): number {
   for (let i = 4; i < data.length; i += 4) if (data[i] !== data[0] || data[i + 1] !== data[1] || data[i + 2] !== data[2]) changed += 1
   return changed
 }
-function nodeClientPosition(id: string): { x: number; y: number } | null {
-  const point = pointById.get(id), rect = canvas.value?.getBoundingClientRect(); if (!point || !rect) return null
-  return { x: rect.left + transform.x + point.x * transform.k, y: rect.top + transform.y + point.y * transform.k }
-}
-function edgeClientPosition(id: string): { x: number; y: number } | null {
-  const edge = props.edges.find(item => item.id === id); if (!edge) return null
-  const source = nodeClientPosition(edge.source), target = nodeClientPosition(edge.target); if (!source || !target) return null
-  return { x: source.x + (target.x - source.x) * .35, y: source.y + (target.y - source.y) * .35 }
-}
-function hitClientPosition(x: number, y: number): string | null {
-  const rect = canvas.value?.getBoundingClientRect(); if (!rect) return null
-  const graph = { x: (x - rect.left - transform.x) / transform.k, y: (y - rect.top - transform.y) / transform.k }
-  const node = hitNode(graph.x, graph.y); if (node) return `node:${node.id}`
-  const edge = hitEdge(graph.x, graph.y); return edge ? `edge:${edge.id}` : null
-}
 
-onMounted(() => { context = canvas.value?.getContext('2d', { alpha: false }) ?? null; if (canvas.value) Object.assign(canvas.value, { graphNodeClientPosition: nodeClientPosition, graphEdgeClientPosition: edgeClientPosition, graphHitClientPosition: hitClientPosition }); observer = new ResizeObserver(resize); if (host.value) observer.observe(host.value); window.addEventListener('pointerup', pointerUp); resize(); rebuild() })
-onBeforeUnmount(() => { observer?.disconnect(); observer = null; cancelAnimationFrame(frame); frame = 0; window.removeEventListener('pointerup', pointerUp); if (canvas.value) { const target = canvas.value as HTMLCanvasElement & { graphNodeClientPosition?: unknown; graphEdgeClientPosition?: unknown }; delete target.graphNodeClientPosition; delete target.graphEdgeClientPosition } context = null; action = null; points = []; pointById.clear() })
+onMounted(() => { context = canvas.value?.getContext('2d', { alpha: false }) ?? null; observer = new ResizeObserver(resize); if (host.value) observer.observe(host.value); window.addEventListener('pointerup', pointerUp); resize(); rebuild() })
+onBeforeUnmount(() => { observer?.disconnect(); observer = null; cancelAnimationFrame(frame); frame = 0; window.removeEventListener('pointerup', pointerUp); context = null; action = null; points = []; pointById.clear(); labelPositions.value = [] })
 watch(() => [props.nodes, props.positions], rebuild, { deep: false })
 watch(() => [props.edges, props.selection, props.nodeSize, props.theme, props.appearance], () => { alpha = Math.max(alpha, .08); wake() }, { deep: true })
 watch(() => props.appearance, draw, { flush: 'post' })
 watch(() => [props.nodeSize, props.theme], draw, { flush: 'post' })
 watch(() => props.camera, (camera) => { transform = { ...camera }; draw() }, { deep: true })
-defineExpose({ renderedPixels, nodeClientPosition, edgeClientPosition })
+defineExpose({ renderedPixels })
 </script>
 
-<template><div ref="host" class="force-graph"><canvas ref="canvas" aria-label="2D 关系图" tabindex="0" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="pointerUp" @dblclick="doubleClick" @wheel="wheel" /></div></template>
-<style scoped>.force-graph{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;background:var(--bg);cursor:grab}.force-graph:active{cursor:grabbing}canvas{display:block;touch-action:none;outline:none}canvas:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}</style>
+<template><div ref="host" class="force-graph"><canvas ref="canvas" aria-label="2D 关系图" tabindex="0" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="pointerUp" @dblclick="doubleClick" @wheel="wheel" /><button v-for="item in labelPositions" :key="item.id" type="button" class="node-label" :class="{ selected:item.selected }" :data-graph-node-id="item.id" :style="{left:item.x+'px',top:item.y+'px'}" :aria-label="`${item.label}，图节点`" @click="emit('select',{kind:'node',id:item.id})" @dblclick="emit('open-node',item.node)" @keydown.enter.prevent="emit('open-node',item.node)">{{ item.label }}</button></div></template>
+<style scoped>.force-graph{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;background:var(--bg);cursor:grab}.force-graph:active{cursor:grabbing}canvas{display:block;touch-action:none;outline:none}canvas:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}.node-label{position:absolute;z-index:2;transform:translate(-50%,-50%);height:auto;max-width:130px;padding:1px 3px;border:0;background:color-mix(in srgb,var(--panel) 78%,transparent);color:var(--text);font-size:var(--fs-xs);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}.node-label.selected,.node-label:focus-visible{outline:1px solid var(--accent);background:var(--panel)}</style>
