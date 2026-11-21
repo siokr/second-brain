@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { forceCenter, forceLink, forceManyBody, forceSimulation, type Simulation } from 'd3-force-3d'
 import type { SemanticGraphEdgeView, SemanticGraphNodeView } from '@shared/graph-semantic'
 import type { GraphAppearance, GraphCamera, GraphNodeSize, GraphPoint, GraphSelection, GraphTheme } from './types'
 
@@ -22,6 +23,8 @@ const emit = defineEmits<{
 const host = ref<HTMLDivElement | null>(null)
 const canvas = ref<HTMLCanvasElement | null>(null)
 const labelPositions = ref<Array<{ id: string; label: string; x: number; y: number; selected: boolean; node: SemanticGraphNodeView }>>([])
+const activeIndex = ref(0)
+const nodeVersion = ref(0)
 let context: CanvasRenderingContext2D | null = null
 let observer: ResizeObserver | null = null
 let frame = 0
@@ -30,6 +33,9 @@ let pointById = new Map<string, GraphPoint>()
 let alpha = 0
 let transform = { ...props.camera }
 let action: { mode: 'node' | 'pan'; point?: GraphPoint; x: number; y: number; moved: boolean } | null = null
+let simulation: Simulation<GraphPoint, undefined> | null = null
+let backingDpr = 0
+let lastLabels = 0
 const radius = (): number => props.nodeSize === 'compact' ? 5 : props.nodeSize === 'large' ? 10 : 7
 
 function rebuild(): void {
@@ -38,37 +44,27 @@ function rebuild(): void {
   points = props.nodes.map((node, index) => {
     const saved = props.positions.get(node.id), previous = old.get(node.id)
     const angle = index * 2.39996, spread = 24 * Math.sqrt(index + 1)
-    return { ...node, x: saved?.x ?? previous?.x ?? width / 2 + Math.cos(angle) * spread,
-      y: saved?.y ?? previous?.y ?? height / 2 + Math.sin(angle) * spread,
-      vx: previous?.vx ?? 0, vy: previous?.vy ?? 0, fixed: saved?.fixed ?? previous?.fixed ?? false }
+    const fixed = saved?.fixed ?? previous?.fixed ?? false
+    const x = saved?.x ?? previous?.x ?? width / 2 + Math.cos(angle) * spread
+    const y = saved?.y ?? previous?.y ?? height / 2 + Math.sin(angle) * spread
+    return { ...node, x, y, vx: previous?.vx ?? 0, vy: previous?.vy ?? 0, fixed,
+      fx: fixed ? x : null, fy: fixed ? y : null }
   })
   pointById = new Map(points.map((point) => [point.id, point]))
-  alpha = 1
+  activeIndex.value = Math.min(activeIndex.value, Math.max(0, points.length - 1))
+  nodeVersion.value += 1
+  simulation?.stop()
+  simulation = forceSimulation(points, 2).stop().alphaDecay(.5)
+    .force('charge', forceManyBody<GraphPoint>().strength(-180).theta(.9))
+    .force('link', forceLink<GraphPoint, { source: string; target: string }>(props.edges.map(edge => ({ source: edge.source, target: edge.target }))).id(point => point.id).distance(90).strength(.08))
+    .force('center', forceCenter(width / 2, height / 2).strength(.025))
+  alpha = 1; simulation.alpha(1)
   wake()
 }
 
 function simulate(): void {
   if (alpha < 0.002) return
-  const width = host.value?.clientWidth ?? 600, height = host.value?.clientHeight ?? 400
-  for (let i = 0; i < points.length; i += 1) for (let j = i + 1; j < points.length; j += 1) {
-    const a = points[i]!, b = points[j]!, dx = b.x - a.x || .1, dy = b.y - a.y || .1
-    const d2 = Math.max(36, dx * dx + dy * dy), force = 260 * alpha / d2
-    if (!a.fixed) { a.vx -= dx * force; a.vy -= dy * force }
-    if (!b.fixed) { b.vx += dx * force; b.vy += dy * force }
-  }
-  for (const edge of props.edges) {
-    const a = pointById.get(edge.source), b = pointById.get(edge.target); if (!a || !b) continue
-    const dx = b.x - a.x, dy = b.y - a.y, distance = Math.hypot(dx, dy) || 1
-    const force = (distance - (edge.kind === 'parent' ? 72 : 110)) * .008 * alpha
-    if (!a.fixed) { a.vx += dx / distance * force; a.vy += dy / distance * force }
-    if (!b.fixed) { b.vx -= dx / distance * force; b.vy -= dy / distance * force }
-  }
-  for (const point of points) if (!point.fixed) {
-    point.vx = (point.vx + (width / 2 - point.x) * .0008 * alpha) * .82
-    point.vy = (point.vy + (height / 2 - point.y) * .0008 * alpha) * .82
-    point.x += point.vx; point.y += point.vy
-  }
-  alpha *= .965
+  simulation?.tick(); alpha = simulation?.alpha() ?? 0
 }
 
 function palette(node: GraphPoint): string {
@@ -80,7 +76,9 @@ function palette(node: GraphPoint): string {
 }
 function draw(): void {
   const ctx = context, el = canvas.value; if (!ctx || !el) return
-  const dpr = window.devicePixelRatio || 1, width = el.width / dpr, height = el.height / dpr
+  const dpr = window.devicePixelRatio || 1
+  if (dpr !== backingDpr) { resize(); return }
+  const width = el.width / dpr, height = el.height / dpr
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, width, height)
   ctx.fillStyle = props.appearance === 'paper' ? '#f4f0e6' : (getComputedStyle(el).getPropertyValue('--bg') || '#111318'); ctx.fillRect(0, 0, width, height)
   ctx.save(); ctx.translate(transform.x, transform.y); ctx.scale(transform.k, transform.k)
@@ -105,6 +103,8 @@ function draw(): void {
     }
   }
   ctx.restore()
+  if (performance.now() - lastLabels < 100) return
+  lastLabels = performance.now()
   labelPositions.value = points.filter(point => points.length <= 24 || transform.k > 1.25 || props.selection?.kind === 'node' && props.selection.id === point.id).map(point => ({
     id: point.id, label: point.locked && point.kind === 'entry' ? '匿名加密条目' : (point.label ?? point.kind),
     x: transform.x + point.x * transform.k, y: transform.y + point.y * transform.k, selected: props.selection?.kind === 'node' && props.selection.id === point.id, node: point
@@ -115,7 +115,7 @@ function wake(): void { if (!frame) frame = requestAnimationFrame(tick) }
 function resize(): void {
   const el = canvas.value, box = host.value; if (!el || !box) return
   const dpr = window.devicePixelRatio || 1, width = Math.max(1, box.clientWidth), height = Math.max(1, box.clientHeight)
-  el.width = Math.round(width * dpr); el.height = Math.round(height * dpr); el.style.width = `${width}px`; el.style.height = `${height}px`; draw()
+  backingDpr = dpr; el.width = Math.round(width * dpr); el.height = Math.round(height * dpr); el.style.width = `${width}px`; el.style.height = `${height}px`; draw()
 }
 function graphPoint(event: MouseEvent | PointerEvent | WheelEvent): { x: number; y: number } {
   const rect = canvas.value!.getBoundingClientRect()
@@ -140,7 +140,7 @@ function pointerDown(event: PointerEvent): void {
   const p = graphPoint(event), point = hitNode(p.x, p.y)
   action = { mode: point ? 'node' : 'pan', point, x: event.clientX, y: event.clientY, moved: false }
   try { canvas.value?.setPointerCapture(event.pointerId) } catch { /* synthetic/retargeted pointer */ }
-  if (point) { point.fixed = true; emit('select', { kind: 'node', id: point.id }) }
+  if (point) { point.fixed = true; point.fx = point.x; point.fy = point.y; emit('select', { kind: 'node', id: point.id }) }
   else { const edge = hitEdge(p.x, p.y); emit('select', edge ? { kind: 'edge', id: edge.id } : null) }
   wake()
 }
@@ -148,7 +148,7 @@ function pointerMove(event: PointerEvent): void {
   if (!action) return
   const dx = event.clientX - action.x, dy = event.clientY - action.y
   if (Math.abs(dx) + Math.abs(dy) > 2) action.moved = true
-  if (action.mode === 'node' && action.point) { const p = graphPoint(event); action.point.x = p.x; action.point.y = p.y; action.point.vx = 0; action.point.vy = 0 }
+  if (action.mode === 'node' && action.point) { const p = graphPoint(event); action.point.x = p.x; action.point.y = p.y; action.point.fx = p.x; action.point.fy = p.y; action.point.vx = 0; action.point.vy = 0 }
   else { transform.x += dx; transform.y += dy }
   action.x = event.clientX; action.y = event.clientY; draw()
 }
@@ -157,6 +157,7 @@ function pointerUp(event: PointerEvent): void {
   const panned = action.mode === 'pan' && action.moved
   if (action.point) {
     action.point.fixed = action.moved
+    if (!action.moved) { action.point.fx = null; action.point.fy = null }
   }
   action = null; try { canvas.value?.releasePointerCapture(event.pointerId) } catch { /* already released */ }
   if (panned) emit('update:camera', { ...transform })
@@ -171,22 +172,25 @@ function wheel(event: WheelEvent): void {
   const rect = canvas.value!.getBoundingClientRect(); transform.x = event.clientX - rect.left - before.x * transform.k; transform.y = event.clientY - rect.top - before.y * transform.k; draw()
   emit('update:camera', { ...transform })
 }
-function renderedPixels(): number {
-  if (!context || !canvas.value) return 0
-  const data = context.getImageData(0, 0, canvas.value.width, canvas.value.height).data; let changed = 0
-  for (let i = 4; i < data.length; i += 4) if (data[i] !== data[0] || data[i + 1] !== data[1] || data[i + 2] !== data[2]) changed += 1
-  return changed
+function keydown(event: KeyboardEvent): void {
+  if (!points.length) return
+  if (event.key === 'Home') activeIndex.value = 0
+  else if (event.key === 'End') activeIndex.value = points.length - 1
+  else if (event.key === 'ArrowRight' || event.key === 'ArrowDown') activeIndex.value = (activeIndex.value + 1) % points.length
+  else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') activeIndex.value = (activeIndex.value - 1 + points.length) % points.length
+  else if (event.key === 'Enter') { emit('open-node', points[activeIndex.value]!); event.preventDefault(); return }
+  else return
+  const point = points[activeIndex.value]!; emit('select', { kind: 'node', id: point.id }); event.preventDefault(); lastLabels = 0; draw()
 }
 
-onMounted(() => { context = canvas.value?.getContext('2d', { alpha: false }) ?? null; observer = new ResizeObserver(resize); if (host.value) observer.observe(host.value); window.addEventListener('pointerup', pointerUp); resize(); rebuild() })
-onBeforeUnmount(() => { observer?.disconnect(); observer = null; cancelAnimationFrame(frame); frame = 0; window.removeEventListener('pointerup', pointerUp); context = null; action = null; points = []; pointById.clear(); labelPositions.value = [] })
+onMounted(() => { context = canvas.value?.getContext('2d', { alpha: false }) ?? null; observer = new ResizeObserver(resize); if (host.value) observer.observe(host.value); window.addEventListener('pointerup', pointerUp); window.addEventListener('resize', resize); resize(); rebuild() })
+onBeforeUnmount(() => { observer?.disconnect(); observer = null; cancelAnimationFrame(frame); frame = 0; simulation?.stop(); simulation = null; window.removeEventListener('pointerup', pointerUp); window.removeEventListener('resize', resize); context = null; action = null; points = []; pointById.clear(); labelPositions.value = [] })
 watch(() => [props.nodes, props.positions], rebuild, { deep: false })
 watch(() => [props.edges, props.selection, props.nodeSize, props.theme, props.appearance], () => { alpha = Math.max(alpha, .08); wake() }, { deep: true })
 watch(() => props.appearance, draw, { flush: 'post' })
 watch(() => [props.nodeSize, props.theme], draw, { flush: 'post' })
 watch(() => props.camera, (camera) => { transform = { ...camera }; draw() }, { deep: true })
-defineExpose({ renderedPixels })
 </script>
 
-<template><div ref="host" class="force-graph"><canvas ref="canvas" aria-label="2D 关系图" tabindex="0" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="pointerUp" @dblclick="doubleClick" @wheel="wheel" /><button v-for="item in labelPositions" :key="item.id" type="button" class="node-label" :class="{ selected:item.selected }" :data-graph-node-id="item.id" :style="{left:item.x+'px',top:item.y+'px'}" :aria-label="`${item.label}，图节点`" @click="emit('select',{kind:'node',id:item.id})" @dblclick="emit('open-node',item.node)" @keydown.enter.prevent="emit('open-node',item.node)">{{ item.label }}</button></div></template>
-<style scoped>.force-graph{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;background:var(--bg);cursor:grab}.force-graph:active{cursor:grabbing}canvas{display:block;touch-action:none;outline:none}canvas:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}.node-label{position:absolute;z-index:2;transform:translate(-50%,-190%);height:auto;max-width:130px;padding:1px 3px;border:0;background:color-mix(in srgb,var(--panel) 78%,transparent);color:var(--text);font-size:var(--fs-xs);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}.node-label.selected,.node-label:focus-visible{outline:1px solid var(--accent);background:var(--panel)}</style>
+<template><div ref="host" class="force-graph"><canvas ref="canvas" role="listbox" aria-label="2D 关系图，使用方向键浏览节点，回车打开" :data-node-version="nodeVersion" :aria-activedescendant="points[activeIndex]?.id ? `graph-option-${points[activeIndex].id}` : undefined" tabindex="0" @keydown="keydown" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="pointerUp" @dblclick="doubleClick" @wheel="wheel" /><div class="sr-only"><span v-for="(point,index) in points" :id="`graph-option-${point.id}`" :key="point.id" role="option" :aria-selected="index === activeIndex" :aria-posinset="index + 1" :aria-setsize="points.length">{{ point.locked && point.kind === 'entry' ? '匿名加密条目' : (point.label ?? point.kind) }}</span></div><button v-for="item in labelPositions" :key="item.id" type="button" class="node-label" :class="{ selected:item.selected }" :data-graph-node-id="item.id" :style="{left:item.x+'px',top:item.y+'px'}" :aria-label="`${item.label}，图节点`" @click="emit('select',{kind:'node',id:item.id})" @dblclick="emit('open-node',item.node)" @keydown.enter.prevent="emit('open-node',item.node)">{{ item.label }}</button></div></template>
+<style scoped>.force-graph{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;background:var(--bg);cursor:grab}.force-graph:active{cursor:grabbing}canvas{display:block;touch-action:none;outline:none}canvas:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.node-label{position:absolute;z-index:2;transform:translate(-50%,-190%);height:auto;max-width:130px;padding:1px 3px;border:0;background:color-mix(in srgb,var(--panel) 78%,transparent);color:var(--text);font-size:var(--fs-xs);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}.node-label.selected,.node-label:focus-visible{outline:1px solid var(--accent);background:var(--panel)}</style>

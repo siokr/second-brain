@@ -30,6 +30,7 @@ export function useGraphState(activeRoleId: Ref<string>) {
   const temporaryExpanded = ref(new Set<string>())
   const pinnedExpanded = ref(new Set<string>())
   let request = 0
+  const pinRequests = new Map<string, number>()
   let debounce: ReturnType<typeof setTimeout> | undefined
 
   const scopeKey = computed<GraphScopeKey>(() => ui.value.scope === 'current' && activeRoleId.value
@@ -69,9 +70,18 @@ export function useGraphState(activeRoleId: Ref<string>) {
     debounce = setTimeout(() => void load(), 120)
   }
   async function setPinned(branchId: string, pinned: boolean): Promise<void> {
-    const result = await window.bridge.graphSetExpanded({ scopeKey: scopeKey.value, branchId, pinned })
-    if (!result.ok) { error.value = result.message; return }
-    await load()
+    const scope = scopeKey.value, token = `${scope}\u0000${branchId}`
+    const serial = (pinRequests.get(token) ?? 0) + 1
+    pinRequests.set(token, serial)
+    error.value = ''
+    try {
+      const result = await window.bridge.graphSetExpanded({ scopeKey: scope, branchId, pinned })
+      if (serial !== pinRequests.get(token) || scope !== scopeKey.value) return
+      if (!result.ok) { error.value = '固定展开设置失败，请重试。'; return }
+      await load()
+    } catch {
+      if (serial === pinRequests.get(token) && scope === scopeKey.value) error.value = '固定展开设置失败，请重试。'
+    }
   }
   function setTemporary(branchId: string, expanded: boolean): void {
     const next = new Set(temporaryExpanded.value)
@@ -88,6 +98,6 @@ export function useGraphState(activeRoleId: Ref<string>) {
   watch(() => ui.value.hops, scheduleLoad)
   watch(ui, persistUi, { deep: true })
   watch(selection, () => { if (ui.value.hops > 0) scheduleLoad() })
-  onBeforeUnmount(() => { request += 1; clearTimeout(debounce) })
+  onBeforeUnmount(() => { request += 1; pinRequests.clear(); clearTimeout(debounce) })
   return { ui, nodes, edges, positions, counts, loading, error, selection, scopeKey, temporaryExpanded, pinnedExpanded, load, setPinned, setTemporary }
 }

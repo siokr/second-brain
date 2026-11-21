@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 function runUi(cwd) {
+  rmSync(join(cwd, 'out'), { recursive: true, force: true })
   const build = spawnSync('npm', ['run', 'build'], { cwd, encoding: 'utf8', shell: true })
   if (build.status !== 0) return build
   return spawnSync(process.execPath, ['scripts/verify-s17-graph-ui.mjs'], { cwd, encoding: 'utf8', env: { ...process.env, S17_GRAPH_UI_ONLY_ELECTRON: '1' } })
@@ -16,6 +17,10 @@ const uiMutations = [
   { name: 'cleanup-ui', file: 'renderer/src/graph/ForceGraph2D.vue', from: "window.removeEventListener('pointerup', pointerUp)", to: 'void pointerUp', expected: 'CHECK_CLEANUP' },
   { name: 'single-open-ui', file: 'renderer/src/graph/ForceGraph2D.vue', from: 'action.point.fixed = action.moved', to: "action.point.fixed = action.moved; if (!action.moved) emit('open-node', action.point)", expected: 'CHECK_ELECTRON' },
   { name: 'reject-clears-ui', file: 'renderer/src/graph/useGraphState.ts', from: "if (serial === request) error.value = '关系图暂时无法刷新，请重试。'", to: "if (serial === request) { nodes.value = []; error.value = '关系图暂时无法刷新，请重试。' }", expected: 'CHECK_REJECT_RECOVERY' },
+  { name: 'pin-reject-ui', file: 'renderer/src/graph/useGraphState.ts', from: "if (serial === pinRequests.get(token) && scope === scopeKey.value) error.value = '固定展开设置失败，请重试。'", to: "if (serial === pinRequests.get(token) && scope === scopeKey.value) error.value = ''", expected: 'CHECK_PIN_REJECT' },
+  { name: 'large-a11y-ui', file: 'renderer/src/graph/ForceGraph2D.vue', from: "else if (event.key === 'End') activeIndex.value = points.length - 1", to: "else if (event.key === 'End') activeIndex.value = 0", expected: 'CHECK_LARGE_A11Y' },
+  { name: 'overlay-progressive-ui', file: 'renderer/src/graph/ForceGraph2D.vue', from: "points.filter(point => points.length <= 24 || transform.k > 1.25 || props.selection?.kind === 'node' && props.selection.id === point.id).map", to: 'points.map', expected: 'CHECK_OVERLAY_THROTTLE' },
+  { name: 'simulation-settle-ui', file: 'renderer/src/graph/ForceGraph2D.vue', from: 'theta(.9)', to: 'theta(.00001)', expected: 'CHECK_LARGE_PERF' },
   { name: 'zoom-disabled-ui', file: 'renderer/src/graph/ForceGraph2D.vue', from: 'transform.k = Math.max(.25, Math.min(4, transform.k * factor))', to: 'transform.k = Math.max(.25, Math.min(4, transform.k + factor * 0))', expected: 'CHECK_ZOOM' },
   { name: 'unpin-disabled-ui', file: 'renderer/src/graph/GraphInspector.vue', from: "emit('pin', node.sourceId, !pinned)", to: "emit('pin', node.sourceId, true)", expected: 'CHECK_EXPANSION_UI' },
   { name: 'size-theme-idle-ui', file: 'renderer/src/graph/ForceGraph2D.vue', from: "watch(() => [props.nodeSize, props.theme], draw, { flush: 'post' })", to: '', expected: 'CHECK_STYLE_UI' },
@@ -25,7 +30,7 @@ const uiMutations = [
   { name: 'center-covered-ui', file: 'renderer/src/graph/ForceGraph2D.vue', from: 'transform:translate(-50%,-190%)', to: 'transform:translate(-50%,-50%)', expected: 'CHECK_CENTER_HIT' },
   { name: 'filter-disabled-ui', file: 'renderer/src/components/GraphPanel.vue', from: 'data-test="show-parent" type="checkbox"', to: 'data-test="show-parent" type="checkbox" disabled', expected: 'CHECK_FILTER_UI' },
   { name: 'hops-disabled-ui', file: 'renderer/src/components/GraphPanel.vue', from: 'state.ui.value.hops = Number($event) as 0 | 1 | 2', to: 'state.ui.value.hops = 0', expected: 'CHECK_FILTER_UI' },
-  { name: 'hidpi-disabled-ui', file: 'renderer/src/graph/ForceGraph2D.vue', from: 'const dpr = window.devicePixelRatio || 1, width = Math.max(1, box.clientWidth)', to: 'const dpr = 1, width = Math.max(1, box.clientWidth)', expected: 'CHECK_PIXELS' }
+  { name: 'hidpi-disabled-ui', file: 'renderer/src/graph/ForceGraph2D.vue', from: "window.addEventListener('resize', resize)", to: 'void resize', expected: 'CHECK_DPR_CHANGE' }
 ]
 const mutationFilter = new Set((process.env.S17_MUTATION_FILTER ?? '').split(',').filter(Boolean))
 const activeMutations = mutationFilter.size ? uiMutations.filter(item => mutationFilter.has(item.name)) : uiMutations
@@ -34,7 +39,7 @@ let linked = false, uiCaught = 0
 try {
   const added = spawnSync('git', ['worktree', 'add', '--detach', workspace, 'HEAD'], { cwd: root, encoding: 'utf8' })
   if (added.status !== 0) throw new Error(added.stderr)
-  for (const relative of ['scripts/verify-s17-graph-ui.mjs', 'scripts/fixtures/s17-graph-ui-electron.cjs', 'scripts/fixtures/s17-graph-ui-preload.cjs', 'scripts/fixtures/s17-graph-ui-app/package.json', 'renderer/src/graph/ForceGraph2D.vue', 'renderer/src/graph/GraphInspector.vue', 'renderer/src/graph/useGraphState.ts', 'renderer/src/graph/types.ts', 'renderer/src/components/GraphPanel.vue', 'main/ipc/graph.ts', 'shared/graph-ipc.ts']) {
+  for (const relative of ['scripts/verify-s17-graph-ui.mjs', 'scripts/fixtures/s17-graph-ui-electron.cjs', 'scripts/fixtures/s17-graph-ui-preload.cjs', 'scripts/fixtures/s17-graph-ui-app/package.json', 'renderer/src/d3-force-3d.d.ts', 'renderer/src/graph/ForceGraph2D.vue', 'renderer/src/graph/GraphInspector.vue', 'renderer/src/graph/useGraphState.ts', 'renderer/src/graph/types.ts', 'renderer/src/components/GraphPanel.vue', 'main/ipc/graph.ts', 'shared/graph-ipc.ts']) {
     const target = resolve(workspace, relative); mkdirSync(dirname(target), { recursive: true }); copyFileSync(resolve(root, relative), target)
   }
   if (existsSync(resolve(root, 'node_modules'))) { symlinkSync(resolve(root, 'node_modules'), resolve(workspace, 'node_modules'), 'junction'); linked = true }

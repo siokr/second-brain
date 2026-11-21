@@ -23,6 +23,8 @@ export type GraphPoint = SemanticGraphNodeView & {
   vx: number
   vy: number
   fixed: boolean
+  fx?: number | null
+  fy?: number | null
 }
 export type GraphSelection =
   | { kind: 'node'; id: string }

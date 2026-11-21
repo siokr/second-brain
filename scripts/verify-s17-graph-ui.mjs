@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
 const electron = fileURLToPath(new URL('../node_modules/electron/dist/electron.exe', import.meta.url))
+const forceGraphSource = readFileSync(fileURLToPath(new URL('../renderer/src/graph/ForceGraph2D.vue', import.meta.url)), 'utf8')
+assert.match(forceGraphSource, /forceManyBody<GraphPoint>\(\)\.strength\(-180\)\.theta\(\.9\)/, 'CHECK_LARGE_PERF: 2D layout must retain Barnes-Hut many-body approximation')
 const electronEnv = { ...process.env }; delete electronEnv.ELECTRON_RUN_AS_NODE
 const resultDir = mkdtempSync(join(tmpdir(), 's17-graph-ui-')), resultFile = join(resultDir, 'result.json')
 const probe = spawnSync(electron, ['scripts/fixtures/s17-graph-ui-app', '--no-sandbox', `--result-file=${resultFile}`], { encoding: 'utf8', timeout: 60000, env: electronEnv })
@@ -21,6 +23,7 @@ assert.equal(actual.labelDoubleOpened, true, 'CHECK_LABEL_DOUBLE_CLICK: accessib
 assert.equal(actual.singleSelected, true, 'CHECK_SINGLE_CLICK: single click selects without navigation')
 assert.equal(actual.doubleOpened, true, 'CHECK_DOUBLE_CLICK: branch double click must navigate')
 assert.deepEqual({ temporary: actual.temporaryExpanded, pin: actual.pinned, unpin: actual.unpinned }, { temporary: true, pin: true, unpin: true }, 'CHECK_EXPANSION_UI: temporary/pin/unpin must reach real IPC queries')
+assert.equal(actual.pinRejected, true, 'CHECK_PIN_REJECT: rejected pin must stay consistent, report safely, and remain retryable')
 assert.deepEqual({ unlocked: actual.unlockedTitle, locked: actual.lockedAnonymous, leaked: actual.leaked }, { unlocked: true, locked: true, leaked: false }, 'CHECK_LOCK_REFRESH: same selected id must resolve to fresh anonymous payload')
 assert.equal(actual.searchSafe, true, `CHECK_SEARCH_RACE: empty/debounced keyboard search failed: ${actual.errors}`)
 assert.deepEqual({ filters: actual.filtersApplied, hops: actual.hopsApplied }, { filters: true, hops: true }, 'CHECK_FILTER_UI: parent/reference filters and hops must change real graph queries')
@@ -29,9 +32,15 @@ assert.equal(actual.panned, true, 'CHECK_PAN: background pointer drag must persi
 assert.equal(actual.zoomed, true, 'CHECK_ZOOM: wheel must update persisted 2D camera')
 assert.deepEqual({ overlay: actual.dragMoved, pixels: actual.dragPixelsChanged }, { overlay: true, pixels: true }, 'CHECK_DRAG_UI: Canvas node drag must move both overlay and rendered pixels')
 assert.equal(actual.hidpi, true, 'CHECK_HIDPI: backing store must scale above CSS pixels')
+assert.equal(actual.dprChanged, true, 'CHECK_DPR_CHANGE: backing store must follow DPR-only display changes')
 assert.equal(actual.appearanceRedraw, true, 'CHECK_APPEARANCE_UI: idle paper switch must repaint real pixels')
+assert.equal(actual.largeKeyboard, true, 'CHECK_LARGE_A11Y: a non-visual node in a 1000-node graph must remain keyboard discoverable and selectable')
+assert.equal(actual.largeAria, true, 'CHECK_LARGE_A11Y: Canvas must expose listbox/active-option semantics independent of visual labels')
+assert.ok(actual.progressiveCount <= 1, `CHECK_OVERLAY_THROTTLE: large low-zoom graph rendered ${actual.progressiveCount} visual labels`)
+assert.deepEqual({ raf: actual.activeRaf, observers: actual.observers, listeners: actual.pointerListeners }, { raf: 0, observers: 0, listeners: 0 }, 'CHECK_CLEANUP: repeated mount/unmount leaked resources')
 assert.equal(actual.edgeReadable, true, 'CHECK_EDGE_UI: edge hit must show labels, note and entry id')
 assert.equal(actual.positionWrites, 0, 'CHECK_DRAG_PERSIST: 2D renderer must not write 3D positions')
-assert.deepEqual({ raf: actual.activeRaf, observers: actual.observers, listeners: actual.pointerListeners }, { raf: 0, observers: 0, listeners: 0 }, 'CHECK_CLEANUP: repeated mount/unmount leaked resources')
 assert.equal(actual.leaked, false, 'CHECK_PRIVACY: locked title leaked to DOM or bridge serialization')
+assert.ok(actual.mediumSettled && actual.mediumElapsed < 3500, `CHECK_MEDIUM_PERF: 500-node simulation did not settle (${actual.mediumElapsed}ms)`)
+assert.ok(actual.largeSettled && actual.largeElapsed < 7500 && actual.largeFrames < 10, `CHECK_LARGE_PERF: 1000-node simulation did not settle (${actual.largeElapsed}ms, ${actual.largeFrames} frames)`)
 console.log('PASS s17 graph ui Electron probe', actual)
