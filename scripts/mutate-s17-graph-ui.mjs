@@ -39,7 +39,7 @@ let linked = false, uiCaught = 0
 try {
   const added = spawnSync('git', ['worktree', 'add', '--detach', workspace, 'HEAD'], { cwd: root, encoding: 'utf8' })
   if (added.status !== 0) throw new Error(added.stderr)
-  for (const relative of ['scripts/verify-s17-graph-ui.mjs', 'scripts/fixtures/s17-graph-ui-electron.cjs', 'scripts/fixtures/s17-graph-ui-preload.cjs', 'scripts/fixtures/s17-graph-ui-app/package.json', 'renderer/src/d3-force-3d.d.ts', 'renderer/src/graph/ForceGraph2D.vue', 'renderer/src/graph/GraphInspector.vue', 'renderer/src/graph/useGraphState.ts', 'renderer/src/graph/types.ts', 'renderer/src/components/GraphPanel.vue', 'main/ipc/graph.ts', 'shared/graph-ipc.ts']) {
+  for (const relative of ['scripts/verify-s17-graph-ui.mjs', 'scripts/fixtures/s17-graph-ui-electron.cjs', 'scripts/fixtures/s17-graph-ui-preload.cjs', 'scripts/fixtures/s17-graph-ui-app/package.json', 'renderer/src/d3-force-3d.d.ts', 'renderer/src/graph/ForceGraph2D.vue', 'renderer/src/graph/ForceGraph3D.vue', 'renderer/src/graph/GraphInspector.vue', 'renderer/src/graph/useGraphState.ts', 'renderer/src/graph/types.ts', 'renderer/src/components/GraphPanel.vue', 'main/ipc/graph.ts', 'shared/graph-ipc.ts']) {
     const target = resolve(workspace, relative); mkdirSync(dirname(target), { recursive: true }); copyFileSync(resolve(root, relative), target)
   }
   if (existsSync(resolve(root, 'node_modules'))) { symlinkSync(resolve(root, 'node_modules'), resolve(workspace, 'node_modules'), 'junction'); linked = true }

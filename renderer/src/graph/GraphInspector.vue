@@ -3,13 +3,14 @@ import { computed } from 'vue'
 import type { GraphSelection } from './types'
 import type { SemanticGraphNodeView } from '@shared/graph-semantic'
 
-const props = defineProps<{ selection: GraphSelection; nodes: SemanticGraphNodeView[]; edges: import('@shared/graph-semantic').SemanticGraphEdgeView[]; expanded: boolean; pinned: boolean }>()
+const props = defineProps<{ selection: GraphSelection; nodes: SemanticGraphNodeView[]; edges: import('@shared/graph-semantic').SemanticGraphEdgeView[]; expanded: boolean; pinned: boolean; positionPinned?: boolean }>()
 const emit = defineEmits<{
   (event: 'open-branch', id: string): void
   (event: 'open-entry', entryId: string, branchId: string): void
   (event: 'expand', branchId: string): void
   (event: 'collapse', branchId: string): void
   (event: 'pin', branchId: string, pinned: boolean): void
+  (event: 'pin-position', nodeId: string, pinned: boolean): void
 }>()
 const node = computed(() => props.selection?.kind === 'node' ? props.nodes.find(item => item.id === props.selection?.id) ?? null : null)
 const edge = computed(() => props.selection?.kind === 'edge' ? props.edges.find(item => item.id === props.selection?.id) ?? null : null)
@@ -26,6 +27,7 @@ function toggleExpanded(branchId: string): void { if (props.expanded) emit('coll
       <p v-if="node.locked && node.kind === 'entry'" class="privacy">匿名加密条目 · 解锁前不显示标题或内容</p>
       <button v-if="node.kind === 'branch'" type="button" @click="toggleExpanded(node.sourceId)">{{ expanded ? '收起条目' : '临时展开' }}</button>
       <button v-if="node.kind === 'branch'" type="button" @click="emit('pin', node.sourceId, !pinned)">{{ pinned ? '取消固定展开' : '固定展开' }}</button>
+      <button type="button" @click="emit('pin-position', node.id, !positionPinned)">{{ positionPinned ? '取消固定位置' : '固定位置' }}</button>
       <button v-if="node.kind === 'branch'" type="button" @click="emit('open-branch', node.sourceId)">打开分支</button>
       <button v-if="node.kind === 'entry'" type="button" :disabled="node.locked" @click="emit('open-entry', node.sourceId, node.branchId)">打开条目</button>
     </template>

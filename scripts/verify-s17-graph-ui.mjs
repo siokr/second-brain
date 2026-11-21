@@ -8,6 +8,9 @@ import { tmpdir } from 'node:os'
 const electron = fileURLToPath(new URL('../node_modules/electron/dist/electron.exe', import.meta.url))
 const forceGraphSource = readFileSync(fileURLToPath(new URL('../renderer/src/graph/ForceGraph2D.vue', import.meta.url)), 'utf8')
 assert.match(forceGraphSource, /forceManyBody<GraphPoint>\(\)\.strength\(-180\)\.theta\(\.9\)/, 'CHECK_LARGE_PERF: 2D layout must retain Barnes-Hut many-body approximation')
+const forceGraph3dSource = readFileSync(fileURLToPath(new URL('../renderer/src/graph/ForceGraph3D.vue', import.meta.url)), 'utf8')
+assert.match(forceGraph3dSource, /new THREE\.WebGLRenderer/, 'CHECK_3D_RENDERER: 3D mode must use a real Three.js WebGL renderer')
+assert.match(forceGraph3dSource, /forceSimulation\([^,]+,\s*3\)/, 'CHECK_3D_LAYOUT: force simulation must calculate real XYZ coordinates')
 const electronEnv = { ...process.env }; delete electronEnv.ELECTRON_RUN_AS_NODE
 const resultDir = mkdtempSync(join(tmpdir(), 's17-graph-ui-')), resultFile = join(resultDir, 'result.json')
 const probe = spawnSync(electron, ['scripts/fixtures/s17-graph-ui-app', '--no-sandbox', `--result-file=${resultFile}`], { encoding: 'utf8', timeout: 60000, env: electronEnv })
