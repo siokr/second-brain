@@ -16,7 +16,7 @@ const graphFor=(input)=>{const expanded=window.__pinned.has('b1')||(input.expand
   {id:'role:r1',sourceId:'r1',kind:'role',label:'角色甲',roleId:'r1',locked:false,referenceCount:0,color:'#5588cc',entryCount:1},
   {id:'branch:b1',sourceId:'b1',kind:'branch',label:'分支甲',roleId:'r1',locked:false,referenceCount:1,parentId:null,security:'public',entryCount:1,sort:0}]
   if(expanded)nodes.push({id:'entry:e1',sourceId:'e1',kind:'entry',label:window.__locked?null:'秘密标题',roleId:'r1',locked:window.__locked,referenceCount:1,branchId:'b1',security:'encrypted'})
-  if(window.__largeCount)nodes=Array.from({length:window.__largeCount},(_,i)=>({id:'entry:large-'+i,sourceId:'large-'+i,kind:'entry',label:'大图节点'+i,roleId:'r1',locked:false,referenceCount:0,branchId:'b1',security:'public'}))
+  if(window.__largeCount)nodes=[{id:'branch:b1',sourceId:'b1',kind:'branch',label:'分支甲',roleId:'r1',locked:false,referenceCount:0,parentId:null,security:'public',entryCount:window.__largeCount-1,sort:0},...Array.from({length:window.__largeCount-1},(_,i)=>({id:'entry:large-'+i,sourceId:'large-'+i,kind:'entry',label:'大图节点'+i,roleId:'r1',locked:false,referenceCount:0,branchId:'b1',security:'public'}))]
   if(input.query)nodes=nodes.filter(n=>(n.label||'').includes(input.query))
   const ids=new Set(nodes.map(n=>n.id));const allEdges=[{id:'p1',kind:'parent',source:'role:r1',target:'branch:b1',weight:null,note:null,entryId:null},{id:'x1',kind:'reference',source:'entry:e1',target:'branch:b1',weight:.8,note:'可读备注',entryId:'e1'}]
   const edges=allEdges.filter(e=>ids.has(e.source)&&ids.has(e.target)&&(e.kind==='parent'?input.showParentEdges:input.showReferenceEdges))

@@ -36,6 +36,7 @@ assert.equal(actual.dprChanged, true, 'CHECK_DPR_CHANGE: backing store must foll
 assert.equal(actual.appearanceRedraw, true, 'CHECK_APPEARANCE_UI: idle paper switch must repaint real pixels')
 assert.equal(actual.largeKeyboard, true, 'CHECK_LARGE_A11Y: a non-visual node in a 1000-node graph must remain keyboard discoverable and selectable')
 assert.equal(actual.largeAria, true, 'CHECK_LARGE_A11Y: Canvas must expose listbox/active-option semantics independent of visual labels')
+assert.equal(actual.largeEnter, true, 'CHECK_LARGE_A11Y: focused listbox Enter must open the active node')
 assert.ok(actual.progressiveCount <= 1, `CHECK_OVERLAY_THROTTLE: large low-zoom graph rendered ${actual.progressiveCount} visual labels`)
 assert.deepEqual({ raf: actual.activeRaf, observers: actual.observers, listeners: actual.pointerListeners }, { raf: 0, observers: 0, listeners: 0 }, 'CHECK_CLEANUP: repeated mount/unmount leaked resources')
 assert.equal(actual.edgeReadable, true, 'CHECK_EDGE_UI: edge hit must show labels, note and entry id')
