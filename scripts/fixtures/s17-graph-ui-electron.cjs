@@ -4,7 +4,7 @@ const { writeFileSync } = require('node:fs')
 app.commandLine.appendSwitch('force-device-scale-factor', '2')
 
 app.whenReady().then(async () => {
-  const win = new BrowserWindow({ show: false, width: 1200, height: 760, webPreferences: { contextIsolation: false, preload: join(__dirname, 's17-graph-ui-preload.cjs') } })
+  const win = new BrowserWindow({ show: false, width: 1200, height: 760, webPreferences: { contextIsolation: false, preload: join(__dirname, 's17-graph-ui-preload.cjs'), additionalArguments: ['--renderer=2d'] } })
   await win.loadFile(join(__dirname, '..', '..', 'out', 'renderer', 'index.html'))
   await new Promise(resolve => setTimeout(resolve, 700))
   const result = await win.webContents.executeJavaScript(`(async()=>{
@@ -64,7 +64,7 @@ app.whenReady().then(async () => {
       leaked:document.body.textContent.includes('秘密标题'),errors:window.__errors};
   })()`)
   if (!result.labelDoubleOpened) {
-    const labelWin = new BrowserWindow({ show: false, width: 1200, height: 760, webPreferences: { contextIsolation: false, preload: join(__dirname, 's17-graph-ui-preload.cjs') } })
+    const labelWin = new BrowserWindow({ show: false, width: 1200, height: 760, webPreferences: { contextIsolation: false, preload: join(__dirname, 's17-graph-ui-preload.cjs'), additionalArguments: ['--renderer=2d'] } })
     await labelWin.loadFile(join(__dirname, '..', '..', 'out', 'renderer', 'index.html'))
     result.labelDoubleOpened = await labelWin.webContents.executeJavaScript(`(async()=>{const wait=ms=>new Promise(r=>setTimeout(r,ms));document.querySelector('[data-nav="graph"]').click();for(let i=0;i<80&&!document.querySelector('[data-graph-node-id="branch:b1"]');i++)await wait(25);const label=document.querySelector('[data-graph-node-id="branch:b1"]');label?.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,detail:2}));await wait(100);return document.querySelector('[data-nav="memory"]').getAttribute('aria-current')==='page'})()`)
     labelWin.destroy()

@@ -5,11 +5,11 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-function runUi(cwd) {
+function runUi(cwd, renderer = '2d') {
   rmSync(join(cwd, 'out'), { recursive: true, force: true })
   const build = spawnSync('npm', ['run', 'build'], { cwd, encoding: 'utf8', shell: true })
   if (build.status !== 0) return build
-  return spawnSync(process.execPath, ['scripts/verify-s17-graph-ui.mjs'], { cwd, encoding: 'utf8', env: { ...process.env, S17_GRAPH_UI_ONLY_ELECTRON: '1' } })
+  return spawnSync(process.execPath, ['scripts/verify-s17-graph-ui.mjs', '--renderer', renderer], { cwd, encoding: 'utf8', env: { ...process.env, S17_GRAPH_UI_ONLY_ELECTRON: '1' } })
 }
 const uiMutations = [
   { name: 'locked-refresh-ui', file: 'renderer/src/graph/GraphInspector.vue', from: "node.value?.locked && node.value.kind === 'entry' ? '匿名加密条目' : (node.value?.label ?? '未选择')", to: "node.value?.label ?? '秘密标题'", expected: 'CHECK_LOCK_REFRESH' },
@@ -30,7 +30,14 @@ const uiMutations = [
   { name: 'center-covered-ui', file: 'renderer/src/graph/ForceGraph2D.vue', from: 'transform:translate(-50%,-190%)', to: 'transform:translate(-50%,-50%)', expected: 'CHECK_CENTER_HIT' },
   { name: 'filter-disabled-ui', file: 'renderer/src/components/GraphPanel.vue', from: 'data-test="show-parent" type="checkbox"', to: 'data-test="show-parent" type="checkbox" disabled', expected: 'CHECK_FILTER_UI' },
   { name: 'hops-disabled-ui', file: 'renderer/src/components/GraphPanel.vue', from: 'state.ui.value.hops = Number($event) as 0 | 1 | 2', to: 'state.ui.value.hops = 0', expected: 'CHECK_FILTER_UI' },
-  { name: 'hidpi-disabled-ui', file: 'renderer/src/graph/ForceGraph2D.vue', from: "window.addEventListener('resize', resize)", to: 'void resize', expected: 'CHECK_DPR_CHANGE' }
+  { name: 'hidpi-disabled-ui', file: 'renderer/src/graph/ForceGraph2D.vue', from: "window.addEventListener('resize', resize)", to: 'void resize', expected: 'CHECK_DPR_CHANGE' },
+  { name: '3d-auto-pin-ui', renderer: '3d', file: 'renderer/src/graph/ForceGraph3D.vue', from: "emit('position', action.point.id, { x: hit.x, y: hit.y, z: hit.z })", to: "emit('position', action.point.id, { x: hit.x, y: hit.y, z: hit.z }); void window.bridge.graphSavePosition({ scopeKey: 'all', layoutKey: 'force-3d', nodeId: action.point.id, x: hit.x, y: hit.y, z: hit.z, fixed: true })", expected: 'CHECK_3D_DRAG' },
+  { name: '3d-relayout-clears-pin-ui', renderer: '3d', file: 'renderer/src/graph/useGraphState.ts', from: 'async function relayout(): Promise<void> { await load(); layoutVersion.value += 1 }', to: 'async function relayout(): Promise<void> { await load(); positions.value = new Map(); layoutVersion.value += 1 }', expected: 'CHECK_3D_PIN' },
+  { name: '3d-simulation-never-idles-ui', renderer: '3d', file: 'renderer/src/graph/ForceGraph3D.vue', from: 'if (alpha >= .002 || action || dirty) frame = requestAnimationFrame(tick)', to: 'if (alpha >= -1 || action || dirty) frame = requestAnimationFrame(tick)', expected: 'CHECK_3D_IDLE' },
+  { name: '3d-context-fallback-disabled-ui', renderer: '3d', file: 'renderer/src/graph/ForceGraph3D.vue', from: "emit('unavailable', 'WebGL 上下文已丢失，已降级到 2D')", to: 'void event', expected: 'CHECK_3D_CONTEXT_LOSS' },
+  { name: '3d-context-dispose-leak-ui', renderer: '3d', file: 'renderer/src/graph/ForceGraph3D.vue', from: 'renderer?.forceContextLoss()', to: 'void renderer', expected: 'CHECK_3D_CLEANUP' },
+  { name: '3d-large-a11y-ui', renderer: '3d', file: 'renderer/src/graph/ForceGraph3D.vue', from: "else if (event.key === 'End') activeIndex.value = points.length - 1", to: "else if (event.key === 'End') activeIndex.value = 0", expected: 'CHECK_3D_A11Y' },
+  { name: '3d-camera-storage-ui', renderer: '3d', file: 'renderer/src/components/GraphPanel.vue', from: '@update:camera="state.ui.value.camera3d=$event"', to: '@update:camera="void $event"', expected: 'CHECK_3D_CAMERA' }
 ]
 const mutationFilter = new Set((process.env.S17_MUTATION_FILTER ?? '').split(',').filter(Boolean))
 const activeMutations = mutationFilter.size ? uiMutations.filter(item => mutationFilter.has(item.name)) : uiMutations
@@ -39,7 +46,7 @@ let linked = false, uiCaught = 0
 try {
   const added = spawnSync('git', ['worktree', 'add', '--detach', workspace, 'HEAD'], { cwd: root, encoding: 'utf8' })
   if (added.status !== 0) throw new Error(added.stderr)
-  for (const relative of ['scripts/verify-s17-graph-ui.mjs', 'scripts/fixtures/s17-graph-ui-electron.cjs', 'scripts/fixtures/s17-graph-ui-preload.cjs', 'scripts/fixtures/s17-graph-ui-app/package.json', 'renderer/src/d3-force-3d.d.ts', 'renderer/src/graph/ForceGraph2D.vue', 'renderer/src/graph/ForceGraph3D.vue', 'renderer/src/graph/GraphInspector.vue', 'renderer/src/graph/useGraphState.ts', 'renderer/src/graph/types.ts', 'renderer/src/components/GraphPanel.vue', 'main/ipc/graph.ts', 'shared/graph-ipc.ts']) {
+  for (const relative of ['scripts/verify-s17-graph-ui.mjs', 'scripts/fixtures/s17-graph-ui-electron.cjs', 'scripts/fixtures/s17-graph-ui-electron-3d.cjs', 'scripts/fixtures/s17-graph-ui-preload.cjs', 'scripts/fixtures/s17-graph-ui-app/package.json', 'renderer/src/d3-force-3d.d.ts', 'renderer/src/graph/ForceGraph2D.vue', 'renderer/src/graph/ForceGraph3D.vue', 'renderer/src/graph/GraphInspector.vue', 'renderer/src/graph/useGraphState.ts', 'renderer/src/graph/types.ts', 'renderer/src/components/GraphPanel.vue', 'main/ipc/graph.ts', 'shared/graph-ipc.ts']) {
     const target = resolve(workspace, relative); mkdirSync(dirname(target), { recursive: true }); copyFileSync(resolve(root, relative), target)
   }
   if (existsSync(resolve(root, 'node_modules'))) { symlinkSync(resolve(root, 'node_modules'), resolve(workspace, 'node_modules'), 'junction'); linked = true }
@@ -47,7 +54,7 @@ try {
     const path = resolve(workspace, mutation.file), original = readFileSync(path, 'utf8')
     if (!original.includes(mutation.from)) throw new Error(`missing UI mutation point: ${mutation.name}`)
     writeFileSync(path, original.replace(mutation.from, mutation.to), 'utf8')
-    const result = runUi(workspace), output = `${result.stdout}${result.stderr}`
+    const result = runUi(workspace, mutation.renderer), output = `${result.stdout}${result.stderr}`
     const detected = result.status !== 0 && output.includes(mutation.expected)
     console.log(`${detected ? '✓' : '✗'} ${mutation.name} → real Electron ${mutation.expected}`)
     if (detected) uiCaught += 1
@@ -57,7 +64,7 @@ try {
 } finally {
   if (linked) unlinkSync(resolve(workspace, 'node_modules'))
   spawnSync('git', ['worktree', 'remove', '--force', workspace], { cwd: root })
-  rmSync(workspace, { recursive: true, force: true })
+  rmSync(workspace, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 })
 }
 if (uiCaught !== activeMutations.length) process.exitCode = 1
 else console.log(`PASS s17 graph ui mutations ${uiCaught}/${activeMutations.length} real UI`)

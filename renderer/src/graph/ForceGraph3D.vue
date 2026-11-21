@@ -115,7 +115,7 @@ function updateLabels(): void {
 }
 function renderFrame(): void {
   if (!renderer || !scene || !camera) return
-  if (alpha >= .002 && !action?.point) { simulation?.tick(); alpha = simulation?.alpha() ?? 0; dirty = true }
+  if (alpha >= .002 && !action?.point) { for (let step = 0; step < 32 && alpha >= .002; step += 1) { simulation?.tick(); alpha = simulation?.alpha() ?? 0 }; dirty = true }
   if (dirty || action) { updateObjects(); updateLabels(); renderer.render(scene, camera); dirty = false }
 }
 function tick(): void { frame = 0; renderFrame(); if (alpha >= .002 || action || dirty) frame = requestAnimationFrame(tick) }

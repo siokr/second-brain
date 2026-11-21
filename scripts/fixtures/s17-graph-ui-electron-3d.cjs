@@ -1,0 +1,102 @@
+const { app, BrowserWindow } = require('electron')
+const { join } = require('node:path')
+const { writeFileSync } = require('node:fs')
+
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+app.commandLine.appendSwitch('force-device-scale-factor', '1')
+
+app.whenReady().then(async () => {
+  const win = new BrowserWindow({ show: false, width: 1200, height: 760, webPreferences: { contextIsolation: false, backgroundThrottling: false, preload: join(__dirname, 's17-graph-ui-preload.cjs') } })
+  const wc = win.webContents
+  await wc.loadFile(join(__dirname, '..', '..', 'out', 'renderer', 'index.html'))
+  wc.debugger.attach('1.3')
+  const js = source => wc.executeJavaScript(source)
+  const until = async (source, timeout = 6000) => { const end = Date.now() + timeout; while (Date.now() < end) { const value = await js(`Boolean(${source})`); if (value) return true; await wait(40) } return false }
+  const mouse = (type, x, y, extra = {}) => wc.debugger.sendCommand('Input.dispatchMouseEvent', { type, x, y, ...extra })
+  const drag = async (from, to, extra = {}) => { await mouse('mousePressed', from.x, from.y, { button: extra.button || 'left', buttons: extra.buttons || 1, clickCount: 1, modifiers: extra.modifiers || 0 }); await mouse('mouseMoved', to.x, to.y, { button: extra.button || 'left', buttons: extra.buttons || 1, modifiers: extra.modifiers || 0 }); await mouse('mouseReleased', to.x, to.y, { button: extra.button || 'left', buttons: 0, clickCount: 1, modifiers: extra.modifiers || 0 }); await wait(140) }
+  const click = async (point, count = 1) => { await mouse('mousePressed', point.x, point.y, { button: 'left', buttons: 1, clickCount: count }); await mouse('mouseReleased', point.x, point.y, { button: 'left', buttons: 0, clickCount: count }); await wait(100) }
+  const key = key => wc.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', key })
+  const canvasRect = () => js(`(()=>{const r=document.querySelector('[data-test="force-graph-3d"] canvas').getBoundingClientRect();return {x:r.left,y:r.top,width:r.width,height:r.height}})()`)
+  const nodePoint = id => js(`(()=>{const e=document.querySelector('[data-graph-node-id="${id}"]');if(!e)return null;const h=e.parentElement.getBoundingClientRect();return {x:h.left+parseFloat(e.style.left),y:h.top+parseFloat(e.style.top)}})()`)
+  const prefs = () => js(`JSON.parse(localStorage.getItem('second-brain:graph-ui:v1'))||{camera3d:{yaw:0,pitch:0,distance:180,targetX:0,targetY:0,targetZ:0}}`)
+  const button = text => js(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()===${JSON.stringify(text)});if(!b)return false;b.click();return true})()`)
+  const inspectorHas = text => js(`document.querySelector('[aria-label="关系详情"]')?.textContent.includes(${JSON.stringify(text)})||false`)
+
+  await wait(400); await js(`document.querySelector('[data-nav="graph"]').click()`)
+  const real3d = Boolean(await until(`document.querySelector('[data-test="force-graph-3d"] canvas')&&document.querySelector('[data-test="force-graph-3d"] canvas').getContext('webgl2')`))
+  await until(`document.querySelector('[data-graph-node-id="branch:b1"]')`)
+  const settled = Boolean(await until(`window.__graphRaf.size===0`, 7000))
+  const settleState = await js(`({graph:window.__graphRaf.size,all:window.__activeRaf.size,calls:window.__rafCalls})`)
+  const rect = await canvasRect()
+  const image = await wc.capturePage({ x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) })
+  const bitmap = image.toBitmap(); let changed = 0
+  for (let i = 4; i < bitmap.length; i += 4) if (bitmap[i] !== bitmap[0] || bitmap[i + 1] !== bitmap[1] || bitmap[i + 2] !== bitmap[2]) changed++
+
+  const camera0 = (await prefs()).camera3d
+  await drag({ x: rect.x + 15, y: rect.y + 15 }, { x: rect.x + 85, y: rect.y + 50 })
+  const cameraRotate = (await prefs()).camera3d
+  const rotated = cameraRotate.yaw !== camera0.yaw || cameraRotate.pitch !== camera0.pitch
+  await drag({ x: rect.x + 18, y: rect.y + 18 }, { x: rect.x + 78, y: rect.y + 52 }, { modifiers: 8 })
+  const cameraPan = (await prefs()).camera3d
+  const shifted = cameraPan.targetX !== cameraRotate.targetX || cameraPan.targetY !== cameraRotate.targetY || cameraPan.targetZ !== cameraRotate.targetZ
+  await drag({ x: rect.x + 20, y: rect.y + 20 }, { x: rect.x + 55, y: rect.y + 42 }, { button: 'middle', buttons: 4 })
+  const middlePan = (await prefs()).camera3d
+  const middlePanned = middlePan.targetX !== cameraPan.targetX || middlePan.targetY !== cameraPan.targetY || middlePan.targetZ !== cameraPan.targetZ
+  await mouse('mouseWheel', rect.x + 25, rect.y + 25, { deltaX: 0, deltaY: -220 })
+  await wait(120); const cameraZoom = (await prefs()).camera3d
+  const zoomed = cameraZoom.distance < middlePan.distance
+
+  let point = await nodePoint('branch:b1'); await click(point)
+  const selected = await inspectorHas('分支甲')
+  const dragCamera = (await prefs()).camera3d; const writes0 = await js(`window.__calls.filter(x=>x[0]==='graphSavePosition').length`)
+  await drag(point, { x: point.x + 45, y: point.y + 30 }); const point2 = await nodePoint('branch:b1')
+  const dragCamera2 = (await prefs()).camera3d; const writes1 = await js(`window.__calls.filter(x=>x[0]==='graphSavePosition').length`)
+  const nodeDragged = Math.hypot(point2.x - point.x, point2.y - point.y) > 12
+  const dragNoRotate = JSON.stringify(dragCamera2) === JSON.stringify(dragCamera)
+  const dragNoAutoPin = writes1 === writes0 && await js(`window.__positions.size===0`)
+
+  await click(point2, 2)
+  const doubleOpened = Boolean(await until(`document.querySelector('[data-nav="memory"]')?.getAttribute('aria-current')==='page'`))
+  await js(`document.querySelector('[data-nav="graph"]').click()`); await until(`document.querySelector('[data-test="force-graph-3d"]')`); await until(`window.__graphRaf.size===0`, 7000)
+  const cameraBeforeRemount = (await prefs()).camera3d
+  await wc.reload(); await until(`document.querySelector('[data-nav="graph"]')`); await js(`document.querySelector('[data-nav="graph"]').click()`); await until(`document.querySelector('[data-test="force-graph-3d"]')`); await wait(300)
+  const cameraReload = (await prefs()).camera3d
+  const cameraStored = JSON.stringify(cameraReload) === JSON.stringify(cameraBeforeRemount)
+
+  point = await nodePoint('branch:b1'); await click(point); await drag(point, { x: point.x + 38, y: point.y + 25 }); await button('固定位置'); await until(`window.__positions.size===1`)
+  const pinOnce = await js(`window.__calls.filter(x=>x[0]==='graphSavePosition'&&x[1].fixed).length===1&&window.__positions.size===1`)
+  await button('刷新'); await wait(250); const pinReload = await js(`window.__positions.size===1&&document.querySelector('[aria-label="关系详情"]')?.textContent.includes('取消固定位置')`)
+  await button('重新布局'); await wait(350); const relayoutPreserved = await js(`window.__positions.size===1&&document.querySelector('[aria-label="关系详情"]')?.textContent.includes('取消固定位置')`)
+  await button('取消固定位置'); await until(`window.__positions.size===0`); const unpinned = await js(`window.__calls.some(x=>x[0]==='graphSavePosition'&&!x[1].fixed)`)
+
+  point = await nodePoint('branch:b1'); await drag(point, { x: point.x + 32, y: point.y + 20 }); await js(`document.querySelector('[data-graph-node-id="branch:b1"]').click()`); await wait(80); await button('固定位置'); if (!await until(`window.__positions.size===1`)) throw new Error('clear setup did not pin position')
+  await js(`(()=>{window.confirm=()=>false;return true})()`); await button('清除固定位置'); await wait(100); const clearCancelled = await js(`window.__positions.size===1`)
+  await js(`(()=>{window.confirm=()=>true;return true})()`); await button('清除固定位置'); await until(`window.__positions.size===0`); const clearAccepted = await js(`window.__calls.some(x=>x[0]==='graphClearPositions')`)
+
+  await js(`(()=>{window.__pinned.add('b1');return true})()`)
+  await button('刷新'); await until(`document.querySelector('[data-graph-node-id="entry:e1"]')`); await until(`window.__graphRaf.size===0`, 7000)
+  const a = await nodePoint('branch:b1'), b = await nodePoint('entry:e1')
+  let edgeReadable = false
+  for (const t of [.3, .5, .7]) { await click({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }); if (await inspectorHas('可读备注')) { edgeReadable = true; break } }
+
+  await js(`window.__largeCount=1000`); await button('刷新'); await until(`document.getElementById('graph-3d-option-entry:large-998')`, 7000)
+  await js(`document.querySelector('[data-test="force-graph-3d"] [role="listbox"]').focus()`); await key('End'); await wait(100)
+  const largeKeyboard = await inspectorHas('大图节点998') && await js(`document.querySelector('[role="listbox"]').getAttribute('aria-activedescendant')==='graph-3d-option-entry:large-998'`)
+  await key('Home'); await key('Enter'); const largeEnter = Boolean(await until(`document.querySelector('[data-nav="memory"]')?.getAttribute('aria-current')==='page'`))
+  await js(`window.__largeCount=0`)
+
+  for (let i = 0; i < 3; i++) { await js(`document.querySelector('[data-nav="graph"]').click()`); await wait(180); await js(`document.querySelector('[data-nav="memory"]').click()`); await wait(180) }
+  await wait(1000)
+  const cleanup = await js(`({raf:window.__activeRaf.size,graphRaf:window.__graphRaf.size,observers:window.__observers,listeners:window.__pointerListeners,contexts:window.__contexts,errors:window.__errors})`)
+
+  await js(`document.querySelector('[data-nav="graph"]').click()`); await until(`document.querySelector('[data-test="force-graph-3d"] canvas')`)
+  const fallbackInteractive = await js(`(()=>{const c=document.querySelector('[data-test="force-graph-3d"] canvas'),gl=c.getContext('webgl2')||c.getContext('webgl');gl.getExtension('WEBGL_lose_context').loseContext();return true})()`)
+  const fallbackSwitched = Boolean(await until(`document.body.textContent.includes('WebGL 上下文已丢失，已降级到 2D')&&document.querySelector('[data-test="force-graph-3d"]')===null`))
+  await until(`document.querySelector('[data-graph-node-id="branch:b1"]')`)
+  const fallbackPoint = await nodePoint('branch:b1'); await click(fallbackPoint)
+  const fallbackSelected = await inspectorHas('分支甲')
+
+  const result = { real3d, changed, settled, settleState, rotated, shifted, middlePanned, zoomed, selected, nodeDragged, dragNoRotate, dragNoAutoPin, doubleOpened, cameraStored, pinOnce, pinReload, relayoutPreserved, unpinned, clearCancelled, clearAccepted, edgeReadable, largeKeyboard, largeEnter, fallbackInteractive: fallbackInteractive && fallbackSwitched && fallbackSelected, cleanup }
+  const resultArg = process.argv.find(arg => arg.startsWith('--result-file=')); if (resultArg) writeFileSync(resultArg.slice(14), JSON.stringify(result))
+  wc.debugger.detach(); win.destroy(); app.exit(0)
+}).catch(error => { console.error(error); app.exit(1) })
