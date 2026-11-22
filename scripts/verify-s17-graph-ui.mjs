@@ -34,6 +34,7 @@ if (rendererMode === 'structures') {
   assert.ok(actual.modes.every(item => item.selected && item.edgeSelected && item.keyboard && item.zoom), 'CHECK_STRUCTURE_INTERACTION: selection, edge inspector, keyboard, and zoom must work in every layout')
   assert.equal(actual.opened, true, 'CHECK_STRUCTURE_OPEN: node double click must navigate')
   assert.equal(actual.themed, true, 'CHECK_STRUCTURE_THEME: theme control must apply in structure mode')
+  assert.equal(actual.colorTheme, true, 'CHECK_STRUCTURE_COLOR_THEME: role colors must distinguish roles while kind colors group equal kinds and distinguish different kinds')
   assert.equal(actual.progressiveHover, true, 'CHECK_STRUCTURE_HOVER_LABEL: low-zoom large graphs must reveal only the hovered label and hide it on leave')
   assert.deepEqual({ deviated: actual.fitDeviated, restored: actual.fitRestored }, { deviated: true, restored: true }, 'CHECK_STRUCTURE_FIT: fit-all must restore visible graph bounds after pan and zoom')
   assert.deepEqual({ selected: actual.keyboardSelected, opened: actual.keyboardOpened }, { selected: true, opened: true }, 'CHECK_STRUCTURE_A11Y: real listbox keyboard navigation must select and open a node')

@@ -17,6 +17,7 @@ const mutations = [
 const uiMutations = [
   { name: 'hover-label-disabled', file: 'renderer/src/graph/StructureGraph.vue', from: ' || hoveredNode.value === node.id', to: '', expected: 'CHECK_STRUCTURE_HOVER_LABEL' },
   { name: 'theme-fixed', file: 'renderer/src/graph/StructureGraph.vue', from: "const palette = computed(() => props.appearance === 'paper'\n  ? { background: '#f4f0e6', line: '#aaa79f', mix: '#111827' }\n  : { background: '#111318', line: '#59606b', mix: '#f8fafc' })", to: "const palette = computed(() => ({ background: '#111318', line: '#59606b', mix: '#f8fafc' }))", expected: 'CHECK_STRUCTURE_THEME' },
+  { name: 'color-theme-ignored', file: 'renderer/src/graph/StructureGraph.vue', from: "props.theme === 'role'", to: 'false', expected: 'CHECK_STRUCTURE_COLOR_THEME' },
   { name: 'fit-disabled', file: 'renderer/src/graph/StructureGraph.vue', from: 'transform.value = { x: width / 2 - (box.minX + box.maxX) / 2 * k, y: height / 2 - (box.minY + box.maxY) / 2 * k, k }', to: 'void k', expected: 'CHECK_STRUCTURE_FIT' },
   { name: 'keyboard-disabled', file: 'renderer/src/graph/StructureGraph.vue', from: 'function keydown(event: KeyboardEvent): void { graphA11y.keydown(event, positioned.value.nodes, id => emit(\'select\', { kind: \'node\', id }), node => emit(\'open-node\', node)) }', to: 'function keydown(_event: KeyboardEvent): void { void graphA11y }', expected: 'CHECK_STRUCTURE_A11Y' },
   { name: 'structure-writes-pin', file: 'renderer/src/graph/StructureGraph.vue', from: 'function pointerDown(event: PointerEvent): void {', to: "function pointerDown(event: PointerEvent): void {\n  void window.bridge.graphSavePosition({ scopeKey: 'all', layoutKey: 'force-3d', nodeId: 'branch:b1', x: 0, y: 0, z: 0, fixed: true })", expected: 'CHECK_STRUCTURE_PIN_ISOLATION' },
@@ -27,7 +28,7 @@ let linked = false, caught = 0
 try {
   const added = spawnSync('git', ['worktree', 'add', '--detach', workspace, 'HEAD'], { cwd: root, encoding: 'utf8' })
   if (added.status !== 0) throw new Error(added.stderr)
-  for (const relative of ['main/graph/structure-layouts.ts', 'scripts/verify-s17-structure-layouts.ts', 'scripts/verify-s17-graph-data.ts', 'scripts/verify-s17-graph-ui.mjs', 'scripts/fixtures/s17-graph-ui-electron-structures.cjs', 'renderer/src/graph/StructureGraph.vue', 'renderer/src/components/GraphPanel.vue', 'tsconfig.verify.json']) {
+  for (const relative of ['main/graph/structure-layouts.ts', 'scripts/verify-s17-structure-layouts.ts', 'scripts/verify-s17-graph-data.ts', 'scripts/verify-s17-graph-ui.mjs', 'scripts/fixtures/s17-graph-ui-electron-structures.cjs', 'scripts/fixtures/s17-graph-ui-preload.cjs', 'renderer/src/graph/StructureGraph.vue', 'renderer/src/components/GraphPanel.vue', 'tsconfig.verify.json']) {
     const target = resolve(workspace, relative); mkdirSync(dirname(target), { recursive: true }); copyFileSync(resolve(root, relative), target)
   }
   if (existsSync(resolve(root, 'node_modules'))) { symlinkSync(resolve(root, 'node_modules'), resolve(workspace, 'node_modules'), 'junction'); linked = true }
