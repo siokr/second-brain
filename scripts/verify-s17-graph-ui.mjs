@@ -13,14 +13,33 @@ const forceGraph3dSource = readFileSync(fileURLToPath(new URL('../renderer/src/g
 assert.match(forceGraph3dSource, /new THREE\.WebGLRenderer/, 'CHECK_3D_RENDERER: 3D mode must use a real Three.js WebGL renderer')
 assert.match(forceGraph3dSource, /forceSimulation\([^,]+,\s*3\)/, 'CHECK_3D_LAYOUT: force simulation must calculate real XYZ coordinates')
 assert.match(forceGraph3dSource, /watch\(\(\) => props\.edges, rebuildEdges/, 'CHECK_3D_EDGE_UPDATE: independent edge updates must rebuild the 3D link force')
+const structureSource = readFileSync(fileURLToPath(new URL('../renderer/src/graph/StructureGraph.vue', import.meta.url)), 'utf8')
+const panelSource = readFileSync(fileURLToPath(new URL('../renderer/src/components/GraphPanel.vue', import.meta.url)), 'utf8')
+assert.match(structureSource, /data-test="structure-graph"[\s\S]*<svg/, 'CHECK_STRUCTURE_SVG: structural layouts must render a real SVG graph')
+assert.match(structureSource, /:class="\[edge\.kind/, 'CHECK_STRUCTURE_EDGES: structural SVG must preserve semantic parent and reference edges')
+assert.match(structureSource, /useGraphA11y/, 'CHECK_STRUCTURE_A11Y: structural SVG must share keyboard graph navigation')
+for (const mode of ['tree-vertical', 'tree-horizontal', 'radial', 'mind-map']) assert.ok(panelSource.includes(`value: '${mode}'`), `CHECK_STRUCTURE_MODES: missing ${mode}`)
+assert.doesNotMatch(structureSource, /graphSavePosition|positions\s*:/, 'CHECK_STRUCTURE_PIN_ISOLATION: structural renderer must never consume or save 3D pins')
 const electronEnv = { ...process.env }; delete electronEnv.ELECTRON_RUN_AS_NODE
 const rendererMode = process.argv.includes('--renderer') ? process.argv[process.argv.indexOf('--renderer') + 1] : (process.argv.find(value => value.startsWith('--renderer='))?.split('=')[1] ?? '2d')
 const resultDir = mkdtempSync(join(tmpdir(), 's17-graph-ui-')), resultFile = join(resultDir, 'result.json')
-const fixture = rendererMode === '3d' ? 'scripts/fixtures/s17-graph-ui-electron-3d.cjs' : 'scripts/fixtures/s17-graph-ui-app'
+const fixture = rendererMode === '3d' ? 'scripts/fixtures/s17-graph-ui-electron-3d.cjs' : rendererMode === 'structures' ? 'scripts/fixtures/s17-graph-ui-electron-structures.cjs' : 'scripts/fixtures/s17-graph-ui-app'
 const probe = spawnSync(electron, [fixture, '--no-sandbox', `--renderer=${rendererMode}`, `--result-file=${resultFile}`], { encoding: 'utf8', timeout: rendererMode === '3d' ? 120000 : 60000, env: electronEnv })
 assert.equal(probe.status, 0, `CHECK_ELECTRON: ${probe.stderr || probe.stdout}`)
 const actual = JSON.parse(readFileSync(resultFile, 'utf8')); rmSync(resultDir, { recursive: true, force: true })
 console.log('S17 graph UI probe', actual)
+if (rendererMode === 'structures') {
+  assert.deepEqual(actual.modes.map(item => item.value), ['tree-vertical', 'tree-horizontal', 'radial', 'mind-map'], 'CHECK_STRUCTURE_MODES: Electron must exercise all four layouts')
+  assert.ok(actual.modes.every(item => item.geometry && item.reference), 'CHECK_STRUCTURE_GEOMETRY: each layout must render points, real edges, and no cards')
+  assert.ok(actual.modes.every(item => item.selected && item.edgeSelected && item.keyboard && item.zoom), 'CHECK_STRUCTURE_INTERACTION: selection, edge inspector, keyboard, and zoom must work in every layout')
+  assert.equal(actual.opened, true, 'CHECK_STRUCTURE_OPEN: node double click must navigate')
+  assert.equal(actual.themed, true, 'CHECK_STRUCTURE_THEME: theme control must apply in structure mode')
+  assert.equal(actual.positionWrites, 0, 'CHECK_STRUCTURE_PIN_ISOLATION: structure modes must not write 3D pins')
+  assert.equal(actual.pinPreserved, true, 'CHECK_STRUCTURE_PIN_PRESERVE: switching structure modes must preserve existing 3D pins')
+  assert.deepEqual(actual.errors, [], 'CHECK_STRUCTURE_ERRORS: structure renderer must not raise page errors')
+  console.log('PASS s17 graph UI structural Electron probe', actual)
+  process.exit(0)
+}
 if (rendererMode === '3d') {
   assert.equal(actual.real3d, true, 'CHECK_3D_CONTEXT: Electron fixture must exercise a real WebGL Three canvas')
   assert.ok(actual.webglPixels >= 64, `CHECK_WEBGL_PIXELS: overlay-free Three canvas must contain rendered pixels (${actual.webglPixels})`)

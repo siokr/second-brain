@@ -4,6 +4,7 @@ export type GraphTheme = 'role' | 'kind'
 export type GraphNodeSize = 'compact' | 'normal' | 'large'
 export type GraphRendererPreference = 'auto' | '3d' | '2d'
 export type GraphAppearance = 'dark' | 'paper'
+export type GraphMode = 'force' | 'tree-vertical' | 'tree-horizontal' | 'radial' | 'mind-map'
 export interface GraphCamera { x: number; y: number; k: number }
 export interface GraphCamera3D { yaw: number; pitch: number; distance: number; targetX: number; targetY: number; targetZ: number }
 export interface GraphUiPreferences {
@@ -18,6 +19,7 @@ export interface GraphUiPreferences {
   camera: GraphCamera
   camera3d: GraphCamera3D
   appearance: GraphAppearance
+  mode: GraphMode
 }
 export type GraphPoint = SemanticGraphNodeView & {
   x: number

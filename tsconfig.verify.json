@@ -20,5 +20,6 @@
     "main/ai/**/*.ts",
     "main/import/**/*.ts",
     "main/mirror/**/*.ts"
+    ,"main/graph/**/*.ts"
   ]
 }

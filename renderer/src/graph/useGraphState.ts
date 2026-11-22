@@ -10,6 +10,7 @@ const defaults: GraphUiPreferences = {
   showReferenceEdges: true, nodeSize: 'normal', theme: 'role'
   , rendererPreference: 'auto', camera: { x: 0, y: 0, k: 1 }, appearance: 'dark'
   , camera3d: { yaw: 0, pitch: 0, distance: 180, targetX: 0, targetY: 0, targetZ: 0 }
+  , mode: 'force'
 }
 
 function readPreferences(): GraphUiPreferences {

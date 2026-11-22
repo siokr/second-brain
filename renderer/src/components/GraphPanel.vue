@@ -3,6 +3,7 @@ import { computed, ref, toRef, watch } from 'vue'
 import type { SemanticGraphNodeView } from '@shared/graph-semantic'
 import ForceGraph2D from '../graph/ForceGraph2D.vue'
 import ForceGraph3D from '../graph/ForceGraph3D.vue'
+import StructureGraph from '../graph/StructureGraph.vue'
 import GraphInspector from '../graph/GraphInspector.vue'
 import SelectField from './SelectField.vue'
 import { useGraphState } from '../graph/useGraphState'
@@ -13,7 +14,8 @@ const emit = defineEmits<{ (event: 'open-branch', branchId: string): void; (even
 const state = useGraphState(toRef(props, 'activeRoleId'))
 const webglAvailable = ref((() => { const canvas = document.createElement('canvas'); const context = canvas.getContext('webgl2') || canvas.getContext('webgl'); const available = Boolean(context); context?.getExtension('WEBGL_lose_context')?.loseContext(); return available })())
 const fallbackReason = ref(webglAvailable.value ? '' : 'WebGL 不可用，已降级到 2D')
-const use3d = computed(() => webglAvailable.value && state.ui.value.rendererPreference !== '2d')
+const structural = computed(() => state.ui.value.mode !== 'force')
+const use3d = computed(() => !structural.value && webglAvailable.value && state.ui.value.rendererPreference !== '2d')
 const livePositions = new Map<string, { x: number; y: number; z: number }>()
 const searchIndex = ref(-1)
 const searchResults = computed(() => state.ui.value.query ? state.nodes.value.slice(0, 8) : [])
@@ -48,6 +50,7 @@ const sizeOptions = [{ value: 'compact', label: '小' }, { value: 'normal', labe
 const themeOptions = [{ value: 'role', label: '角色' }, { value: 'kind', label: '类型' }]
 const rendererOptions = [{ value: 'auto', label: '自动' }, { value: '3d', label: '3D' }, { value: '2d', label: '2D' }]
 const appearanceOptions = [{ value: 'dark', label: '深色' }, { value: 'paper', label: '纸张' }]
+const modeOptions = [{ value: 'force', label: '力导向' }, { value: 'tree-vertical', label: '纵向树' }, { value: 'tree-horizontal', label: '横向树' }, { value: 'radial', label: '径向树' }, { value: 'mind-map', label: '思维导图' }]
 </script>
 
 <template>
@@ -55,6 +58,7 @@ const appearanceOptions = [{ value: 'dark', label: '深色' }, { value: 'paper',
     <header class="toolbar">
       <div class="title"><h3>关系视图</h3><span>{{ state.nodes.value.length }} 点 · {{ state.edges.value.length }} 线</span></div>
       <label>范围<SelectField v-model="state.ui.value.scope" :options="scopeOptions" aria-label="图范围" /></label>
+      <label>布局<SelectField v-model="state.ui.value.mode" :options="modeOptions" aria-label="图布局" /></label>
       <label class="search">搜索<span><input v-model="state.ui.value.query" type="search" placeholder="标题或分支…" @keydown="searchKey" /><ul v-if="searchResults.length"><li v-for="(node,index) in searchResults" :key="node.id"><button type="button" :class="{ on:index===searchIndex }" @click="state.selection.value={kind:'node',id:node.id}">{{ node.locked && node.kind === 'entry' ? '匿名加密条目' : node.label }}</button></li></ul></span></label>
       <label>邻接<SelectField :model-value="String(state.ui.value.hops)" :options="hopOptions" aria-label="邻接跳数" @update:model-value="state.ui.value.hops = Number($event) as 0 | 1 | 2" /></label>
       <label><input v-model="state.ui.value.showParentEdges" data-test="show-parent" type="checkbox" />父子</label>
@@ -69,16 +73,17 @@ const appearanceOptions = [{ value: 'dark', label: '深色' }, { value: 'paper',
     </header>
     <p v-if="state.error.value" class="banner danger">{{ state.error.value }}</p>
     <p v-if="state.counts.value.lockedEntries" class="banner warn">已隐藏 {{ state.counts.value.lockedEntries }} 个加密条目的标题与内容；图中仅显示匿名节点。</p>
-    <p class="banner info">{{ use3d ? '使用 3D 力导向探索；拖动空白旋转，Shift 拖动平移，滚轮缩放' : fallbackReason || '使用 2D Canvas 渲染' }}</p>
+    <p class="banner info">{{ structural ? '结构布局自动排版；拖动空白平移，滚轮缩放，可适应全部' : use3d ? '使用 3D 力导向探索；拖动空白旋转，Shift 拖动平移，滚轮缩放' : fallbackReason || '使用 2D Canvas 渲染' }}</p>
     <div class="workspace">
       <div v-if="!state.loading.value && !state.nodes.value.length" class="empty">没有符合条件的节点</div>
+      <StructureGraph v-else-if="structural" :nodes="state.nodes.value" :edges="state.edges.value" :layout="state.ui.value.mode as Exclude<typeof state.ui.value.mode,'force'>" :selection="state.selection.value" :node-size="state.ui.value.nodeSize" :theme="state.ui.value.theme" :camera="state.ui.value.camera" :appearance="state.ui.value.appearance" @select="select" @open-node="openNode" @update:camera="state.ui.value.camera=$event" />
       <ForceGraph3D v-else-if="use3d" :nodes="state.nodes.value" :edges="state.edges.value" :positions="state.positions.value" :layout-version="state.layoutVersion.value"
         :selection="state.selection.value" :node-size="state.ui.value.nodeSize" :theme="state.ui.value.theme" :camera="state.ui.value.camera3d" :appearance="state.ui.value.appearance"
         @select="select" @open-node="openNode" @position="rememberPosition" @unavailable="unavailable" @update:camera="state.ui.value.camera3d=$event" />
       <ForceGraph2D v-else :nodes="state.nodes.value" :edges="state.edges.value"
         :selection="state.selection.value" :node-size="state.ui.value.nodeSize" :theme="state.ui.value.theme" :camera="state.ui.value.camera" :appearance="state.ui.value.appearance"
         @select="select" @open-node="openNode" @update:camera="state.ui.value.camera=$event" />
-      <GraphInspector :selection="state.selection.value" :nodes="state.nodes.value" :edges="state.edges.value" :expanded="selectedExpanded" :pinned="selectedPinned" :position-pinned="selectedPositionPinned" :mode="use3d ? '3d' : '2d'" @open-branch="emit('open-branch', $event)"
+      <GraphInspector :selection="state.selection.value" :nodes="state.nodes.value" :edges="state.edges.value" :expanded="selectedExpanded" :pinned="selectedPinned" :position-pinned="selectedPositionPinned" :mode="structural ? 'structure' : use3d ? '3d' : '2d'" @open-branch="emit('open-branch', $event)"
         @open-entry="(entryId, branchId) => emit('open-entry', entryId, branchId)" @expand="state.setTemporary($event,true)" @collapse="state.setTemporary($event,false)" @pin="state.setPinned" @pin-position="pinPosition" />
     </div>
   </section>

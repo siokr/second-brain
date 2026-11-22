@@ -8,6 +8,7 @@ import { collectExport } from '../main/export/collect'
 import { renderJson } from '../main/export/json'
 import { verifyGraphIpc } from './verify-s17-graph-ipc'
 import { verifyGraphModel } from './verify-s17-graph-model'
+import { verifyStructureLayouts } from './verify-s17-structure-layouts'
 
 let checks = 0
 
@@ -34,6 +35,7 @@ function allKeys(value: unknown): string[] {
 }
 
 async function main(): Promise<void> {
+  verifyStructureLayouts(assert, equal)
   const dir = mkdtempSync(join(tmpdir(), 'second-brain-s17-graph-data-'))
   const dbPath = join(dir, 'second-brain.db')
   let scopeA = ''

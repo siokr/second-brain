@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import type { GraphSelection } from './types'
 import type { SemanticGraphNodeView } from '@shared/graph-semantic'
 
-const props = defineProps<{ selection: GraphSelection; nodes: SemanticGraphNodeView[]; edges: import('@shared/graph-semantic').SemanticGraphEdgeView[]; expanded: boolean; pinned: boolean; positionPinned?: boolean; mode: '2d' | '3d' }>()
+const props = defineProps<{ selection: GraphSelection; nodes: SemanticGraphNodeView[]; edges: import('@shared/graph-semantic').SemanticGraphEdgeView[]; expanded: boolean; pinned: boolean; positionPinned?: boolean; mode: '2d' | '3d' | 'structure' }>()
 const emit = defineEmits<{
   (event: 'open-branch', id: string): void
   (event: 'open-entry', entryId: string, branchId: string): void
