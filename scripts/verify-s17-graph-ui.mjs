@@ -36,6 +36,7 @@ if (rendererMode === '3d') {
   assert.equal(actual.ariaSynced, true, 'CHECK_3D_ARIA_SYNC: mouse selection, inspector, active descendant, and aria-selected must agree')
   assert.equal(actual.cameraValidated, true, 'CHECK_3D_CAMERA_VALIDATION: all six fields must be finite and camera bounds must be enforced')
   assert.deepEqual({ scope: actual.positionScopeRace, unmount: actual.positionUnmountSafe }, { scope: true, unmount: true }, 'CHECK_3D_POSITION_RACE: stale scope and unmounted position writes must not update UI state')
+  assert.equal(actual.positionQueueOrdered, true, 'CHECK_3D_POSITION_QUEUE: save and clear mutations must execute in call order and continue after failure')
   assert.equal(actual.fallbackInteractive, true, 'CHECK_3D_CONTEXT_LOSS: WEBGL_lose_context must fall back to interactive 2D')
   assert.equal(actual.twoDFallbackIsolated, true, 'CHECK_2D_PIN_ISOLATION: fallback 2D must ignore 3D pins and remain movable without position writes')
   assert.deepEqual(actual.cleanup, { raf: 0, graphRaf: 0, observers: 0, listeners: 0, contexts: 0, errors: [] }, 'CHECK_3D_CLEANUP: repeated mount must dispose context, RAF, observers, and listeners')

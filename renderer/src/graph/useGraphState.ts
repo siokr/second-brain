@@ -37,12 +37,22 @@ export function useGraphState(activeRoleId: Ref<string>) {
   let request = 0
   const pinRequests = new Map<string, number>()
   const positionRequests = new Map<string, number>()
+  const positionQueues = new Map<string, Promise<void>>()
   let clearRequest = 0
   let mounted = true
   let debounce: ReturnType<typeof setTimeout> | undefined
 
   const scopeKey = computed<GraphScopeKey>(() => ui.value.scope === 'current' && activeRoleId.value
     ? `role:${activeRoleId.value}` : 'all')
+
+  function enqueuePosition<T>(scope: GraphScopeKey, task: () => Promise<T>): Promise<T> {
+    const previous = positionQueues.get(scope) ?? Promise.resolve()
+    const result = previous.then(task)
+    const tail = result.then(() => undefined, () => undefined)
+    positionQueues.set(scope, tail)
+    void tail.then(() => { if (positionQueues.get(scope) === tail) positionQueues.delete(scope) })
+    return result
+  }
 
   async function load(): Promise<void> {
     const serial = ++request
@@ -104,7 +114,10 @@ export function useGraphState(activeRoleId: Ref<string>) {
     try {
       const current = positions.value.get(nodeId)
       const value = point ?? current ?? { x: 0, y: 0, z: 0 }
-      const result = await window.bridge.graphSavePosition({ scopeKey: scope, layoutKey: 'force-3d', nodeId, ...value, fixed: point !== null })
+      const result = await enqueuePosition(scope, () => {
+        if (mounted && scope === scopeKey.value) error.value = ''
+        return window.bridge.graphSavePosition({ scopeKey: scope, layoutKey: 'force-3d', nodeId, ...value, fixed: point !== null })
+      })
       if (!mounted || serial !== positionRequests.get(token) || scope !== scopeKey.value) return false
       if (!result.ok) { error.value = '位置未保存，请重试。'; return false }
       const next = new Map(positions.value)
@@ -118,7 +131,10 @@ export function useGraphState(activeRoleId: Ref<string>) {
     const scope = scopeKey.value, serial = ++clearRequest
     error.value = ''
     try {
-      const result = await window.bridge.graphClearPositions({ scopeKey: scope })
+      const result = await enqueuePosition(scope, () => {
+        if (mounted && scope === scopeKey.value) error.value = ''
+        return window.bridge.graphClearPositions({ scopeKey: scope })
+      })
       if (!mounted || serial !== clearRequest || scope !== scopeKey.value) return false
       if (!result.ok) { error.value = '清除固定位置失败，请重试。'; return false }
       positions.value = new Map(); layoutVersion.value += 1; return true

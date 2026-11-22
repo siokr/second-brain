@@ -22,6 +22,7 @@ app.whenReady().then(async () => {
   const button = text => js(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()===${JSON.stringify(text)});if(!b)return false;b.click();return true})()`)
   const choose = async (label, text) => { await js(`document.querySelector('[aria-label="${label}"]').click()`); await wait(40); const found = await js(`(()=>{const option=[...document.querySelectorAll('[role="option"]')].find(x=>x.textContent.includes(${JSON.stringify(text)}));option?.click();return Boolean(option)})()`); await wait(240); return found }
   const inspectorHas = text => js(`document.querySelector('[aria-label="关系详情"]')?.textContent.includes(${JSON.stringify(text)})||false`)
+  const pc = s => js(`__calls.slice(${s}).filter(x=>x[0].includes('Position')).map(x=>x[0]).join()`)
 
   await wait(400); await js(`document.querySelector('[data-nav="graph"]').click()`)
   const real3d = Boolean(await until(`document.querySelector('[data-test="force-graph-3d"] canvas')&&document.querySelector('[data-test="force-graph-3d"] canvas').getContext('webgl2')`))
@@ -88,6 +89,20 @@ app.whenReady().then(async () => {
   await js(`(()=>{window.confirm=()=>false;return true})()`); await button('清除固定位置'); await wait(100); const clearCancelled = await js(`window.__positions.size===1`)
   await js(`(()=>{window.confirm=()=>true;return true})()`); await button('清除固定位置'); await until(`window.__positions.size===0`); const clearAccepted = await js(`window.__calls.some(x=>x[0]==='graphClearPositions')`)
 
+  let queueStart = await js(`window.__calls.length`); point = await nodePoint('branch:b1'); await drag(point, { x: point.x + 26, y: point.y + 16 }); await js(`document.querySelector('[data-graph-node-id="branch:b1"]').click()`); await js(`window.__deferPosition('save')`); await button('固定位置'); await until(`window.__calls.slice(${queueStart}).some(x=>x[0]==='graphSavePosition')`); await button('清除固定位置'); await wait(120)
+  const stcBlocked = await pc(queueStart) === 'graphSavePosition'
+  await js(`window.__releasePosition('save')`); await until(`window.__calls.slice(${queueStart}).some(x=>x[0]==='graphClearPositions')`); await wait(120)
+  const saveThenClear = stcBlocked && await pc(queueStart) === 'graphSavePosition,graphClearPositions' && await js(`window.__positions.size===0`)
+  queueStart = await js(`window.__calls.length`); await js(`window.__positions.set('role:r1'+String.fromCharCode(0)+'old',{x:1,y:2,z:3});window.__deferPosition('clear')`); await button('清除固定位置'); await until(`window.__calls.slice(${queueStart}).some(x=>x[0]==='graphClearPositions')`); point = await nodePoint('branch:b1'); await drag(point, { x: point.x + 24, y: point.y + 14 }); await js(`document.querySelector('[data-graph-node-id="branch:b1"]').click()`); await button('固定位置'); await wait(120)
+  const ctsBlocked = await pc(queueStart) === 'graphClearPositions'
+  await js(`window.__releasePosition('clear')`); await until(`window.__calls.slice(${queueStart}).some(x=>x[0]==='graphSavePosition')`); await wait(120)
+  const clearThenSave = ctsBlocked && await pc(queueStart) === 'graphClearPositions,graphSavePosition' && await js(`[...window.__positions.keys()].some(x=>x.endsWith(String.fromCharCode(0)+'branch:b1'))`)
+  queueStart = await js(`window.__calls.length`); await js(`window.__deferPosition('save')`); await button('取消固定位置'); await until(`window.__calls.slice(${queueStart}).some(x=>x[0]==='graphSavePosition')`); await button('清除固定位置'); await wait(120)
+  const rejectBlocked = await pc(queueStart) === 'graphSavePosition'
+  await js(`window.__releasePosition('save',{throw:true})`); await until(`window.__calls.slice(${queueStart}).some(x=>x[0]==='graphClearPositions')`); await wait(120)
+  const rejectContinued = rejectBlocked && await pc(queueStart) === 'graphSavePosition,graphClearPositions' && await js(`window.__positions.size===0`)
+  const positionQueueOrdered = saveThenClear && clearThenSave && rejectContinued
+
   point = await nodePoint('branch:b1'); await click(point); await drag(point, { x: point.x + 28, y: point.y + 18 }); await js(`window.__deferPosition('save')`); await button('固定位置'); await choose('图范围', '全部角色'); await js(`window.__releasePosition('save')`); await wait(180)
   await js(`document.querySelector('[data-graph-node-id="branch:b1"]')?.click()`); await wait(80)
   const saveScopeSafe = await js(`!document.querySelector('[aria-label="关系详情"]')?.textContent.includes('取消固定位置')&&!document.body.textContent.includes('位置未保存')`)
@@ -125,7 +140,7 @@ app.whenReady().then(async () => {
   const fallbackSelected = await inspectorHas('分支甲')
   const twoDFallbackIsolated = fallbackCount === 3 && fallbackPoint && fallbackMoved && Math.hypot(fallbackMoved.x - fallbackPoint.x, fallbackMoved.y - fallbackPoint.y) > 12 && await js(`window.__calls.filter(x=>x[0]==='graphSavePosition').length===${fallbackWrites}`)
 
-  const result = { real3d, webglPixels, settled, settleState, rotated, shifted, middlePanned, zoomed, selected, ariaSynced, nodeDragged, dragNoRotate, dragNoAutoPin, doubleOpened, cameraStored, cameraValidated, pinOnce, pinReload, relayoutPreserved, unpinned, clearCancelled, clearAccepted, positionScopeRace, positionUnmountSafe, edgeReadable, largeKeyboard, largeEnter, fallbackInteractive: fallbackInteractive && fallbackSwitched && fallbackSelected, twoDFallbackIsolated, cleanup }
+  const result = { real3d, webglPixels, settled, settleState, rotated, shifted, middlePanned, zoomed, selected, ariaSynced, nodeDragged, dragNoRotate, dragNoAutoPin, doubleOpened, cameraStored, cameraValidated, pinOnce, pinReload, relayoutPreserved, unpinned, clearCancelled, clearAccepted, positionQueueOrdered, positionScopeRace, positionUnmountSafe, edgeReadable, largeKeyboard, largeEnter, fallbackInteractive: fallbackInteractive && fallbackSwitched && fallbackSelected, twoDFallbackIsolated, cleanup }
   const resultArg = process.argv.find(arg => arg.startsWith('--result-file=')); if (resultArg) writeFileSync(resultArg.slice(14), JSON.stringify(result))
   wc.debugger.detach(); win.destroy(); app.exit(0)
 }).catch(error => { console.error(error); app.exit(1) })
