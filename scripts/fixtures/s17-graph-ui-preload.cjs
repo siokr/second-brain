@@ -12,7 +12,7 @@ window.ResizeObserver=class extends NativeRO{constructor(fn){super(fn);window.__
 const add=window.addEventListener.bind(window), remove=window.removeEventListener.bind(window)
 window.addEventListener=(type,fn,opt)=>{if(type==='pointerup')window.__pointerListeners++;return add(type,fn,opt)}
 window.removeEventListener=(type,fn,opt)=>{if(type==='pointerup')window.__pointerListeners--;return remove(type,fn,opt)}
-window.__locked=false; window.__pinned=new Set(); window.__positions=new Map(); window.__rejectNext=false; window.__rejectPinNext=false; window.__largeCount=0; window.__structureColorFixture=false; window.__deferredSave=[]; window.__deferredClear=[]
+window.__locked=false; window.__pinned=new Set(); window.__positions=new Map(); window.__rejectNext=false; window.__rejectPinNext=false; window.__largeCount=0; window.__structureColorFixture=false; window.__singleLongStructure=false; window.__deferredSave=[]; window.__deferredClear=[]
 window.__deferPosition=(kind)=>{let release;const promise=new Promise(resolve=>{release=resolve});(kind==='save'?window.__deferredSave:window.__deferredClear).push({promise,release})}
 window.__releasePosition=(kind,value={ok:true,changed:1})=>{const item=(kind==='save'?window.__deferredSave:window.__deferredClear).shift();item?.release(value)}
 const graphFor=(input)=>{const expanded=window.__pinned.has('b1')||(input.expandedBranchIds||[]).includes('b1');let nodes=[
@@ -21,6 +21,7 @@ const graphFor=(input)=>{const expanded=window.__pinned.has('b1')||(input.expand
   if(expanded)nodes.push({id:'entry:e1',sourceId:'e1',kind:'entry',label:window.__locked?null:'秘密标题',roleId:'r1',locked:window.__locked,referenceCount:1,branchId:'b1',security:'encrypted'})
   if(window.__structureColorFixture)nodes.push({id:'role:r2',sourceId:'r2',kind:'role',label:'角色乙',roleId:'r2',locked:false,referenceCount:0,color:'#cc6655',entryCount:1},{id:'branch:b2',sourceId:'b2',kind:'branch',label:'分支乙',roleId:'r2',locked:false,referenceCount:0,parentId:null,security:'public',entryCount:1,sort:0})
   if(window.__largeCount)nodes=[{id:'branch:b1',sourceId:'b1',kind:'branch',label:'分支甲',roleId:'r1',locked:false,referenceCount:0,parentId:null,security:'public',entryCount:window.__largeCount-1,sort:0},...Array.from({length:window.__largeCount-1},(_,i)=>({id:'entry:large-'+i,sourceId:'large-'+i,kind:'entry',label:'大图节点'+i,roleId:'r1',locked:false,referenceCount:0,branchId:'b1',security:'public'}))]
+  if(window.__singleLongStructure)nodes=[{id:'role:long',sourceId:'long',kind:'role',label:'这是一个用于验证适应全部不会裁切的超长结构图节点标题'.repeat(5),roleId:'long',locked:false,referenceCount:0,color:'#5588cc',entryCount:0}]
   if(input.query)nodes=nodes.filter(n=>(n.label||'').includes(input.query))
   const ids=new Set(nodes.map(n=>n.id));const allEdges=[{id:'p1',kind:'parent',source:'role:r1',target:'branch:b1',weight:null,note:null,entryId:null},{id:'p2',kind:'parent',source:'role:r2',target:'branch:b2',weight:null,note:null,entryId:null},{id:'x1',kind:'reference',source:'entry:e1',target:'branch:b1',weight:.8,note:'可读备注',entryId:'e1'}]
   const edges=allEdges.filter(e=>ids.has(e.source)&&ids.has(e.target)&&(e.kind==='parent'?input.showParentEdges:input.showReferenceEdges))

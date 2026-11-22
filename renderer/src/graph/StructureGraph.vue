@@ -28,6 +28,7 @@ function color(node: SemanticGraphNodeView): string {
   return `color-mix(in srgb, ${base} 76%, ${palette.value.mix})`
 }
 function label(node: SemanticGraphNodeView): string { return node.locked && node.kind === 'entry' ? '匿名加密条目' : (node.label ?? node.kind) }
+function displayLabel(node: SemanticGraphNodeView): string { const value = label(node); return value.length > 13 ? `${value.slice(0, 12)}…` : value }
 function edgePath(edge: SemanticGraphEdgeView): string {
   const a = byId.value.get(edge.source), b = byId.value.get(edge.target)
   return a && b ? `M ${a.x} ${a.y} L ${b.x} ${b.y}` : ''
@@ -76,7 +77,7 @@ onBeforeUnmount(() => observer?.disconnect())
         <path v-for="edge in positioned.edges" :key="edge.id" class="edge" :class="[edge.kind,{selected:selection?.kind==='edge'&&selection.id===edge.id,hovered:hoveredEdge===edge.id}]" :style="{ stroke: palette.line }" :d="edgePath(edge)" @pointerenter="hoveredEdge=edge.id" @pointerleave="hoveredEdge=null" @pointerdown.stop @click.stop="emit('select',{kind:'edge',id:edge.id})" />
         <g v-for="node in positioned.nodes" :key="node.id" class="node" :data-graph-node-id="node.id" :class="{selected:selection?.kind==='node'&&selection.id===node.id,hovered:hoveredNode===node.id}" :transform="`translate(${node.x} ${node.y})`" @pointerenter="hoveredNode=node.id" @pointerleave="hoveredNode=null" @pointerdown.stop @click.stop="emit('select',{kind:'node',id:node.id})" @dblclick.stop="emit('open-node',node)">
           <circle :r="radius" :fill="color(node)" />
-          <text v-if="visibleLabel(node)" :x="radius+5" y="4" :style="{ stroke: palette.background }">{{ label(node) }}</text>
+          <text v-if="visibleLabel(node)" x="0" :y="-radius-7" text-anchor="middle" :style="{ stroke: palette.background }">{{ displayLabel(node) }}</text>
         </g>
       </g>
     </svg>

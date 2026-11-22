@@ -37,6 +37,8 @@ if (rendererMode === 'structures') {
   assert.equal(actual.colorTheme, true, 'CHECK_STRUCTURE_COLOR_THEME: role colors must distinguish roles while kind colors group equal kinds and distinguish different kinds')
   assert.equal(actual.progressiveHover, true, 'CHECK_STRUCTURE_HOVER_LABEL: low-zoom large graphs must reveal only the hovered label and hide it on leave')
   assert.deepEqual({ deviated: actual.fitDeviated, restored: actual.fitRestored }, { deviated: true, restored: true }, 'CHECK_STRUCTURE_FIT: fit-all must restore visible graph bounds after pan and zoom')
+  assert.equal(actual.longFit, true, 'CHECK_STRUCTURE_BOUNDS: fit-all must keep a single long label and glyph inside the viewport')
+  assert.ok(actual.perf.every(item => item.nodes === item.count && item.elapsed < 5000 && item.labels <= 1 && item.keyboard), `CHECK_STRUCTURE_PERF: 500/1000-node SVG switch, fit, DOM budget, and keyboard must remain usable (${JSON.stringify(actual.perf)})`)
   assert.deepEqual({ selected: actual.keyboardSelected, opened: actual.keyboardOpened }, { selected: true, opened: true }, 'CHECK_STRUCTURE_A11Y: real listbox keyboard navigation must select and open a node')
   assert.equal(actual.positionWrites, 0, 'CHECK_STRUCTURE_PIN_ISOLATION: structure modes must not write 3D pins')
   assert.equal(actual.pinPreserved, true, 'CHECK_STRUCTURE_PIN_PRESERVE: switching structure modes must preserve existing 3D pins')

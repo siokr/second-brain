@@ -6,13 +6,16 @@ import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const mutations = [
-  { name: 'leaf-overlap', from: 'const LEAF_GAP = 128', to: 'const LEAF_GAP = 1', expected: '节点盒不重叠' },
-  { name: 'level-overlap', from: 'const LEVEL_GAP = 112', to: 'const LEVEL_GAP = 1', expected: '节点盒不重叠' },
-  { name: 'pin-leak', from: "const { x: _x, y: _y, z: _z, fx: _fx, fy: _fy, fz: _fz, ...semantic } = node as GraphViewNode & Record<string, unknown>\n  return { ...semantic, x, y } as PositionedNode", to: 'return { ...(node as GraphViewNode), x, y } as PositionedNode', expected: '忽略 3D 固定坐标' },
+  { name: 'leaf-overlap', from: 'const CROSS_GAP = 216', to: 'const CROSS_GAP = 1', expected: '节点盒不重叠' },
+  { name: 'level-overlap', from: 'LEVEL_GAP = 216', to: 'LEVEL_GAP = 1', expected: '节点盒不重叠' },
+  { name: 'pin-leak', from: "const { x: _x, y: _y, z: _z, fx: _fx, fy: _fy, fz: _fz, width: _width, height: _height, ...semantic } = node as GraphViewNode & Record<string, unknown>\n  return { ...semantic, x, y, width: nodeWidth(node), height: NODE_HEIGHT } as PositionedNode", to: 'return { ...(node as GraphViewNode), x, y, width: nodeWidth(node), height: NODE_HEIGHT } as PositionedNode', expected: '忽略 3D 固定坐标' },
   { name: 'radial-leaf-span', from: 'const angle = ((tree.start + tree.end + 1) / (2 * slots)) * Math.PI * 2 - Math.PI / 2', to: 'const angle = 0', expected: 'radial 节点盒不重叠' },
-  { name: 'mindmap-one-side', from: 'const right = root.children.filter((_, index) => index % 2 === 1)', to: 'const right: Tree[] = []', expected: 'mind-map 不丢节点' },
+  { name: 'mindmap-one-side', from: 'right = root.children.filter((_, index) => index % 2 === 1)', to: 'right: Tree[] = []', expected: 'mind-map 不丢节点' },
   { name: 'edge-loss', from: 'edges: model.edges.map(edge => ({ ...edge }))', to: "edges: model.edges.filter(edge => edge.kind === 'reference').map(edge => ({ ...edge }))", expected: '保留真实语义边' },
-  { name: 'nondeterministic', from: 'const forest = buildForest(model)', to: 'const forest = buildForest(model); if (forest[0]) forest[0].node.id += Math.random()', expected: '相同输入确定输出' }
+  { name: 'nondeterministic', from: 'const forest = buildForest(model), nodes =', to: 'const forest = buildForest(model); if (forest[0]) forest[0].node.id += Math.random(); const nodes =', expected: '相同输入确定输出' }
+  ,{ name: 'recursive-depth', from: 'function measure(trees: Tree[], start = 0): number {', to: 'function recursiveDepth(tree: Tree): number { return tree.children.length ? recursiveDepth(tree.children[0]!) + 1 : 1 }\nfunction measure(trees: Tree[], start = 0): number { if (trees[0]) recursiveDepth(trees[0])', expected: 'Maximum call stack' }
+  ,{ name: 'radial-component-spacing', from: 'center += previousRadius + component.radius + COMPONENT_GAP', to: 'center += previousRadius * 0 + component.radius * 0 + COMPONENT_GAP', expected: 'radial 悬殊组件包围盒不重叠' }
+  ,{ name: 'bounds-ignore-box', from: 'node.x - node.width / 2', to: 'node.x', expected: 'bounds 纳入截断后的长标签盒' }
 ]
 const uiMutations = [
   { name: 'hover-label-disabled', file: 'renderer/src/graph/StructureGraph.vue', from: ' || hoveredNode.value === node.id', to: '', expected: 'CHECK_STRUCTURE_HOVER_LABEL' },
