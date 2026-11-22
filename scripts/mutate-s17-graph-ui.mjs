@@ -37,7 +37,8 @@ const uiMutations = [
   { name: '3d-context-fallback-disabled-ui', renderer: '3d', file: 'renderer/src/graph/ForceGraph3D.vue', from: "emit('unavailable', 'WebGL 上下文已丢失，已降级到 2D')", to: 'void event', expected: 'CHECK_3D_CONTEXT_LOSS' },
   { name: '3d-context-dispose-leak-ui', renderer: '3d', file: 'renderer/src/graph/ForceGraph3D.vue', from: 'renderer?.forceContextLoss()', to: 'void renderer', expected: 'CHECK_3D_CLEANUP' },
   { name: '3d-large-a11y-ui', renderer: '3d', file: 'renderer/src/graph/ForceGraph3D.vue', from: "else if (event.key === 'End') activeIndex.value = points.length - 1", to: "else if (event.key === 'End') activeIndex.value = 0", expected: 'CHECK_3D_A11Y' },
-  { name: '3d-camera-storage-ui', renderer: '3d', file: 'renderer/src/components/GraphPanel.vue', from: '@update:camera="state.ui.value.camera3d=$event"', to: '@update:camera="void $event"', expected: 'CHECK_3D_CAMERA' }
+  { name: '3d-camera-storage-ui', renderer: '3d', file: 'renderer/src/components/GraphPanel.vue', from: '@update:camera="state.ui.value.camera3d=$event"', to: '@update:camera="void $event"', expected: 'CHECK_3D_CAMERA' },
+  { name: '3d-render-noop-ui', renderer: '3d', file: 'renderer/src/graph/ForceGraph3D.vue', from: 'renderer.render(scene, camera)', to: "renderer.setClearColor('#111318'); renderer.clear()", expected: 'CHECK_WEBGL_PIXELS' }
 ]
 const mutationFilter = new Set((process.env.S17_MUTATION_FILTER ?? '').split(',').filter(Boolean))
 const activeMutations = mutationFilter.size ? uiMutations.filter(item => mutationFilter.has(item.name)) : uiMutations

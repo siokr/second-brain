@@ -28,9 +28,11 @@ app.whenReady().then(async () => {
   const settled = Boolean(await until(`window.__graphRaf.size===0`, 7000))
   const settleState = await js(`({graph:window.__graphRaf.size,all:window.__activeRaf.size,calls:window.__rafCalls})`)
   const rect = await canvasRect()
+  await js(`new Promise(resolve=>{const style=document.createElement('style');style.id='s17-webgl-proof';style.textContent='[data-test="force-graph-3d"] .node-label,[data-test="force-graph-3d"] .canvas-a11y>:not(canvas){visibility:hidden!important}';document.head.append(style);requestAnimationFrame(()=>requestAnimationFrame(resolve))})`)
   const image = await wc.capturePage({ x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) })
-  const bitmap = image.toBitmap(); let changed = 0
-  for (let i = 4; i < bitmap.length; i += 4) if (bitmap[i] !== bitmap[0] || bitmap[i + 1] !== bitmap[1] || bitmap[i + 2] !== bitmap[2]) changed++
+  await js(`document.getElementById('s17-webgl-proof').remove()`)
+  const bitmap = image.toBitmap(), clear = { b: 0x18, g: 0x13, r: 0x11 }; let webglPixels = 0
+  for (let i = 0; i < bitmap.length; i += 4) if (Math.abs(bitmap[i] - clear.b) + Math.abs(bitmap[i + 1] - clear.g) + Math.abs(bitmap[i + 2] - clear.r) > 12) webglPixels++
 
   const camera0 = (await prefs()).camera3d
   await drag({ x: rect.x + 15, y: rect.y + 15 }, { x: rect.x + 85, y: rect.y + 50 })
@@ -96,7 +98,7 @@ app.whenReady().then(async () => {
   const fallbackPoint = await nodePoint('branch:b1'); await click(fallbackPoint)
   const fallbackSelected = await inspectorHas('分支甲')
 
-  const result = { real3d, changed, settled, settleState, rotated, shifted, middlePanned, zoomed, selected, nodeDragged, dragNoRotate, dragNoAutoPin, doubleOpened, cameraStored, pinOnce, pinReload, relayoutPreserved, unpinned, clearCancelled, clearAccepted, edgeReadable, largeKeyboard, largeEnter, fallbackInteractive: fallbackInteractive && fallbackSwitched && fallbackSelected, cleanup }
+  const result = { real3d, webglPixels, settled, settleState, rotated, shifted, middlePanned, zoomed, selected, nodeDragged, dragNoRotate, dragNoAutoPin, doubleOpened, cameraStored, pinOnce, pinReload, relayoutPreserved, unpinned, clearCancelled, clearAccepted, edgeReadable, largeKeyboard, largeEnter, fallbackInteractive: fallbackInteractive && fallbackSwitched && fallbackSelected, cleanup }
   const resultArg = process.argv.find(arg => arg.startsWith('--result-file=')); if (resultArg) writeFileSync(resultArg.slice(14), JSON.stringify(result))
   wc.debugger.detach(); win.destroy(); app.exit(0)
 }).catch(error => { console.error(error); app.exit(1) })

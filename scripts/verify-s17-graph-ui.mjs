@@ -21,7 +21,7 @@ const actual = JSON.parse(readFileSync(resultFile, 'utf8')); rmSync(resultDir, {
 console.log('S17 graph UI probe', actual)
 if (rendererMode === '3d') {
   assert.equal(actual.real3d, true, 'CHECK_3D_CONTEXT: Electron fixture must exercise a real WebGL Three canvas')
-  assert.ok(actual.changed > 0, 'CHECK_3D_PIXELS: real Three canvas must contain rendered pixels')
+  assert.ok(actual.webglPixels >= 64, `CHECK_WEBGL_PIXELS: overlay-free Three canvas must contain rendered pixels (${actual.webglPixels})`)
   assert.equal(actual.settled, true, 'CHECK_3D_IDLE: 3D simulation and RAF loop must settle')
   assert.deepEqual({ rotate: actual.rotated, shift: actual.shifted, middle: actual.middlePanned, zoom: actual.zoomed }, { rotate: true, shift: true, middle: true, zoom: true }, 'CHECK_3D_CAMERA: CDP rotate/pan/wheel interactions must update camera')
   assert.deepEqual({ selected: actual.selected, moved: actual.nodeDragged, stableCamera: actual.dragNoRotate, unpinned: actual.dragNoAutoPin }, { selected: true, moved: true, stableCamera: true, unpinned: true }, 'CHECK_3D_DRAG: node drag must move without rotating or auto-pinning')
