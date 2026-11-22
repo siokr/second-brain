@@ -75,7 +75,7 @@ const appearanceOptions = [{ value: 'dark', label: '深色' }, { value: 'paper',
       <ForceGraph3D v-else-if="use3d" :nodes="state.nodes.value" :edges="state.edges.value" :positions="state.positions.value" :layout-version="state.layoutVersion.value"
         :selection="state.selection.value" :node-size="state.ui.value.nodeSize" :theme="state.ui.value.theme" :camera="state.ui.value.camera3d" :appearance="state.ui.value.appearance"
         @select="select" @open-node="openNode" @position="rememberPosition" @unavailable="unavailable" @update:camera="state.ui.value.camera3d=$event" />
-      <ForceGraph2D v-else :nodes="state.nodes.value" :edges="state.edges.value" :positions="state.positions.value"
+      <ForceGraph2D v-else :nodes="state.nodes.value" :edges="state.edges.value"
         :selection="state.selection.value" :node-size="state.ui.value.nodeSize" :theme="state.ui.value.theme" :camera="state.ui.value.camera" :appearance="state.ui.value.appearance"
         @select="select" @open-node="openNode" @update:camera="state.ui.value.camera=$event" />
       <GraphInspector :selection="state.selection.value" :nodes="state.nodes.value" :edges="state.edges.value" :expanded="selectedExpanded" :pinned="selectedPinned" :position-pinned="selectedPositionPinned" :mode="use3d ? '3d' : '2d'" @open-branch="emit('open-branch', $event)"

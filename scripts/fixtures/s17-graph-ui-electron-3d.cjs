@@ -20,6 +20,7 @@ app.whenReady().then(async () => {
   const nodePoint = id => js(`(()=>{const e=document.querySelector('[data-graph-node-id="${id}"]');if(!e)return null;const h=e.parentElement.getBoundingClientRect();return {x:h.left+parseFloat(e.style.left),y:h.top+parseFloat(e.style.top)}})()`)
   const prefs = () => js(`JSON.parse(localStorage.getItem('second-brain:graph-ui:v1'))||{camera3d:{yaw:0,pitch:0,distance:180,targetX:0,targetY:0,targetZ:0}}`)
   const button = text => js(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()===${JSON.stringify(text)});if(!b)return false;b.click();return true})()`)
+  const choose = async (label, text) => { await js(`document.querySelector('[aria-label="${label}"]').click()`); await wait(40); const found = await js(`(()=>{const option=[...document.querySelectorAll('[role="option"]')].find(x=>x.textContent.includes(${JSON.stringify(text)}));option?.click();return Boolean(option)})()`); await wait(240); return found }
   const inspectorHas = text => js(`document.querySelector('[aria-label="关系详情"]')?.textContent.includes(${JSON.stringify(text)})||false`)
 
   await wait(400); await js(`document.querySelector('[data-nav="graph"]').click()`)
@@ -50,6 +51,12 @@ app.whenReady().then(async () => {
 
   let point = await nodePoint('branch:b1'); await click(point)
   const selected = await inspectorHas('分支甲')
+  const ariaSelected = await js(`(()=>{const list=document.querySelector('[data-test="force-graph-3d"] [role="listbox"]'),active=list?.getAttribute('aria-activedescendant'),selected=[...document.querySelectorAll('[id^="graph-3d-option-"][aria-selected="true"]')];return active==='graph-3d-option-branch:b1'&&selected.length===1&&selected[0].id===active})()`)
+  await js(`document.querySelector('[data-graph-node-id="role:r1"]').click()`); await wait(80)
+  const labelAria = await js(`document.querySelector('[data-test="force-graph-3d"] [role="listbox"]').getAttribute('aria-activedescendant')==='graph-3d-option-role:r1'&&document.querySelector('[aria-label="关系详情"]')?.textContent.includes('角色甲')`)
+  await click({ x: rect.x + 4, y: rect.y + 4 }); await wait(80)
+  const ariaCleared = await js(`!document.querySelector('[data-test="force-graph-3d"] [role="listbox"]').hasAttribute('aria-activedescendant')&&document.querySelectorAll('[id^="graph-3d-option-"][aria-selected="true"]').length===0`)
+  point = await nodePoint('branch:b1'); await click(point); const ariaSynced = ariaSelected && labelAria && ariaCleared
   const dragCamera = (await prefs()).camera3d; const writes0 = await js(`window.__calls.filter(x=>x[0]==='graphSavePosition').length`)
   await drag(point, { x: point.x + 45, y: point.y + 30 }); const point2 = await nodePoint('branch:b1')
   const dragCamera2 = (await prefs()).camera3d; const writes1 = await js(`window.__calls.filter(x=>x[0]==='graphSavePosition').length`)
@@ -64,6 +71,12 @@ app.whenReady().then(async () => {
   await wc.reload(); await until(`document.querySelector('[data-nav="graph"]')`); await js(`document.querySelector('[data-nav="graph"]').click()`); await until(`document.querySelector('[data-test="force-graph-3d"]')`); await wait(300)
   const cameraReload = (await prefs()).camera3d
   const cameraStored = JSON.stringify(cameraReload) === JSON.stringify(cameraBeforeRemount)
+  await js(`localStorage.setItem('second-brain:graph-ui:v1',JSON.stringify({...JSON.parse(localStorage.getItem('second-brain:graph-ui:v1')),camera3d:{yaw:1,pitch:99,distance:9999,targetX:2,targetY:3,targetZ:4}}))`)
+  await wc.reload(); await until(`document.querySelector('[data-nav="graph"]')`); await js(`document.querySelector('[data-nav="graph"]').click()`); await until(`document.querySelector('[data-test="force-graph-3d"]')`); let cameraRect = await canvasRect(); await mouse('mouseWheel', cameraRect.x + 5, cameraRect.y + 5, { deltaX: 0, deltaY: 1 }); await wait(100); const boundedCamera = (await prefs()).camera3d
+  await js(`localStorage.setItem('second-brain:graph-ui:v1',JSON.stringify({...JSON.parse(localStorage.getItem('second-brain:graph-ui:v1')),camera3d:{yaw:1,pitch:0,distance:180,targetX:2,targetY:'bad',targetZ:4}}))`)
+  await wc.reload(); await until(`document.querySelector('[data-nav="graph"]')`); await js(`document.querySelector('[data-nav="graph"]').click()`); await until(`document.querySelector('[data-test="force-graph-3d"]')`); cameraRect = await canvasRect(); await mouse('mouseWheel', cameraRect.x + 5, cameraRect.y + 5, { deltaX: 0, deltaY: 1 }); await wait(100); const resetCamera = (await prefs()).camera3d
+  const cameraValidated = boundedCamera.pitch === 1.45 && boundedCamera.distance === 900 && boundedCamera.targetY === 3 && resetCamera.yaw === 0 && resetCamera.pitch === 0 && resetCamera.distance >= 180 && resetCamera.distance < 181 && resetCamera.targetX === 0 && resetCamera.targetY === 0 && resetCamera.targetZ === 0
+  await js(`document.querySelector('[data-nav="graph"]').click()`); await until(`document.querySelector('[data-test="force-graph-3d"]')`); await wait(250)
 
   point = await nodePoint('branch:b1'); await click(point); await drag(point, { x: point.x + 38, y: point.y + 25 }); await button('固定位置'); await until(`window.__positions.size===1`)
   const pinOnce = await js(`window.__calls.filter(x=>x[0]==='graphSavePosition'&&x[1].fixed).length===1&&window.__positions.size===1`)
@@ -71,10 +84,21 @@ app.whenReady().then(async () => {
   await button('重新布局'); await wait(350); const relayoutPreserved = await js(`window.__positions.size===1&&document.querySelector('[aria-label="关系详情"]')?.textContent.includes('取消固定位置')`)
   await button('取消固定位置'); await until(`window.__positions.size===0`); const unpinned = await js(`window.__calls.some(x=>x[0]==='graphSavePosition'&&!x[1].fixed)`)
 
-  point = await nodePoint('branch:b1'); await drag(point, { x: point.x + 32, y: point.y + 20 }); await js(`document.querySelector('[data-graph-node-id="branch:b1"]').click()`); await wait(80); await button('固定位置'); if (!await until(`window.__positions.size===1`)) throw new Error('clear setup did not pin position')
+  point = await nodePoint('branch:b1'); await drag(point, { x: point.x + 32, y: point.y + 20 }); await js(`document.querySelector('[data-graph-node-id="branch:b1"]').click()`); await wait(80); await button('固定位置'); await until(`window.__positions.size===1`)
   await js(`(()=>{window.confirm=()=>false;return true})()`); await button('清除固定位置'); await wait(100); const clearCancelled = await js(`window.__positions.size===1`)
   await js(`(()=>{window.confirm=()=>true;return true})()`); await button('清除固定位置'); await until(`window.__positions.size===0`); const clearAccepted = await js(`window.__calls.some(x=>x[0]==='graphClearPositions')`)
 
+  point = await nodePoint('branch:b1'); await click(point); await drag(point, { x: point.x + 28, y: point.y + 18 }); await js(`window.__deferPosition('save')`); await button('固定位置'); await choose('图范围', '全部角色'); await js(`window.__releasePosition('save')`); await wait(180)
+  await js(`document.querySelector('[data-graph-node-id="branch:b1"]')?.click()`); await wait(80)
+  const saveScopeSafe = await js(`!document.querySelector('[aria-label="关系详情"]')?.textContent.includes('取消固定位置')&&!document.body.textContent.includes('位置未保存')`)
+  await js(`window.__positions.set('all'+String.fromCharCode(0)+'branch:b1',{x:12,y:18,z:3});window.__positions.set('role:r1'+String.fromCharCode(0)+'branch:b1',{x:10,y:16,z:2})`); await choose('图范围', '当前角色'); await button('刷新'); await wait(220); await js(`window.__deferPosition('clear')`); await js(`(()=>{window.confirm=()=>true;return true})()`); await button('清除固定位置'); await choose('图范围', '全部角色'); await js(`window.__releasePosition('clear')`); await wait(180)
+  await js(`document.querySelector('[data-graph-node-id="branch:b1"]')?.click()`); await wait(80)
+  const clearScopeSafe = await js(`document.querySelector('[aria-label="关系详情"]')?.textContent.includes('取消固定位置')&&!document.body.textContent.includes('清除固定位置失败')`)
+  await choose('图范围', '当前角色'); point = await nodePoint('branch:b1'); await click(point); await button('取消固定位置'); await wait(120); point = await nodePoint('branch:b1'); await drag(point, { x: point.x + 25, y: point.y + 15 }); await js(`window.__deferPosition('save')`); await button('固定位置'); await js(`document.querySelector('[data-nav="memory"]').click()`); await wait(100); await js(`window.__releasePosition('save',{ok:false,changed:0})`); await wait(160)
+  const positionUnmountSafe = await js(`window.__errors.length===0&&!document.body.textContent.includes('位置未保存')`)
+  const positionScopeRace = saveScopeSafe && clearScopeSafe
+
+  await js(`document.querySelector('[data-nav="graph"]').click()`); await until(`document.querySelector('[data-test="force-graph-3d"]')`)
   await js(`(()=>{window.__pinned.add('b1');return true})()`)
   await button('刷新'); await until(`document.querySelector('[data-graph-node-id="entry:e1"]')`); await until(`window.__graphRaf.size===0`, 7000)
   const a = await nodePoint('branch:b1'), b = await nodePoint('entry:e1')
@@ -91,14 +115,17 @@ app.whenReady().then(async () => {
   await wait(1000)
   const cleanup = await js(`({raf:window.__activeRaf.size,graphRaf:window.__graphRaf.size,observers:window.__observers,listeners:window.__pointerListeners,contexts:window.__contexts,errors:window.__errors})`)
 
-  await js(`document.querySelector('[data-nav="graph"]').click()`); await until(`document.querySelector('[data-test="force-graph-3d"] canvas')`)
+  await js(`document.querySelector('[data-nav="graph"]').click()`); await until(`document.querySelector('[data-test="force-graph-3d"] canvas')`); await until(`document.querySelector('[data-graph-node-id="branch:b1"]')`)
+  point = await nodePoint('branch:b1'); await click(point); await drag(point, { x: point.x + 34, y: point.y + 22 }); await button('固定位置'); await until(`window.__positions.size>0`)
+  const fallbackWrites = await js(`window.__calls.filter(x=>x[0]==='graphSavePosition').length`)
   const fallbackInteractive = await js(`(()=>{const c=document.querySelector('[data-test="force-graph-3d"] canvas'),gl=c.getContext('webgl2')||c.getContext('webgl');gl.getExtension('WEBGL_lose_context').loseContext();return true})()`)
   const fallbackSwitched = Boolean(await until(`document.body.textContent.includes('WebGL 上下文已丢失，已降级到 2D')&&document.querySelector('[data-test="force-graph-3d"]')===null`))
   await until(`document.querySelector('[data-graph-node-id="branch:b1"]')`)
-  const fallbackPoint = await nodePoint('branch:b1'); await click(fallbackPoint)
+  const fallbackPoint = await nodePoint('branch:b1'), fallbackCount = await js(`document.querySelectorAll('[data-graph-node-id]').length`); let fallbackMoved = fallbackPoint; if (fallbackPoint) { await click(fallbackPoint); await drag(fallbackPoint, { x: fallbackPoint.x + 42, y: fallbackPoint.y + 26 }); fallbackMoved = await nodePoint('branch:b1') }
   const fallbackSelected = await inspectorHas('分支甲')
+  const twoDFallbackIsolated = fallbackCount === 3 && fallbackPoint && fallbackMoved && Math.hypot(fallbackMoved.x - fallbackPoint.x, fallbackMoved.y - fallbackPoint.y) > 12 && await js(`window.__calls.filter(x=>x[0]==='graphSavePosition').length===${fallbackWrites}`)
 
-  const result = { real3d, webglPixels, settled, settleState, rotated, shifted, middlePanned, zoomed, selected, nodeDragged, dragNoRotate, dragNoAutoPin, doubleOpened, cameraStored, pinOnce, pinReload, relayoutPreserved, unpinned, clearCancelled, clearAccepted, edgeReadable, largeKeyboard, largeEnter, fallbackInteractive: fallbackInteractive && fallbackSwitched && fallbackSelected, cleanup }
+  const result = { real3d, webglPixels, settled, settleState, rotated, shifted, middlePanned, zoomed, selected, ariaSynced, nodeDragged, dragNoRotate, dragNoAutoPin, doubleOpened, cameraStored, cameraValidated, pinOnce, pinReload, relayoutPreserved, unpinned, clearCancelled, clearAccepted, positionScopeRace, positionUnmountSafe, edgeReadable, largeKeyboard, largeEnter, fallbackInteractive: fallbackInteractive && fallbackSwitched && fallbackSelected, twoDFallbackIsolated, cleanup }
   const resultArg = process.argv.find(arg => arg.startsWith('--result-file=')); if (resultArg) writeFileSync(resultArg.slice(14), JSON.stringify(result))
   wc.debugger.detach(); win.destroy(); app.exit(0)
 }).catch(error => { console.error(error); app.exit(1) })

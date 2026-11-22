@@ -7,7 +7,6 @@ import type { GraphAppearance, GraphCamera, GraphNodeSize, GraphPoint, GraphSele
 const props = defineProps<{
   nodes: SemanticGraphNodeView[]
   edges: SemanticGraphEdgeView[]
-  positions: Map<string, { x: number; y: number; fixed: boolean }>
   selection: GraphSelection
   nodeSize: GraphNodeSize
   theme: GraphTheme
@@ -42,11 +41,11 @@ function rebuild(): void {
   const old = new Map(points.map((point) => [point.id, point]))
   const width = host.value?.clientWidth ?? 600, height = host.value?.clientHeight ?? 400
   points = props.nodes.map((node, index) => {
-    const saved = props.positions.get(node.id), previous = old.get(node.id)
+    const previous = old.get(node.id)
     const angle = index * 2.39996, spread = 24 * Math.sqrt(index + 1)
-    const fixed = saved?.fixed ?? previous?.fixed ?? false
-    const x = saved?.x ?? previous?.x ?? width / 2 + Math.cos(angle) * spread
-    const y = saved?.y ?? previous?.y ?? height / 2 + Math.sin(angle) * spread
+    const fixed = previous?.fixed ?? false
+    const x = previous?.x ?? width / 2 + Math.cos(angle) * spread
+    const y = previous?.y ?? height / 2 + Math.sin(angle) * spread
     return { ...node, x, y, vx: previous?.vx ?? 0, vy: previous?.vy ?? 0, fixed,
       fx: fixed ? x : null, fy: fixed ? y : null }
   })
@@ -185,7 +184,7 @@ function keydown(event: KeyboardEvent): void {
 
 onMounted(() => { context = canvas.value?.getContext('2d', { alpha: false }) ?? null; observer = new ResizeObserver(resize); if (host.value) observer.observe(host.value); window.addEventListener('pointerup', pointerUp); window.addEventListener('resize', resize); resize(); rebuild() })
 onBeforeUnmount(() => { observer?.disconnect(); observer = null; cancelAnimationFrame(frame); frame = 0; simulation?.stop(); simulation = null; window.removeEventListener('pointerup', pointerUp); window.removeEventListener('resize', resize); context = null; action = null; points = []; pointById.clear(); labelPositions.value = [] })
-watch(() => [props.nodes, props.positions], rebuild, { deep: false })
+watch(() => props.nodes, rebuild, { deep: false })
 watch(() => [props.edges, props.selection, props.nodeSize, props.theme, props.appearance], () => { alpha = Math.max(alpha, .08); wake() }, { deep: true })
 watch(() => props.appearance, draw, { flush: 'post' })
 watch(() => [props.nodeSize, props.theme], draw, { flush: 'post' })

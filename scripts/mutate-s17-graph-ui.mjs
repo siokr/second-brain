@@ -36,9 +36,14 @@ const uiMutations = [
   { name: '3d-simulation-never-idles-ui', renderer: '3d', file: 'renderer/src/graph/ForceGraph3D.vue', from: 'if (alpha >= .002 || action || dirty) frame = requestAnimationFrame(tick)', to: 'if (alpha >= -1 || action || dirty) frame = requestAnimationFrame(tick)', expected: 'CHECK_3D_IDLE' },
   { name: '3d-context-fallback-disabled-ui', renderer: '3d', file: 'renderer/src/graph/ForceGraph3D.vue', from: "emit('unavailable', 'WebGL 上下文已丢失，已降级到 2D')", to: 'void event', expected: 'CHECK_3D_CONTEXT_LOSS' },
   { name: '3d-context-dispose-leak-ui', renderer: '3d', file: 'renderer/src/graph/ForceGraph3D.vue', from: 'renderer?.forceContextLoss()', to: 'void renderer', expected: 'CHECK_3D_CLEANUP' },
-  { name: '3d-large-a11y-ui', renderer: '3d', file: 'renderer/src/graph/ForceGraph3D.vue', from: "else if (event.key === 'End') activeIndex.value = points.length - 1", to: "else if (event.key === 'End') activeIndex.value = 0", expected: 'CHECK_3D_A11Y' },
+  { name: '3d-large-a11y-ui', renderer: '3d', file: 'renderer/src/graph/useGraphA11y.ts', from: "else if (event.key === 'End') activeIndex.value = points.length - 1", to: "else if (event.key === 'End') activeIndex.value = 0", expected: 'CHECK_3D_A11Y' },
   { name: '3d-camera-storage-ui', renderer: '3d', file: 'renderer/src/components/GraphPanel.vue', from: '@update:camera="state.ui.value.camera3d=$event"', to: '@update:camera="void $event"', expected: 'CHECK_3D_CAMERA' },
-  { name: '3d-render-noop-ui', renderer: '3d', file: 'renderer/src/graph/ForceGraph3D.vue', from: 'renderer.render(scene, camera)', to: "renderer.setClearColor('#111318'); renderer.clear()", expected: 'CHECK_WEBGL_PIXELS' }
+  { name: '3d-render-noop-ui', renderer: '3d', file: 'renderer/src/graph/ForceGraph3D.vue', from: 'renderer.render(scene, camera)', to: "renderer.setClearColor('#111318'); renderer.clear()", expected: 'CHECK_WEBGL_PIXELS' },
+  { name: '2d-consumes-3d-pins-ui', renderer: '3d', file: 'renderer/src/components/GraphPanel.vue', from: '<ForceGraph2D v-else :nodes="state.nodes.value"', to: '<ForceGraph2D v-else :nodes="state.nodes.value.filter(node => !state.positions.value.has(node.id))"', expected: 'CHECK_2D_PIN_ISOLATION' },
+  { name: '3d-position-scope-race-ui', renderer: '3d', file: 'renderer/src/graph/useGraphState.ts', from: 'if (!mounted || serial !== clearRequest || scope !== scopeKey.value) return false', to: 'if (!mounted || serial !== clearRequest) return false', expected: 'CHECK_3D_POSITION_RACE' },
+  { name: '3d-aria-selection-ui', renderer: '3d', file: 'renderer/src/graph/ForceGraph3D.vue', from: ':aria-selected="selection?.kind === \'node\' && selection.id === point.id"', to: ':aria-selected="false"', expected: 'CHECK_3D_ARIA_SYNC' },
+  { name: '3d-edge-update-ui', renderer: '3d', file: 'renderer/src/graph/ForceGraph3D.vue', from: 'watch(() => props.edges, rebuildEdges, { deep: false })', to: 'void rebuildEdges', expected: 'CHECK_3D_EDGE_UPDATE' },
+  { name: '3d-camera-validation-ui', renderer: '3d', file: 'renderer/src/graph/useGraphState.ts', from: 'pitch: Math.max(-1.45, Math.min(1.45, raw.camera3d.pitch))', to: 'pitch: raw.camera3d.pitch', expected: 'CHECK_3D_CAMERA_VALIDATION' }
 ]
 const mutationFilter = new Set((process.env.S17_MUTATION_FILTER ?? '').split(',').filter(Boolean))
 const activeMutations = mutationFilter.size ? uiMutations.filter(item => mutationFilter.has(item.name)) : uiMutations
@@ -47,7 +52,7 @@ let linked = false, uiCaught = 0
 try {
   const added = spawnSync('git', ['worktree', 'add', '--detach', workspace, 'HEAD'], { cwd: root, encoding: 'utf8' })
   if (added.status !== 0) throw new Error(added.stderr)
-  for (const relative of ['scripts/verify-s17-graph-ui.mjs', 'scripts/fixtures/s17-graph-ui-electron.cjs', 'scripts/fixtures/s17-graph-ui-electron-3d.cjs', 'scripts/fixtures/s17-graph-ui-preload.cjs', 'scripts/fixtures/s17-graph-ui-app/package.json', 'renderer/src/d3-force-3d.d.ts', 'renderer/src/graph/ForceGraph2D.vue', 'renderer/src/graph/ForceGraph3D.vue', 'renderer/src/graph/GraphInspector.vue', 'renderer/src/graph/useGraphState.ts', 'renderer/src/graph/types.ts', 'renderer/src/components/GraphPanel.vue', 'main/ipc/graph.ts', 'shared/graph-ipc.ts']) {
+  for (const relative of ['scripts/verify-s17-graph-ui.mjs', 'scripts/fixtures/s17-graph-ui-electron.cjs', 'scripts/fixtures/s17-graph-ui-electron-3d.cjs', 'scripts/fixtures/s17-graph-ui-preload.cjs', 'scripts/fixtures/s17-graph-ui-app/package.json', 'renderer/src/d3-force-3d.d.ts', 'renderer/src/graph/ForceGraph2D.vue', 'renderer/src/graph/ForceGraph3D.vue', 'renderer/src/graph/GraphInspector.vue', 'renderer/src/graph/useGraphA11y.ts', 'renderer/src/graph/useGraphState.ts', 'renderer/src/graph/types.ts', 'renderer/src/components/GraphPanel.vue', 'main/ipc/graph.ts', 'shared/graph-ipc.ts']) {
     const target = resolve(workspace, relative); mkdirSync(dirname(target), { recursive: true }); copyFileSync(resolve(root, relative), target)
   }
   if (existsSync(resolve(root, 'node_modules'))) { symlinkSync(resolve(root, 'node_modules'), resolve(workspace, 'node_modules'), 'junction'); linked = true }

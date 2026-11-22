@@ -16,8 +16,9 @@ function readPreferences(): GraphUiPreferences {
   const raw = readJson(STORAGE_KEY, (value) => value && typeof value === 'object' ? value as Partial<GraphUiPreferences> : null) ?? {}
   const camera = raw.camera && Number.isFinite(raw.camera.x) && Number.isFinite(raw.camera.y) && Number.isFinite(raw.camera.k)
     ? { x: raw.camera.x, y: raw.camera.y, k: Math.max(.25, Math.min(4, raw.camera.k)) } : defaults.camera
-  const camera3d = raw.camera3d && Number.isFinite(raw.camera3d.yaw) && Number.isFinite(raw.camera3d.pitch) && Number.isFinite(raw.camera3d.distance)
-    ? { ...defaults.camera3d, ...raw.camera3d, distance: Math.max(30, Math.min(900, raw.camera3d.distance)) } : defaults.camera3d
+  const camera3d = raw.camera3d && [raw.camera3d.yaw, raw.camera3d.pitch, raw.camera3d.distance, raw.camera3d.targetX, raw.camera3d.targetY, raw.camera3d.targetZ].every(Number.isFinite)
+    ? { ...raw.camera3d, pitch: Math.max(-1.45, Math.min(1.45, raw.camera3d.pitch)), distance: Math.max(30, Math.min(900, raw.camera3d.distance)) }
+    : { ...defaults.camera3d }
   return { ...defaults, ...raw, camera, camera3d, query: '', hops: raw.hops === 1 || raw.hops === 2 ? raw.hops : 0 }
 }
 
@@ -35,6 +36,9 @@ export function useGraphState(activeRoleId: Ref<string>) {
   const pinnedExpanded = ref(new Set<string>())
   let request = 0
   const pinRequests = new Map<string, number>()
+  const positionRequests = new Map<string, number>()
+  let clearRequest = 0
+  let mounted = true
   let debounce: ReturnType<typeof setTimeout> | undefined
 
   const scopeKey = computed<GraphScopeKey>(() => ui.value.scope === 'current' && activeRoleId.value
@@ -93,26 +97,32 @@ export function useGraphState(activeRoleId: Ref<string>) {
     temporaryExpanded.value = next; scheduleLoad()
   }
   async function savePosition(nodeId: string, point: { x: number; y: number; z: number } | null): Promise<boolean> {
+    const scope = scopeKey.value, token = `${scope}\u0000${nodeId}`
+    const serial = (positionRequests.get(token) ?? 0) + 1
+    positionRequests.set(token, serial)
     error.value = ''
     try {
       const current = positions.value.get(nodeId)
       const value = point ?? current ?? { x: 0, y: 0, z: 0 }
-      const result = await window.bridge.graphSavePosition({ scopeKey: scopeKey.value, layoutKey: 'force-3d', nodeId, ...value, fixed: point !== null })
+      const result = await window.bridge.graphSavePosition({ scopeKey: scope, layoutKey: 'force-3d', nodeId, ...value, fixed: point !== null })
+      if (!mounted || serial !== positionRequests.get(token) || scope !== scopeKey.value) return false
       if (!result.ok) { error.value = '位置未保存，请重试。'; return false }
       const next = new Map(positions.value)
       if (point) next.set(nodeId, { ...point, fixed: true }); else next.delete(nodeId)
       positions.value = next
       return true
-    } catch { error.value = '位置未保存，请重试。'; return false }
+    } catch { if (mounted && serial === positionRequests.get(token) && scope === scopeKey.value) error.value = '位置未保存，请重试。'; return false }
   }
   async function relayout(): Promise<void> { await load(); layoutVersion.value += 1 }
   async function clearPositions(): Promise<boolean> {
+    const scope = scopeKey.value, serial = ++clearRequest
     error.value = ''
     try {
-      const result = await window.bridge.graphClearPositions({ scopeKey: scopeKey.value })
+      const result = await window.bridge.graphClearPositions({ scopeKey: scope })
+      if (!mounted || serial !== clearRequest || scope !== scopeKey.value) return false
       if (!result.ok) { error.value = '清除固定位置失败，请重试。'; return false }
       positions.value = new Map(); layoutVersion.value += 1; return true
-    } catch { error.value = '清除固定位置失败，请重试。'; return false }
+    } catch { if (mounted && serial === clearRequest && scope === scopeKey.value) error.value = '清除固定位置失败，请重试。'; return false }
   }
   function persistUi(): void {
     const { query: _query, ...persistent } = ui.value
@@ -124,6 +134,6 @@ export function useGraphState(activeRoleId: Ref<string>) {
   watch(() => ui.value.hops, scheduleLoad)
   watch(ui, persistUi, { deep: true })
   watch(selection, () => { if (ui.value.hops > 0) scheduleLoad() })
-  onBeforeUnmount(() => { request += 1; pinRequests.clear(); clearTimeout(debounce) })
+  onBeforeUnmount(() => { mounted = false; request += 1; clearRequest += 1; pinRequests.clear(); positionRequests.clear(); clearTimeout(debounce) })
   return { ui, nodes, edges, positions, layoutVersion, counts, loading, error, selection, scopeKey, temporaryExpanded, pinnedExpanded, load, setPinned, setTemporary, savePosition, relayout, clearPositions }
 }
