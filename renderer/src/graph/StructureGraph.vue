@@ -14,12 +14,18 @@ const byId = computed(() => new Map(positioned.value.nodes.map(node => [node.id,
 const roleColors = computed(() => new Map(props.nodes.filter(node => node.kind === 'role').map(node => [node.roleId, node.color])))
 const radius = computed(() => props.nodeSize === 'compact' ? 5 : props.nodeSize === 'large' ? 9 : 7)
 const transform = ref<GraphCamera>({ ...props.camera })
+const hoveredNode = ref<string | null>(null)
+const hoveredEdge = ref<string | null>(null)
+const palette = computed(() => props.appearance === 'paper'
+  ? { background: '#f4f0e6', line: '#aaa79f', mix: '#111827' }
+  : { background: '#111318', line: '#59606b', mix: '#f8fafc' })
 let action: { x: number; y: number; cameraX: number; cameraY: number } | null = null
 let observer: ResizeObserver | null = null
 
 function color(node: SemanticGraphNodeView): string {
-  if (props.theme === 'role') return roleColors.value.get(node.roleId) || 'var(--accent)'
-  return node.kind === 'role' ? 'var(--accent)' : node.kind === 'branch' ? 'var(--text)' : 'var(--muted)'
+  const base = props.theme === 'role' ? roleColors.value.get(node.roleId) || '#506780'
+    : node.kind === 'role' ? '#506780' : node.kind === 'branch' ? '#77808c' : '#9aa1aa'
+  return `color-mix(in srgb, ${base} 76%, ${palette.value.mix})`
 }
 function label(node: SemanticGraphNodeView): string { return node.locked && node.kind === 'entry' ? '匿名加密条目' : (node.label ?? node.kind) }
 function edgePath(edge: SemanticGraphEdgeView): string {
@@ -27,7 +33,7 @@ function edgePath(edge: SemanticGraphEdgeView): string {
   return a && b ? `M ${a.x} ${a.y} L ${b.x} ${b.y}` : ''
 }
 function visibleLabel(node: SemanticGraphNodeView): boolean {
-  return positioned.value.nodes.length <= 28 || transform.value.k > 1.2 || props.selection?.kind === 'node' && props.selection.id === node.id
+  return positioned.value.nodes.length <= 28 || transform.value.k > 1.2 || hoveredNode.value === node.id || props.selection?.kind === 'node' && props.selection.id === node.id
 }
 function fit(): void {
   const element = host.value
@@ -60,17 +66,17 @@ onBeforeUnmount(() => observer?.disconnect())
 </script>
 
 <template>
-  <div ref="host" class="structure-host" :class="appearance" data-test="structure-graph">
+  <div ref="host" class="structure-host" :class="appearance" :style="{ background: palette.background }" data-test="structure-graph">
     <button class="fit" type="button" @click="fit">适应全部</button>
     <div class="a11y" role="listbox" aria-label="结构关系图，使用方向键浏览节点，回车打开" :aria-activedescendant="positioned.nodes[graphA11y.activeIndex.value]?.id ? `structure-option-${positioned.nodes[graphA11y.activeIndex.value]!.id}` : undefined" tabindex="0" @keydown="keydown">
       <span v-for="(node,index) in positioned.nodes" :id="`structure-option-${node.id}`" :key="node.id" class="sr-only" role="option" :aria-selected="selection?.kind==='node'&&selection.id===node.id" :aria-posinset="index+1" :aria-setsize="positioned.nodes.length">{{ label(node) }}</span>
     </div>
     <svg aria-hidden="true" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="pointerUp" @wheel.prevent="wheel">
       <g :transform="`translate(${transform.x} ${transform.y}) scale(${transform.k})`">
-        <path v-for="edge in positioned.edges" :key="edge.id" class="edge" :class="[edge.kind,{selected:selection?.kind==='edge'&&selection.id===edge.id}]" :d="edgePath(edge)" @pointerdown.stop @click.stop="emit('select',{kind:'edge',id:edge.id})" />
-        <g v-for="node in positioned.nodes" :key="node.id" class="node" :data-graph-node-id="node.id" :class="{selected:selection?.kind==='node'&&selection.id===node.id}" :transform="`translate(${node.x} ${node.y})`" @pointerdown.stop @click.stop="emit('select',{kind:'node',id:node.id})" @dblclick.stop="emit('open-node',node)">
+        <path v-for="edge in positioned.edges" :key="edge.id" class="edge" :class="[edge.kind,{selected:selection?.kind==='edge'&&selection.id===edge.id,hovered:hoveredEdge===edge.id}]" :style="{ stroke: palette.line }" :d="edgePath(edge)" @pointerenter="hoveredEdge=edge.id" @pointerleave="hoveredEdge=null" @pointerdown.stop @click.stop="emit('select',{kind:'edge',id:edge.id})" />
+        <g v-for="node in positioned.nodes" :key="node.id" class="node" :data-graph-node-id="node.id" :class="{selected:selection?.kind==='node'&&selection.id===node.id,hovered:hoveredNode===node.id}" :transform="`translate(${node.x} ${node.y})`" @pointerenter="hoveredNode=node.id" @pointerleave="hoveredNode=null" @pointerdown.stop @click.stop="emit('select',{kind:'node',id:node.id})" @dblclick.stop="emit('open-node',node)">
           <circle :r="radius" :fill="color(node)" />
-          <text v-if="visibleLabel(node)" :x="radius+5" y="4">{{ label(node) }}</text>
+          <text v-if="visibleLabel(node)" :x="radius+5" y="4" :style="{ stroke: palette.background }">{{ label(node) }}</text>
         </g>
       </g>
     </svg>
@@ -78,5 +84,5 @@ onBeforeUnmount(() => observer?.disconnect())
 </template>
 
 <style scoped>
-.structure-host{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;background:var(--bg)}svg{display:block;width:100%;height:100%;touch-action:none;cursor:grab}.a11y{position:absolute;inset:0;outline:none;pointer-events:none}.a11y:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}.fit{position:absolute;z-index:3;top:8px;left:8px;height:26px}.edge{fill:none;stroke:var(--line);stroke-width:1.2;vector-effect:non-scaling-stroke;pointer-events:stroke}.edge.reference{stroke:var(--accent);stroke-dasharray:5 4}.edge.selected{stroke:var(--accent);stroke-width:3}.node{cursor:pointer}.node circle{stroke:var(--panel);stroke-width:2;vector-effect:non-scaling-stroke}.node.selected circle{stroke:var(--accent);stroke-width:4}.node text{fill:var(--text);font-size:var(--fs-xs);paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}.sr-only{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0,0,0,0)}
+.structure-host{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden}.structure-host svg{display:block;width:100%;height:100%;touch-action:none;cursor:grab}.a11y{position:absolute;inset:0;outline:none;pointer-events:none}.a11y:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}.fit{position:absolute;z-index:3;top:8px;left:8px;height:26px}.edge{fill:none;stroke-width:1.2;vector-effect:non-scaling-stroke;pointer-events:stroke}.edge.reference{stroke-dasharray:5 4}.edge.selected,.edge.hovered{stroke:var(--accent)!important;stroke-width:3}.node{cursor:pointer}.node circle{stroke:var(--panel);stroke-width:2;vector-effect:non-scaling-stroke}.node.selected circle,.node.hovered circle{stroke:var(--accent);stroke-width:4}.node text{fill:var(--text);font-size:var(--fs-xs);paint-order:stroke;stroke-width:3px;stroke-linejoin:round}.sr-only{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0,0,0,0)}
 </style>

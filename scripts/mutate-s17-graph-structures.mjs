@@ -14,12 +14,20 @@ const mutations = [
   { name: 'edge-loss', from: 'edges: model.edges.map(edge => ({ ...edge }))', to: "edges: model.edges.filter(edge => edge.kind === 'reference').map(edge => ({ ...edge }))", expected: '保留真实语义边' },
   { name: 'nondeterministic', from: 'const forest = buildForest(model)', to: 'const forest = buildForest(model); if (forest[0]) forest[0].node.id += Math.random()', expected: '相同输入确定输出' }
 ]
+const uiMutations = [
+  { name: 'hover-label-disabled', file: 'renderer/src/graph/StructureGraph.vue', from: ' || hoveredNode.value === node.id', to: '', expected: 'CHECK_STRUCTURE_HOVER_LABEL' },
+  { name: 'theme-fixed', file: 'renderer/src/graph/StructureGraph.vue', from: "const palette = computed(() => props.appearance === 'paper'\n  ? { background: '#f4f0e6', line: '#aaa79f', mix: '#111827' }\n  : { background: '#111318', line: '#59606b', mix: '#f8fafc' })", to: "const palette = computed(() => ({ background: '#111318', line: '#59606b', mix: '#f8fafc' }))", expected: 'CHECK_STRUCTURE_THEME' },
+  { name: 'fit-disabled', file: 'renderer/src/graph/StructureGraph.vue', from: 'transform.value = { x: width / 2 - (box.minX + box.maxX) / 2 * k, y: height / 2 - (box.minY + box.maxY) / 2 * k, k }', to: 'void k', expected: 'CHECK_STRUCTURE_FIT' },
+  { name: 'keyboard-disabled', file: 'renderer/src/graph/StructureGraph.vue', from: 'function keydown(event: KeyboardEvent): void { graphA11y.keydown(event, positioned.value.nodes, id => emit(\'select\', { kind: \'node\', id }), node => emit(\'open-node\', node)) }', to: 'function keydown(_event: KeyboardEvent): void { void graphA11y }', expected: 'CHECK_STRUCTURE_A11Y' },
+  { name: 'structure-writes-pin', file: 'renderer/src/graph/StructureGraph.vue', from: 'function pointerDown(event: PointerEvent): void {', to: "function pointerDown(event: PointerEvent): void {\n  void window.bridge.graphSavePosition({ scopeKey: 'all', layoutKey: 'force-3d', nodeId: 'branch:b1', x: 0, y: 0, z: 0, fixed: true })", expected: 'CHECK_STRUCTURE_PIN_ISOLATION' },
+  { name: 'pin-return-hidden', file: 'renderer/src/components/GraphPanel.vue', from: ":mode=\"structural ? 'structure' : use3d ? '3d' : '2d'\"", to: ":mode=\"'structure'\"", expected: 'CHECK_STRUCTURE_PIN_PRESERVE' }
+]
 const workspace = mkdtempSync(resolve(tmpdir(), 's17-structure-mutate-'))
 let linked = false, caught = 0
 try {
   const added = spawnSync('git', ['worktree', 'add', '--detach', workspace, 'HEAD'], { cwd: root, encoding: 'utf8' })
   if (added.status !== 0) throw new Error(added.stderr)
-  for (const relative of ['main/graph/structure-layouts.ts', 'scripts/verify-s17-structure-layouts.ts', 'scripts/verify-s17-graph-data.ts', 'tsconfig.verify.json']) {
+  for (const relative of ['main/graph/structure-layouts.ts', 'scripts/verify-s17-structure-layouts.ts', 'scripts/verify-s17-graph-data.ts', 'scripts/verify-s17-graph-ui.mjs', 'scripts/fixtures/s17-graph-ui-electron-structures.cjs', 'renderer/src/graph/StructureGraph.vue', 'renderer/src/components/GraphPanel.vue', 'tsconfig.verify.json']) {
     const target = resolve(workspace, relative); mkdirSync(dirname(target), { recursive: true }); copyFileSync(resolve(root, relative), target)
   }
   if (existsSync(resolve(root, 'node_modules'))) { symlinkSync(resolve(root, 'node_modules'), resolve(workspace, 'node_modules'), 'junction'); linked = true }
@@ -34,10 +42,22 @@ try {
     if (detected) caught += 1; else console.log(output.slice(-1000))
     writeFileSync(target, original)
   }
+  for (const mutation of uiMutations) {
+    const path = resolve(workspace, mutation.file), original = readFileSync(path, 'utf8')
+    if (!original.includes(mutation.from)) throw new Error(`missing UI mutation point: ${mutation.name}`)
+    writeFileSync(path, original.replace(mutation.from, mutation.to))
+    const build = spawnSync('npm', ['run', 'build'], { cwd: workspace, encoding: 'utf8', shell: true })
+    const result = build.status === 0 ? spawnSync(process.execPath, ['scripts/verify-s17-graph-ui.mjs', '--renderer', 'structures'], { cwd: workspace, encoding: 'utf8' }) : build
+    const output = `${result.stdout}${result.stderr}`, detected = result.status !== 0 && output.includes(mutation.expected)
+    console.log(`${detected ? '✓' : '✗'} ${mutation.name} → real Electron ${mutation.expected}`)
+    if (detected) caught += 1; else console.log(output.slice(-1200))
+    writeFileSync(path, original)
+  }
 } finally {
   if (linked) unlinkSync(resolve(workspace, 'node_modules'))
   spawnSync('git', ['worktree', 'remove', '--force', workspace], { cwd: root })
   rmSync(workspace, { recursive: true, force: true, maxRetries: 4, retryDelay: 200 })
 }
-if (caught !== mutations.length) process.exitCode = 1
-else console.log(`PASS s17 structure mutations ${caught}/${mutations.length}`)
+const total = mutations.length + uiMutations.length
+if (caught !== total) process.exitCode = 1
+else console.log(`PASS s17 structure mutations ${caught}/${total}`)
