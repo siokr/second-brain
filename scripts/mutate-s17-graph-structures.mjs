@@ -26,6 +26,9 @@ const uiMutations = [
   { name: 'structure-writes-pin', file: 'renderer/src/graph/StructureGraph.vue', from: 'function pointerDown(event: PointerEvent): void {', to: "function pointerDown(event: PointerEvent): void {\n  void window.bridge.graphSavePosition({ scopeKey: 'all', layoutKey: 'force-3d', nodeId: 'branch:b1', x: 0, y: 0, z: 0, fixed: true })", expected: 'CHECK_STRUCTURE_PIN_ISOLATION' },
   { name: 'pin-return-hidden', file: 'renderer/src/components/GraphPanel.vue', from: ":mode=\"structural ? 'structure' : use3d ? '3d' : '2d'\"", to: ":mode=\"'structure'\"", expected: 'CHECK_STRUCTURE_PIN_PRESERVE' }
 ]
+const mutationFilter = new Set((process.env.S17_MUTATION_FILTER ?? '').split(',').filter(Boolean))
+const activeMutations = mutationFilter.size ? mutations.filter(item => mutationFilter.has(item.name)) : mutations
+const activeUiMutations = mutationFilter.size ? uiMutations.filter(item => mutationFilter.has(item.name)) : uiMutations
 const workspace = mkdtempSync(resolve(tmpdir(), 's17-structure-mutate-'))
 let linked = false, caught = 0
 try {
@@ -36,7 +39,7 @@ try {
   }
   if (existsSync(resolve(root, 'node_modules'))) { symlinkSync(resolve(root, 'node_modules'), resolve(workspace, 'node_modules'), 'junction'); linked = true }
   const target = resolve(workspace, 'main/graph/structure-layouts.ts')
-  for (const mutation of mutations) {
+  for (const mutation of activeMutations) {
     const original = readFileSync(target, 'utf8')
     if (!original.includes(mutation.from)) throw new Error(`missing mutation point: ${mutation.name}`)
     writeFileSync(target, original.replace(mutation.from, mutation.to))
@@ -46,7 +49,7 @@ try {
     if (detected) caught += 1; else console.log(output.slice(-1000))
     writeFileSync(target, original)
   }
-  for (const mutation of uiMutations) {
+  for (const mutation of activeUiMutations) {
     const path = resolve(workspace, mutation.file), original = readFileSync(path, 'utf8')
     if (!original.includes(mutation.from)) throw new Error(`missing UI mutation point: ${mutation.name}`)
     writeFileSync(path, original.replace(mutation.from, mutation.to))
@@ -62,6 +65,6 @@ try {
   spawnSync('git', ['worktree', 'remove', '--force', workspace], { cwd: root })
   rmSync(workspace, { recursive: true, force: true, maxRetries: 4, retryDelay: 200 })
 }
-const total = mutations.length + uiMutations.length
+const total = activeMutations.length + activeUiMutations.length
 if (caught !== total) process.exitCode = 1
 else console.log(`PASS s17 structure mutations ${caught}/${total}`)

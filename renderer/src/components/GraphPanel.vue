@@ -15,6 +15,8 @@ const state = useGraphState(toRef(props, 'activeRoleId'))
 const webglAvailable = ref((() => { const canvas = document.createElement('canvas'); const context = canvas.getContext('webgl2') || canvas.getContext('webgl'); const available = Boolean(context); context?.getExtension('WEBGL_lose_context')?.loseContext(); return available })())
 const fallbackReason = ref(webglAvailable.value ? '' : 'WebGL 不可用，已降级到 2D')
 const structural = computed(() => state.ui.value.mode !== 'force')
+const GRAPH_DEGRADE_THRESHOLD = 1000
+const degraded = computed(() => state.nodes.value.length > GRAPH_DEGRADE_THRESHOLD)
 const use3d = computed(() => !structural.value && webglAvailable.value && state.ui.value.rendererPreference !== '2d')
 const livePositions = new Map<string, { x: number; y: number; z: number }>()
 const searchIndex = ref(-1)
@@ -73,6 +75,7 @@ const modeOptions = [{ value: 'force', label: '力导向' }, { value: 'tree-vert
     </header>
     <p v-if="state.error.value" class="banner danger">{{ state.error.value }}</p>
     <p v-if="state.counts.value.lockedEntries" class="banner warn">已隐藏 {{ state.counts.value.lockedEntries }} 个加密条目的标题与内容；图中仅显示匿名节点。</p>
+    <p v-if="degraded" data-test="graph-degradation" class="banner warn">节点超过 {{ GRAPH_DEGRADE_THRESHOLD }}：已减少远景标签与视觉效果。当前布局保持不变，可自行切换渲染器。</p>
     <p class="banner info">{{ structural ? '结构布局自动排版；拖动空白平移，滚轮缩放，可适应全部' : use3d ? '使用 3D 力导向探索；拖动空白旋转，Shift 拖动平移，滚轮缩放' : fallbackReason || '使用 2D Canvas 渲染' }}</p>
     <div class="workspace">
       <div v-if="!state.loading.value && !state.nodes.value.length" class="empty">没有符合条件的节点</div>

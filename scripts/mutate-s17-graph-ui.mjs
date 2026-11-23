@@ -45,6 +45,7 @@ const uiMutations = [
   { name: '3d-edge-update-ui', renderer: '3d', file: 'renderer/src/graph/ForceGraph3D.vue', from: 'watch(() => props.edges, rebuildEdges, { deep: false })', to: 'void rebuildEdges', expected: 'CHECK_3D_EDGE_UPDATE' },
   { name: '3d-camera-validation-ui', renderer: '3d', file: 'renderer/src/graph/useGraphState.ts', from: 'pitch: Math.max(-1.45, Math.min(1.45, raw.camera3d.pitch))', to: 'pitch: raw.camera3d.pitch', expected: 'CHECK_3D_CAMERA_VALIDATION' },
   { name: '3d-position-queue-ui', renderer: '3d', file: 'renderer/src/graph/useGraphState.ts', from: 'const previous = positionQueues.get(scope) ?? Promise.resolve()', to: 'const previous = Promise.resolve(); if (true) return task()', expected: 'CHECK_3D_POSITION_QUEUE' }
+  ,{ name: 'threshold-auto-switch-ui', file: 'renderer/src/components/GraphPanel.vue', from: 'const degraded = computed(() => state.nodes.value.length > GRAPH_DEGRADE_THRESHOLD)', to: "const degraded = computed(() => { if (state.nodes.value.length > GRAPH_DEGRADE_THRESHOLD) state.ui.value.mode = 'tree-vertical'; return state.nodes.value.length > GRAPH_DEGRADE_THRESHOLD })", expected: 'CHECK_NO_AUTO_MODE' }
 ]
 const mutationFilter = new Set((process.env.S17_MUTATION_FILTER ?? '').split(',').filter(Boolean))
 const activeMutations = mutationFilter.size ? uiMutations.filter(item => mutationFilter.has(item.name)) : uiMutations
