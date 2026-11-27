@@ -1,11 +1,11 @@
-window.__calls=[]; window.__activeRaf=new Set(); window.__graphRaf=new Set(); window.__rafCalls=0; window.__observers=0; window.__pointerListeners=0; window.__contexts=0
-window.__errors=[]; window.addEventListener('error',event=>window.__errors.push(String(event.error||event.message))); window.addEventListener('unhandledrejection',event=>window.__errors.push(String(event.reason)))
+window.__calls=[]; window.__activeRaf=new Set(); window.__graphRaf=new Set(); window.__rafCalls=0; window.__observers=0; window.__pointerListeners=0; window.__contexts=0; window.__memoryInfo=()=>process.getProcessMemoryInfo()
+window.__errors=[]; window.__frameSamples=[]; window.addEventListener('error',event=>window.__errors.push(String(event.error||event.message))); window.addEventListener('unhandledrejection',event=>window.__errors.push(String(event.reason)))
 if (!sessionStorage.getItem('s17-fixture-ready')) { localStorage.clear(); sessionStorage.setItem('s17-fixture-ready','1') }
 const oldGet=HTMLCanvasElement.prototype.getContext
 const force2d=process.argv.includes('--renderer=2d')
 HTMLCanvasElement.prototype.getContext=function(kind,...args){ if(force2d&&(kind==='webgl'||kind==='webgl2')) return null;const context=oldGet.call(this,kind,...args);if(context&&(kind==='webgl'||kind==='webgl2')&&!context.__s17Tracked){context.__s17Tracked=true;window.__contexts++;const oldExt=context.getExtension.bind(context);context.getExtension=name=>{const ext=oldExt(name);if(name==='WEBGL_lose_context'&&ext&&!ext.__s17Tracked){ext.__s17Tracked=true;const lose=ext.loseContext.bind(ext);ext.loseContext=()=>{if(context.__s17Tracked){context.__s17Tracked=false;window.__contexts--}return lose()}}return ext}}return context }
 const oldRaf=requestAnimationFrame, oldCancel=cancelAnimationFrame
-window.requestAnimationFrame=(fn)=>{ window.__rafCalls++;let id=0,isGraph=fn.name==='tick'; id=oldRaf((t)=>{window.__activeRaf.delete(id);window.__graphRaf.delete(id);fn(t)}); window.__activeRaf.add(id);if(isGraph)window.__graphRaf.add(id);return id }
+window.requestAnimationFrame=(fn)=>{ window.__rafCalls++;let id=0,isGraph=fn.name==='tick'; id=oldRaf((t)=>{window.__activeRaf.delete(id);window.__graphRaf.delete(id);window.__frameSamples.push(t);fn(t)}); window.__activeRaf.add(id);if(isGraph)window.__graphRaf.add(id);return id }
 window.cancelAnimationFrame=(id)=>{window.__activeRaf.delete(id);window.__graphRaf.delete(id);return oldCancel(id)}
 const NativeRO=ResizeObserver
 window.ResizeObserver=class extends NativeRO{constructor(fn){super(fn);window.__observers++}disconnect(){window.__observers--;return super.disconnect()}}

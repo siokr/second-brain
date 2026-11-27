@@ -5,7 +5,7 @@ import { layoutStructure, type StructureLayout } from '../../../main/graph/struc
 import type { GraphAppearance, GraphCamera, GraphNodeSize, GraphSelection, GraphTheme } from './types'
 import { useGraphA11y } from './useGraphA11y'
 
-const props = defineProps<{ nodes: SemanticGraphNodeView[]; edges: SemanticGraphEdgeView[]; layout: StructureLayout; selection: GraphSelection; nodeSize: GraphNodeSize; theme: GraphTheme; camera: GraphCamera; appearance: GraphAppearance }>()
+const props = defineProps<{ nodes: SemanticGraphNodeView[]; edges: SemanticGraphEdgeView[]; degraded: boolean; layout: StructureLayout; selection: GraphSelection; nodeSize: GraphNodeSize; theme: GraphTheme; camera: GraphCamera; appearance: GraphAppearance }>()
 const emit = defineEmits<{ (event: 'select', value: GraphSelection): void; (event: 'open-node', node: SemanticGraphNodeView): void; (event: 'update:camera', camera: GraphCamera): void }>()
 const host = ref<HTMLDivElement | null>(null)
 const graphA11y = useGraphA11y<ReturnType<typeof layoutStructure>['nodes'][number]>()
@@ -34,7 +34,7 @@ function edgePath(edge: SemanticGraphEdgeView): string {
   return a && b ? `M ${a.x} ${a.y} L ${b.x} ${b.y}` : ''
 }
 function visibleLabel(node: SemanticGraphNodeView): boolean {
-  return positioned.value.nodes.length <= 28 || transform.value.k > 1.2 || hoveredNode.value === node.id || props.selection?.kind === 'node' && props.selection.id === node.id
+  return !props.degraded && (positioned.value.nodes.length <= 28 || transform.value.k > 1.2) || hoveredNode.value === node.id || props.selection?.kind === 'node' && props.selection.id === node.id
 }
 function fit(): void {
   const element = host.value

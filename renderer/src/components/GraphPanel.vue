@@ -79,12 +79,12 @@ const modeOptions = [{ value: 'force', label: '力导向' }, { value: 'tree-vert
     <p class="banner info">{{ structural ? '结构布局自动排版；拖动空白平移，滚轮缩放，可适应全部' : use3d ? '使用 3D 力导向探索；拖动空白旋转，Shift 拖动平移，滚轮缩放' : fallbackReason || '使用 2D Canvas 渲染' }}</p>
     <div class="workspace">
       <div v-if="!state.loading.value && !state.nodes.value.length" class="empty">没有符合条件的节点</div>
-      <StructureGraph v-else-if="structural" :nodes="state.nodes.value" :edges="state.edges.value" :layout="state.ui.value.mode as Exclude<typeof state.ui.value.mode,'force'>" :selection="state.selection.value" :node-size="state.ui.value.nodeSize" :theme="state.ui.value.theme" :camera="state.ui.value.camera" :appearance="state.ui.value.appearance" @select="select" @open-node="openNode" @update:camera="state.ui.value.camera=$event" />
+      <StructureGraph v-else-if="structural" :nodes="state.nodes.value" :edges="state.edges.value" :degraded="degraded" :layout="state.ui.value.mode as Exclude<typeof state.ui.value.mode,'force'>" :selection="state.selection.value" :node-size="state.ui.value.nodeSize" :theme="state.ui.value.theme" :camera="state.ui.value.camera" :appearance="state.ui.value.appearance" @select="select" @open-node="openNode" @update:camera="state.ui.value.camera=$event" />
       <ForceGraph3D v-else-if="use3d" :nodes="state.nodes.value" :edges="state.edges.value" :positions="state.positions.value" :layout-version="state.layoutVersion.value"
-        :selection="state.selection.value" :node-size="state.ui.value.nodeSize" :theme="state.ui.value.theme" :camera="state.ui.value.camera3d" :appearance="state.ui.value.appearance"
+        :selection="state.selection.value" :degraded="degraded" :node-size="state.ui.value.nodeSize" :theme="state.ui.value.theme" :camera="state.ui.value.camera3d" :appearance="state.ui.value.appearance"
         @select="select" @open-node="openNode" @position="rememberPosition" @unavailable="unavailable" @update:camera="state.ui.value.camera3d=$event" />
       <ForceGraph2D v-else :nodes="state.nodes.value" :edges="state.edges.value"
-        :selection="state.selection.value" :node-size="state.ui.value.nodeSize" :theme="state.ui.value.theme" :camera="state.ui.value.camera" :appearance="state.ui.value.appearance"
+        :selection="state.selection.value" :degraded="degraded" :node-size="state.ui.value.nodeSize" :theme="state.ui.value.theme" :camera="state.ui.value.camera" :appearance="state.ui.value.appearance"
         @select="select" @open-node="openNode" @update:camera="state.ui.value.camera=$event" />
       <GraphInspector :selection="state.selection.value" :nodes="state.nodes.value" :edges="state.edges.value" :expanded="selectedExpanded" :pinned="selectedPinned" :position-pinned="selectedPositionPinned" :mode="structural ? 'structure' : use3d ? '3d' : '2d'" @open-branch="emit('open-branch', $event)"
         @open-entry="(entryId, branchId) => emit('open-entry', entryId, branchId)" @expand="state.setTemporary($event,true)" @collapse="state.setTemporary($event,false)" @pin="state.setPinned" @pin-position="pinPosition" />

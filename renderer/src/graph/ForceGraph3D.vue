@@ -15,6 +15,7 @@ const props = defineProps<{
   theme: GraphTheme
   camera: GraphCamera3D
   appearance: GraphAppearance
+  degraded: boolean
   layoutVersion: number
 }>()
 const emit = defineEmits<{
@@ -87,7 +88,7 @@ function rebuild(): void {
   points.forEach(point => emit('position', point.id, { x: point.x, y: point.y, z: point.z }))
   if (mesh) scene.remove(mesh)
   geometry?.dispose(); material?.dispose()
-  geometry = new THREE.SphereGeometry(1, 12, 8)
+  geometry = new THREE.SphereGeometry(1, props.degraded ? 6 : 12, props.degraded ? 4 : 8)
   material = new THREE.MeshBasicMaterial({ vertexColors: true })
   mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, points.length))
   mesh.count = points.length; mesh.userData.kind = 'nodes'; scene.add(mesh)
@@ -114,7 +115,7 @@ function updateObjects(): void {
 function updateLabels(): void {
   if (!camera || !host.value) return
   const width = host.value.clientWidth, height = host.value.clientHeight
-  labels.value = points.filter(point => props.selection?.kind === 'node' && props.selection.id === point.id || points.length <= 24 || orbit.distance < 130).map(point => {
+  labels.value = points.filter(point => props.selection?.kind === 'node' && props.selection.id === point.id || !props.degraded && (points.length <= 24 || orbit.distance < 130)).map(point => {
     scratch.set(point.x, point.y, point.z).project(camera!)
     return { id: point.id, text: point.locked && point.kind === 'entry' ? '匿名加密条目' : (point.label ?? point.kind), x: (scratch.x + 1) * width / 2, y: (1 - scratch.y) * height / 2, node: point }
   }).filter(label => label.x >= 0 && label.x <= width && label.y >= 0 && label.y <= height)
@@ -129,7 +130,7 @@ function wake(): void { if (!frame && !disposed) frame = requestAnimationFrame(t
 function resize(): void {
   if (!renderer || !camera || !host.value) return
   const width = Math.max(1, host.value.clientWidth), height = Math.max(1, host.value.clientHeight)
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.setSize(width, height, false); camera.aspect = width / height; camera.updateProjectionMatrix(); dirty = true; wake()
+  renderer.setPixelRatio(props.degraded ? 1 : Math.min(window.devicePixelRatio || 1, 2)); renderer.setSize(width, height, false); camera.aspect = width / height; camera.updateProjectionMatrix(); dirty = true; wake()
 }
 function aim(event: MouseEvent | PointerEvent | WheelEvent): void {
   const rect = canvas.value!.getBoundingClientRect(); pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, -(event.clientY - rect.top) / rect.height * 2 + 1); raycaster.setFromCamera(pointer, camera!)

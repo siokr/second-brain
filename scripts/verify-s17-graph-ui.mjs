@@ -17,6 +17,7 @@ const structureSource = readFileSync(fileURLToPath(new URL('../renderer/src/grap
 const panelSource = readFileSync(fileURLToPath(new URL('../renderer/src/components/GraphPanel.vue', import.meta.url)), 'utf8')
 assert.match(panelSource, /GRAPH_DEGRADE_THRESHOLD\s*=\s*1000/, 'CHECK_DEGRADE_THRESHOLD: measured 1000-node fixture must define the initial safety threshold')
 assert.match(panelSource, /data-test="graph-degradation"/, 'CHECK_DEGRADE_PROMPT: graphs above the measured threshold must explain reduced effects')
+assert.match(panelSource, /:degraded="degraded"/g, 'CHECK_DEGRADE_PROPS: measured degradation state must reach real renderers')
 assert.doesNotMatch(panelSource, /nodes\.value\.length[^\n]{0,120}(?:mode|rendererPreference)\s*=/, 'CHECK_NO_AUTO_MODE: graph size must never auto-switch the user selected mode')
 assert.match(structureSource, /data-test="structure-graph"[\s\S]*<svg/, 'CHECK_STRUCTURE_SVG: structural layouts must render a real SVG graph')
 assert.match(structureSource, /:class="\[edge\.kind/, 'CHECK_STRUCTURE_EDGES: structural SVG must preserve semantic parent and reference edges')
