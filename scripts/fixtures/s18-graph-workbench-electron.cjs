@@ -70,6 +70,35 @@ app.whenReady().then(async () => {
       const settingsSelected = selected() === '显示设置'
       const persistedSettings = JSON.parse(localStorage.getItem('second-brain:graph-ui:v1') || '{}').workbenchTab === 'settings'
       const groupNames = [...document.querySelectorAll('[data-settings-group]')].map(item => item.getAttribute('data-settings-group'))
+      const maintenance = await mustUntil(() => { const element = document.querySelector('[data-settings-group="maintenance"]'); return visible(element) ? element : null }, 'CHECK_MAINTENANCE_VISIBLE')
+      const maintenanceActions = [...maintenance.querySelectorAll(':scope > button')]
+      const maintenanceActionNames = maintenanceActions.map(button => button.getAttribute('data-action'))
+      const maintenanceStyle = getComputedStyle(maintenance)
+      const maintenanceBorder = { style: maintenanceStyle.borderStyle, width: parseFloat(maintenanceStyle.borderWidth) }
+      const maintenanceButtonStyle = button => { const style = getComputedStyle(button); return { borderStyle: style.borderStyle, borderWidth: parseFloat(style.borderWidth), outlineStyle: style.outlineStyle, outlineWidth: parseFloat(style.outlineWidth), boxShadow: style.boxShadow } }
+      const relayoutAction = maintenance.querySelector('[data-action="relayout"]')
+      const clearAction = maintenance.querySelector('[data-action="clear-positions"]')
+      relayoutAction.focus()
+      const maintenanceFocusStyle = maintenanceButtonStyle(relayoutAction)
+      const callsOf = name => window.__calls.filter(call => call[0] === name).length
+      const clearCallsBefore = callsOf('graphClearPositions')
+      window.confirm = () => false
+      clearAction.click()
+      await wait(20)
+      const clearCancelCalls = callsOf('graphClearPositions') - clearCallsBefore
+      if (${renderer === '3d'}) {
+        window.confirm = () => true
+        clearAction.click()
+        await mustUntil(() => callsOf('graphClearPositions') === clearCallsBefore + 1, 'CHECK_CLEAR_ACCEPT_IPC')
+      }
+      const clearAcceptCalls = callsOf('graphClearPositions') - clearCallsBefore
+      window.__deferGraphQuery()
+      relayoutAction.click()
+      await wait(20)
+      const maintenanceLoadingDisabled = relayoutAction.disabled && clearAction.disabled
+      window.__releaseGraphQuery()
+      await wait(30)
+      const maintenanceDisabled = maintenanceActions.map(button => button.disabled)
       const settingsTab = await mustUntil(() => { const element = tabs.find(tab => tab.textContent.includes('显示设置')); return visible(element) ? element : null }, 'CHECK_SETTINGS_TAB_VISIBLE')
       settingsTab.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Home' }))
       await wait(20)
@@ -96,7 +125,7 @@ app.whenReady().then(async () => {
           settingsSelected, persistedSettings,
           tabs: tabs.map(tab => ({ text: tab.textContent.trim(), tabindex: tab.tabIndex, controls: tab.getAttribute('aria-controls') })),
           panels: [...document.querySelectorAll('[role="tabpanel"]')].map(panel => panel.id),
-          groupNames, homeSelected, endSelected, leftSelected, rightSelected,
+          groupNames, maintenanceActionNames, maintenanceBorder, maintenanceFocusStyle, maintenanceDisabled, maintenanceLoadingDisabled, clearCancelCalls, clearAcceptCalls, homeSelected, endSelected, leftSelected, rightSelected,
           settingsIntentLocked: selected() === '显示设置',
           workbenchWidth: workspace?.getBoundingClientRect().width || 0,
           canvasWidth: canvas?.getBoundingClientRect().width || 0,
@@ -171,6 +200,13 @@ app.whenReady().then(async () => {
         tabs: tabs.map(tab => ({ text: tab.textContent.trim(), tabindex: tab.tabIndex, controls: tab.getAttribute('aria-controls') })),
         panels: [...document.querySelectorAll('[role="tabpanel"]')].map(panel => panel.id),
         groupNames,
+        maintenanceActionNames,
+        maintenanceBorder,
+        maintenanceFocusStyle,
+        maintenanceDisabled,
+        maintenanceLoadingDisabled,
+        clearCancelCalls,
+        clearAcceptCalls,
         homeSelected,
         endSelected,
         leftSelected,

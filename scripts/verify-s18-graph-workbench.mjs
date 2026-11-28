@@ -11,15 +11,18 @@ const electronEnv = { ...process.env }
 delete electronEnv.ELECTRON_RUN_AS_NODE
 const actual = []
 const scenarios = [{ renderer: '2d', width: 1200 }, { renderer: '2d', width: 900 }, { renderer: '3d', width: 1200 }]
-for (const { renderer, width } of scenarios) {
-  const resultFile = join(resultDir, `${renderer}-${width}.json`)
-  const probe = spawnSync(electron, ['scripts/fixtures/s18-graph-workbench-app', '--no-sandbox', `--renderer=${renderer}`, `--width=${width}`, `--result-file=${resultFile}`], {
-    encoding: 'utf8', timeout: 90000, env: electronEnv
-  })
-  assert.equal(probe.status, 0, `CHECK_ELECTRON_${renderer.toUpperCase()}_${width}: ${probe.stderr || probe.stdout}`)
-  actual.push(...JSON.parse(readFileSync(resultFile, 'utf8')))
+try {
+  for (const { renderer, width } of scenarios) {
+    const resultFile = join(resultDir, `${renderer}-${width}.json`)
+    const probe = spawnSync(electron, ['scripts/fixtures/s18-graph-workbench-app', '--no-sandbox', `--renderer=${renderer}`, `--width=${width}`, `--result-file=${resultFile}`], {
+      encoding: 'utf8', timeout: 90000, env: electronEnv
+    })
+    assert.equal(probe.status, 0, `CHECK_ELECTRON_${renderer.toUpperCase()}_${width}: ${probe.stderr || probe.stdout}`)
+    actual.push(...JSON.parse(readFileSync(resultFile, 'utf8')))
+  }
+} finally {
+  rmSync(resultDir, { recursive: true, force: true })
 }
-rmSync(resultDir, { recursive: true, force: true })
 
 assert.ok(actual.some(result => result.renderer === '2d' && result.width === 1200 && result.inspectActions), 'CHECK_REAL_2D_SCENARIO: standard verification must exercise 2D inspector actions')
 assert.ok(actual.some(result => result.renderer === '2d' && result.width === 900 && !result.inspectActions), 'CHECK_2D_RESPONSIVE_SCENARIO: standard verification must exercise the 900px layout')
@@ -34,6 +37,14 @@ for (const result of actual) {
   assert.equal(result.tabs.filter(tab => tab.tabindex === 0).length, 1, 'CHECK_ROVING_TABINDEX: exactly one tab must be tabbable')
   assert.equal(result.panels.length, 2, 'CHECK_TABPANELS: both tabs need real tabpanels')
   assert.deepEqual(result.groupNames, ['scope', 'layout', 'nodes', 'edges', 'canvas', 'maintenance'], 'CHECK_SETTINGS_GROUPS: settings must have six explicit groups')
+  assert.deepEqual(result.maintenanceActionNames, ['relayout', 'clear-positions'], 'CHECK_MAINTENANCE_ACTIONS: maintenance actions need stable data-action names')
+  assert.equal(result.maintenanceBorder.style, 'solid', 'CHECK_MAINTENANCE_BORDER: maintenance group must have a solid boundary')
+  assert.ok(result.maintenanceBorder.width > 0, 'CHECK_MAINTENANCE_BORDER: maintenance group boundary must be visible')
+  if (result.renderer === '3d') assert.equal((result.maintenanceFocusStyle.outlineStyle !== 'none' && result.maintenanceFocusStyle.outlineWidth > 0) || result.maintenanceFocusStyle.boxShadow !== 'none', true, 'CHECK_MAINTENANCE_FOCUS: enabled keyboard focus must be visible')
+  assert.deepEqual(result.maintenanceDisabled, result.renderer === '3d' ? [false, false] : [true, true], 'CHECK_MAINTENANCE_DISABLED: maintenance actions must be inert when unavailable')
+  assert.equal(result.maintenanceLoadingDisabled, true, 'CHECK_MAINTENANCE_LOADING_DISABLED: maintenance actions must prevent duplicate work while loading')
+  assert.equal(result.clearCancelCalls, 0, 'CHECK_CLEAR_CANCEL: cancelled confirmation must not call IPC')
+  assert.equal(result.clearAcceptCalls, result.renderer === '3d' ? 1 : 0, 'CHECK_CLEAR_ACCEPT: accepted confirmation must call IPC exactly once when available')
   assert.equal(result.homeSelected, true, 'CHECK_TAB_KEYS: Home must focus and select the first tab')
   assert.equal(result.endSelected && result.leftSelected && result.rightSelected, true, 'CHECK_TAB_KEYS: End, Left, and Right must move focus and selection')
   if (result.inspectActions) {
