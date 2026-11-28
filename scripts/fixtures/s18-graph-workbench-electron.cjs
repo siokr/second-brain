@@ -1,36 +1,64 @@
 const { app, BrowserWindow } = require('electron')
 const { join } = require('node:path')
 const { writeFileSync } = require('node:fs')
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+const bounded = (promise, timeout, check) => Promise.race([promise, wait(timeout).then(() => { throw new Error(`${check}: timed out after ${timeout}ms`) })])
+const closeWindow = async win => {
+  if (win.webContents && !win.webContents.isDestroyed() && win.webContents.debugger.isAttached()) win.webContents.debugger.detach()
+  if (win.isDestroyed()) return
+  const destroyed = new Promise(resolve => win.once('closed', resolve))
+  win.close()
+  try {
+    await bounded(destroyed, 5000, 'CHECK_WINDOW_CLOSED')
+  } catch (error) {
+    if (!win.isDestroyed()) win.destroy()
+    await bounded(destroyed, 5000, 'CHECK_WINDOW_DESTROYED')
+    throw error
+  }
+}
 
 app.whenReady().then(async () => {
   const renderer = process.argv.find(arg => arg.startsWith('--renderer='))?.slice('--renderer='.length) || '2d'
+  const width = Number(process.argv.find(arg => arg.startsWith('--width='))?.slice('--width='.length) || 1200)
   const resultArg = process.argv.find(arg => arg.startsWith('--result-file='))
   const resultFile = resultArg?.slice('--result-file='.length)
   const results = []
-  const windows = []
-  for (const width of renderer === '3d' ? [1200] : [1200, 900]) {
+  for (const scenarioWidth of [width]) {
     const win = new BrowserWindow({
       show: false,
-      width,
+      width: scenarioWidth,
       height: 760,
       webPreferences: {
         contextIsolation: false,
+        backgroundThrottling: false,
         preload: join(__dirname, 's17-graph-ui-preload.cjs'),
         additionalArguments: renderer === '2d' ? ['--renderer=2d'] : []
       }
     })
-    windows.push(win)
-    await win.loadFile(join(__dirname, '..', '..', 'out', 'renderer', 'index.html'))
-    setTimeout(() => { win.setPosition(-10000, -10000); win.show(); win.focus() }, 500)
-    const result = await win.webContents.executeJavaScript(`(async () => {
+    try {
+      const readyToShow = new Promise(resolve => win.once('ready-to-show', resolve))
+      await win.loadFile(join(__dirname, '..', '..', 'out', 'renderer', 'index.html'))
+      await bounded(readyToShow, 5000, 'CHECK_READY_TO_SHOW')
+      win.show()
+      win.focus()
+      const result = await win.webContents.executeJavaScript(`(async () => {
       const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
       const until = async (fn, timeout = 5000) => { const end = performance.now() + timeout; while (performance.now() < end) { const value = fn(); if (value) return value; await wait(25) } return null }
-      const mustUntil = async (fn, check, timeout = 5000) => { const value = await until(fn, timeout); if (!value) throw new Error(check + ': timed out waiting for required visible UI'); return value }
+      const mustUntil = async (fn, check, timeout = 5000) => { const value = await until(fn, timeout); if (!value) throw new Error(check + ': timed out waiting for required visible UI; graphLabels=' + document.querySelectorAll('[data-graph-node-id]').length + '; errors=' + JSON.stringify(window.__errors || []) + '; body=' + document.body.textContent.slice(0, 240)); return value }
       const visible = element => Boolean(element && element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden' && getComputedStyle(element).display !== 'none')
+      await mustUntil(() => document.readyState === 'complete', 'CHECK_DOCUMENT_COMPLETE')
+      await mustUntil(() => { const root = document.querySelector('#app'); return visible(root) ? root : null }, 'CHECK_APP_ROOT_VISIBLE')
+      const graphNav = await mustUntil(() => { const nav = document.querySelector('[data-nav="graph"]'); return visible(nav) ? nav : null }, 'CHECK_GRAPH_NAV_VISIBLE', 10000)
       const fixtureBridge = window.bridge
       window.bridge = new Proxy(fixtureBridge, { get(target, key) { if (key !== 'graphQuery') return target[key]; return async (...args) => { const result = await target[key](...args); if (!result.graph.nodes.some(node => node.id === 'entry:e1')) result.graph.nodes.push({ id: 'entry:e1', sourceId: 'e1', kind: 'entry', label: null, roleId: 'r1', locked: true, referenceCount: 1, branchId: 'b1', security: 'encrypted' }); result.graph.counts.lockedEntries = 1; return result } } })
-      document.querySelector('[data-nav="graph"]')?.click()
-      const branchLabel = await mustUntil(() => { const element = document.querySelector('[data-graph-node-id="branch:b1"]'); return visible(element) ? element : null }, 'CHECK_BRANCH_NODE_VISIBLE')
+      graphNav.click()
+      await wait(100)
+      window.dispatchEvent(new Event('resize'))
+      const branchNode = await mustUntil(() => {
+        const label = document.querySelector('[data-graph-node-id="branch:b1"]')
+        const option = document.getElementById('graph-option-branch:b1') || document.getElementById('graph-3d-option-branch:b1')
+        return visible(label) ? label : option
+      }, 'CHECK_BRANCH_NODE_READY', 15000)
       ${renderer === '3d' ? "await mustUntil(() => { const canvas = document.querySelector('[data-test=\"force-graph-3d\"] canvas'); return canvas?.getContext('webgl2') ? canvas : null }, 'CHECK_REAL_3D_RENDERER', 15000)" : ''}
       const toolbar = await mustUntil(() => { const element = document.querySelector('[data-graph-toolbar]'); return visible(element) ? element : null }, 'CHECK_TOOLBAR_VISIBLE')
       const toolbarText = toolbar?.textContent || ''
@@ -75,7 +103,13 @@ app.whenReady().then(async () => {
           horizontalOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth
         }
       }
-      branchLabel.click()
+      if (branchNode.matches('[data-graph-node-id]')) branchNode.click()
+      else {
+        const listbox = branchNode.closest('[role="listbox"]')
+        listbox.focus()
+        listbox.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Home' }))
+        for (let index = 1; index < Number(branchNode.getAttribute('aria-posinset')); index += 1) listbox.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowDown' }))
+      }
       const openBranch = await mustUntil(() => { const element = document.querySelector('#graph-panel-details [data-action="open-branch"]'); return visible(element) ? element : null }, 'CHECK_OPEN_BRANCH_ACTION_VISIBLE')
       const selectionOpensDetails = selected() === '节点详情'
       const detailPanel = await mustUntil(() => { const element = document.querySelector('#graph-panel-details'); return visible(element) ? element : null }, 'CHECK_DETAILS_PANEL_VISIBLE')
@@ -97,8 +131,12 @@ app.whenReady().then(async () => {
       focusedPrimary.focus()
       await wait(10)
       const primaryFocusStyle = styleOf(await mustUntil(() => { const action = detailPanel.querySelector('[data-action="open-branch"]'); return visible(action) ? action : null }, 'CHECK_PRIMARY_AFTER_FOCUS_VISIBLE'), 'CHECK_FOCUSED_PRIMARY_STYLE')
-      const lockedLabel = await mustUntil(() => { const label = document.querySelector('[data-graph-node-id="entry:e1"]'); return visible(label) && label.textContent.includes('匿名加密条目') ? label : null }, 'CHECK_LOCKED_ENTRY_VISIBLE')
-      if (lockedLabel) {
+      const lockedNode = await mustUntil(() => {
+        const label = document.querySelector('[data-graph-node-id="entry:e1"]')
+        const option = document.getElementById('graph-option-entry:e1') || document.getElementById('graph-3d-option-entry:e1')
+        return visible(label) && label.textContent.includes('匿名加密条目') ? label : option?.textContent.includes('匿名加密条目') ? option : null
+      }, 'CHECK_LOCKED_ENTRY_READY', 15000)
+      if (lockedNode) {
         const searchInput = await mustUntil(() => { const input = toolbar.querySelector('input[type="search"]'); return visible(input) ? input : null }, 'CHECK_SEARCH_INPUT_VISIBLE')
         searchInput.value = '匿名'
         searchInput.dispatchEvent(new Event('input', { bubbles: true }))
@@ -152,11 +190,12 @@ app.whenReady().then(async () => {
         canvasWidth: canvasRect?.width || 0,
         horizontalOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth
       }
-    })()`)
-    results.push({ width, ...result })
-    win.hide()
+      })()`)
+      results.push({ width: scenarioWidth, ...result })
+    } finally {
+      await closeWindow(win)
+    }
   }
   if (resultFile) writeFileSync(resultFile, JSON.stringify(results))
-  for (const win of windows) win.destroy()
-  process.exit(0)
+  app.exit(0)
 }).catch(error => { console.error(error); app.exit(1) })

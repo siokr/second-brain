@@ -10,12 +10,13 @@ const resultDir = mkdtempSync(join(tmpdir(), 's18-graph-workbench-'))
 const electronEnv = { ...process.env }
 delete electronEnv.ELECTRON_RUN_AS_NODE
 const actual = []
-for (const renderer of ['2d', '3d']) {
-  const resultFile = join(resultDir, `${renderer}.json`)
-  const probe = spawnSync(electron, ['scripts/fixtures/s18-graph-workbench-app', '--no-sandbox', `--renderer=${renderer}`, `--result-file=${resultFile}`], {
+const scenarios = [{ renderer: '2d', width: 1200 }, { renderer: '2d', width: 900 }, { renderer: '3d', width: 1200 }]
+for (const { renderer, width } of scenarios) {
+  const resultFile = join(resultDir, `${renderer}-${width}.json`)
+  const probe = spawnSync(electron, ['scripts/fixtures/s18-graph-workbench-app', '--no-sandbox', `--renderer=${renderer}`, `--width=${width}`, `--result-file=${resultFile}`], {
     encoding: 'utf8', timeout: 90000, env: electronEnv
   })
-  assert.equal(probe.status, 0, `CHECK_ELECTRON_${renderer.toUpperCase()}: ${probe.stderr || probe.stdout}`)
+  assert.equal(probe.status, 0, `CHECK_ELECTRON_${renderer.toUpperCase()}_${width}: ${probe.stderr || probe.stdout}`)
   actual.push(...JSON.parse(readFileSync(resultFile, 'utf8')))
 }
 rmSync(resultDir, { recursive: true, force: true })
