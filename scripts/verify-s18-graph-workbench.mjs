@@ -7,15 +7,22 @@ import { tmpdir } from 'node:os'
 
 const electron = fileURLToPath(new URL('../node_modules/electron/dist/electron.exe', import.meta.url))
 const resultDir = mkdtempSync(join(tmpdir(), 's18-graph-workbench-'))
-const resultFile = join(resultDir, 'result.json')
 const electronEnv = { ...process.env }
 delete electronEnv.ELECTRON_RUN_AS_NODE
-const probe = spawnSync(electron, ['scripts/fixtures/s18-graph-workbench-app', '--no-sandbox', `--result-file=${resultFile}`], {
-  encoding: 'utf8', timeout: 60000, env: electronEnv
-})
-assert.equal(probe.status, 0, `CHECK_ELECTRON: ${probe.stderr || probe.stdout}`)
-const actual = JSON.parse(readFileSync(resultFile, 'utf8'))
+const actual = []
+for (const renderer of ['2d', '3d']) {
+  const resultFile = join(resultDir, `${renderer}.json`)
+  const probe = spawnSync(electron, ['scripts/fixtures/s18-graph-workbench-app', '--no-sandbox', `--renderer=${renderer}`, `--result-file=${resultFile}`], {
+    encoding: 'utf8', timeout: 90000, env: electronEnv
+  })
+  assert.equal(probe.status, 0, `CHECK_ELECTRON_${renderer.toUpperCase()}: ${probe.stderr || probe.stdout}`)
+  actual.push(...JSON.parse(readFileSync(resultFile, 'utf8')))
+}
 rmSync(resultDir, { recursive: true, force: true })
+
+assert.ok(actual.some(result => result.renderer === '2d' && result.width === 1200 && result.inspectActions), 'CHECK_REAL_2D_SCENARIO: standard verification must exercise 2D inspector actions')
+assert.ok(actual.some(result => result.renderer === '2d' && result.width === 900 && !result.inspectActions), 'CHECK_2D_RESPONSIVE_SCENARIO: standard verification must exercise the 900px layout')
+assert.ok(actual.some(result => result.renderer === '3d' && result.width === 1200 && result.inspectActions && result.renderer3d), 'CHECK_REAL_3D_SCENARIO: standard verification must exercise a real WebGL 3D inspector')
 
 for (const result of actual) {
   assert.match(result.toolbarText, /关系视图\s*\d+ 点 · \d+ 线/, `CHECK_COMPACT_TOOLBAR_${result.width}: title and readonly counts must remain`)
@@ -43,6 +50,14 @@ for (const result of actual) {
       assert.equal(visibleFocus, true, `CHECK_INSPECTOR_${name.toUpperCase()}_FOCUS: keyboard focus must remain visibly distinguishable (${JSON.stringify(style)})`)
     }
     assert.deepEqual(result.disabledOpenResult, { disabled: true, opacity: 0.4, stayedOnGraph: true }, 'CHECK_INSPECTOR_DISABLED_OPEN: locked entry action must be disabled, visibly muted, and inert')
+    if (result.renderer === '3d') {
+      assert.ok(result.branchActionNames.includes('toggle-pinned-position'), 'CHECK_3D_PIN_POSITION_ACTION: real 3D inspector must expose position pinning')
+      assert.ok(result.secondaryActionCount >= 3, 'CHECK_3D_PIN_POSITION_SECONDARY: position pinning must use secondary hierarchy')
+      assert.equal(result.secondaryNormalStyle.borderStyle, 'solid', 'CHECK_3D_PIN_POSITION_BORDER: position pinning must have a solid normal border')
+      assert.ok(result.secondaryNormalStyle.borderWidth > 0, 'CHECK_3D_PIN_POSITION_BORDER: position pinning border must be visible')
+      const visible3dFocus = (result.secondaryFocusStyle.outlineStyle !== 'none' && result.secondaryFocusStyle.outlineWidth > 0) || result.secondaryFocusStyle.boxShadow !== 'none'
+      assert.equal(visible3dFocus, true, 'CHECK_3D_PIN_POSITION_FOCUS: position pinning must have visible focus feedback')
+    }
   }
   assert.equal(result.settingsIntentLocked, true, 'CHECK_SETTINGS_INTENT: canvas selection must not steal an explicitly opened settings tab')
   assert.ok(result.workbenchWidth > 0 && result.canvasWidth >= 360, `CHECK_LAYOUT_${result.width}: workbench must not hide the graph canvas`)
