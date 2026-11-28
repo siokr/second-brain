@@ -21,5 +21,7 @@
     "main/import/**/*.ts",
     "main/mirror/**/*.ts"
     ,"main/graph/**/*.ts"
+    ,"renderer/src/graph/graphVisuals.ts"
+    ,"renderer/src/graph/types.ts"
   ]
 }

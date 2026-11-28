@@ -2,12 +2,14 @@ import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import type { GraphScopeKey } from '@shared/graph-ipc'
 import type { SemanticGraphEdgeView, SemanticGraphNodeView } from '@shared/graph-semantic'
 import type { GraphSelection, GraphUiPreferences } from './types'
+import { normalizeGraphVisuals } from './graphVisuals'
 import { readJson, writeJson } from '../lib/storage'
 
 const STORAGE_KEY = 'second-brain:graph-ui:v1'
 const defaults: GraphUiPreferences = {
   scope: 'current', query: '', hops: 0, showParentEdges: true,
   showReferenceEdges: true, nodeSize: 'normal', theme: 'role'
+  , nodeStyle: 'constellation', contrast: 'balanced', workbenchTab: 'details'
   , rendererPreference: 'auto', camera: { x: 0, y: 0, k: 1 }, appearance: 'dark'
   , camera3d: { yaw: 0, pitch: 0, distance: 180, targetX: 0, targetY: 0, targetZ: 0 }
   , mode: 'force'
@@ -20,7 +22,22 @@ function readPreferences(): GraphUiPreferences {
   const camera3d = raw.camera3d && [raw.camera3d.yaw, raw.camera3d.pitch, raw.camera3d.distance, raw.camera3d.targetX, raw.camera3d.targetY, raw.camera3d.targetZ].every(Number.isFinite)
     ? { ...raw.camera3d, pitch: Math.max(-1.45, Math.min(1.45, raw.camera3d.pitch)), distance: Math.max(30, Math.min(900, raw.camera3d.distance)) }
     : { ...defaults.camera3d }
-  return { ...defaults, ...raw, camera, camera3d, query: '', hops: raw.hops === 1 || raw.hops === 2 ? raw.hops : 0 }
+  const visuals = normalizeGraphVisuals(raw)
+  return {
+    ...defaults,
+    ...raw,
+    ...visuals,
+    scope: raw.scope === 'all' ? 'all' : 'current',
+    theme: raw.theme === 'kind' ? 'kind' : 'role',
+    rendererPreference: raw.rendererPreference === '2d' || raw.rendererPreference === '3d' ? raw.rendererPreference : 'auto',
+    appearance: raw.appearance === 'paper' ? 'paper' : 'dark',
+    mode: raw.mode === 'tree-vertical' || raw.mode === 'tree-horizontal' || raw.mode === 'radial' || raw.mode === 'mind-map' ? raw.mode : 'force',
+    workbenchTab: raw.workbenchTab === 'settings' ? 'settings' : 'details',
+    camera,
+    camera3d,
+    query: '',
+    hops: raw.hops === 1 || raw.hops === 2 ? raw.hops : 0
+  }
 }
 
 export function useGraphState(activeRoleId: Ref<string>) {
