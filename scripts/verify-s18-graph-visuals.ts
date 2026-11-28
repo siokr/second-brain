@@ -3,6 +3,7 @@ import {
   graphPalette,
   nodeHitRadiusPx,
   nodeRadiusPx,
+  normalizeGraphUiPreferences,
   normalizeGraphVisuals
 } from '../renderer/src/graph/graphVisuals'
 
@@ -44,5 +45,47 @@ for (const appearance of ['paper', 'dark'] as const) {
 }
 assert.notEqual(graphPalette('dark', 'balanced').parentEdge, graphPalette('dark', 'high').parentEdge)
 assert.notEqual(graphPalette('dark', 'balanced').referenceEdge, graphPalette('dark', 'high').referenceEdge)
+
+const migrated = normalizeGraphUiPreferences({})
+assert.deepEqual(migrated, {
+  scope: 'current', query: '', hops: 0, showParentEdges: true, showReferenceEdges: true,
+  nodeSize: 'normal', nodeStyle: 'constellation', contrast: 'balanced', workbenchTab: 'details',
+  theme: 'role', rendererPreference: 'auto', camera: { x: 0, y: 0, k: 1 },
+  camera3d: { yaw: 0, pitch: 0, distance: 180, targetX: 0, targetY: 0, targetZ: 0 },
+  appearance: 'dark', mode: 'force'
+})
+
+const invalid = normalizeGraphUiPreferences({
+  scope: 'nearby', query: 'must clear', hops: 3,
+  showParentEdges: 'false', showReferenceEdges: 0,
+  nodeSize: 'huge', nodeStyle: 'glow', contrast: 'strong', workbenchTab: 'search',
+  theme: 'color', rendererPreference: 'webgl', appearance: 'sepia', mode: 'grid',
+  camera: { x: 1, y: 2, k: Number.NaN },
+  camera3d: { yaw: 1, pitch: 2, distance: Number.NaN, targetX: 3, targetY: 4, targetZ: 5 }
+})
+assert.deepEqual(invalid, migrated)
+
+const valid = normalizeGraphUiPreferences({
+  scope: 'all', query: 'still clears', hops: 2,
+  showParentEdges: false, showReferenceEdges: false,
+  nodeSize: 'large', nodeStyle: 'shape', contrast: 'high', workbenchTab: 'settings',
+  theme: 'kind', rendererPreference: '3d', appearance: 'paper', mode: 'radial',
+  camera: { x: 12, y: -8, k: 20 },
+  camera3d: { yaw: .5, pitch: -20, distance: 2_000, targetX: 3, targetY: 4, targetZ: 5 }
+})
+assert.deepEqual(valid, {
+  scope: 'all', query: '', hops: 2,
+  showParentEdges: false, showReferenceEdges: false,
+  nodeSize: 'large', nodeStyle: 'shape', contrast: 'high', workbenchTab: 'settings',
+  theme: 'kind', rendererPreference: '3d', appearance: 'paper', mode: 'radial',
+  camera: { x: 12, y: -8, k: 4 },
+  camera3d: { yaw: .5, pitch: -1.45, distance: 900, targetX: 3, targetY: 4, targetZ: 5 }
+})
+
+const firstDefaults = normalizeGraphUiPreferences({})
+firstDefaults.camera.x = 99
+firstDefaults.camera3d.targetX = 99
+assert.deepEqual(normalizeGraphUiPreferences({}).camera, { x: 0, y: 0, k: 1 })
+assert.deepEqual(normalizeGraphUiPreferences({}).camera3d, { yaw: 0, pitch: 0, distance: 180, targetX: 0, targetY: 0, targetZ: 0 })
 
 console.log('S18 graph visual preferences verification passed.')
