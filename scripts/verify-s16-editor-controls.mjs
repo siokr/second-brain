@@ -23,7 +23,7 @@ async function verifyRoles(cdp, { click, pointAt, check, browseEntryBranch, titl
     listPrimary: document.querySelectorAll('.action-row .btn-primary').length,
     editorPrimary: document.querySelectorAll('.ed-head .btn-primary').length,
     zoomBackground: getComputedStyle(${select('.ed-head .zoom-btn')}).backgroundColor,
-    actions: [...document.querySelectorAll('.action-row button')].map(el => el.textContent.trim()),
+    actions: [...document.querySelectorAll('.action-row button')].filter(el => el.offsetParent).map(el => el.textContent.trim()),
     sort: ${select('.sort-btn')}?.getAttribute('aria-pressed'),
     sortLabel: ${select('.sort-btn')}?.textContent.trim(),
     mode: [...document.querySelectorAll('.segmented[aria-label="编辑模式"] button')].map(el => [el.textContent.trim(), el.getAttribute('aria-pressed')]),

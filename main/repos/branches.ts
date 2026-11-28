@@ -3,6 +3,7 @@ import { SECURITY_RANK, type Branch, type SecurityLevel } from '../../shared/dom
 import type { ProposedBranchNode } from '../../shared/ai'
 import type { BranchImpact } from '../../shared/ipc'
 import type { Database } from '../db/database'
+import { sqlInChunks } from './sql-batch'
 import { camelize, camelizeAll, toParams } from '../db/rows'
 
 export interface CreateBranchInput {
@@ -40,6 +41,7 @@ export interface BranchRepo {
   createTree(input: CreateTreeInput): Branch[]
   get(id: string): Branch | null
   listByRole(roleId: string): Branch[]
+  listByRoles(roleIds: readonly string[]): Branch[]
   children(parentId: string): Branch[]
   update(id: string, patch: UpdateBranchInput): Branch
   /** 拖拽移动：改父节点。拒绝成环、拒绝跨角色树，并重算整棵子树的密级 */
@@ -56,6 +58,7 @@ export function findActiveBranch(db: Database, id: string): Branch | null {
 
 export function createBranchRepo(db: Database, now: () => number): BranchRepo {
   const get = (id: string): Branch | null => findActiveBranch(db, id)
+  const clearGraphExpansion = db.prepare('DELETE FROM graph_expansion WHERE branch_id = :branchId')
 
   function impact(id: string): BranchImpact {
     const count = (sql: string): number => db.prepare(sql).get<{ c: number }>({ id })?.c ?? 0
@@ -123,6 +126,7 @@ export function createBranchRepo(db: Database, now: () => number): BranchRepo {
 
   function markDeleted(id: string): void {
     const ts = now()
+    clearGraphExpansion.run({ branchId: id })
     db.prepare('UPDATE branch SET deleted_at = :ts, updated_at = :ts WHERE id = :id AND deleted_at IS NULL').run({
       id,
       ts
@@ -236,6 +240,14 @@ export function createBranchRepo(db: Database, now: () => number): BranchRepo {
           .prepare('SELECT * FROM branch WHERE role_id = :roleId AND deleted_at IS NULL ORDER BY sort ASC, created_at ASC, id ASC')
           .all({ roleId })
       )
+    },
+
+    listByRoles(roleIds) {
+      return sqlInChunks(roleIds).flatMap((chunk) => {
+        const params = Object.fromEntries(chunk.map((id, index) => [`role${index}`, id]))
+        const placeholders = chunk.map((_, index) => `:role${index}`).join(', ')
+        return camelizeAll<Branch>(db.prepare(`SELECT * FROM branch WHERE role_id IN (${placeholders}) AND deleted_at IS NULL`).all(params))
+      }).sort((a, b) => a.roleId.localeCompare(b.roleId) || a.sort - b.sort || a.createdAt - b.createdAt || a.id.localeCompare(b.id))
     },
 
     children: childrenOf,

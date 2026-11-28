@@ -444,6 +444,27 @@ button {
   color: var(--text);
 }
 
+/* S17：列表与编辑器共享的扁平操作带。 */
+.flat-toolbar,
+.action-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  gap: 5px;
+}
+
+.flat-toolbar > *,
+.action-group > * {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.action-group > .menu-wrap {
+  margin-left: auto;
+}
+
 /* 危险：只在菜单里，红字 */
 .btn-danger {
   background: none;
@@ -539,6 +560,21 @@ button {
   display: flex;
   flex-direction: column;
   z-index: 60;
+}
+
+.overflow-menu {
+  min-width: 156px;
+}
+
+.overflow-menu .menu-item {
+  min-height: 30px;
+}
+
+.overflow-menu .menu-item:focus-visible {
+  outline: 1px solid var(--accent-line);
+  outline-offset: -1px;
+  background: var(--ctl-bg-hover);
+  color: var(--text);
 }
 
 .menu-item {

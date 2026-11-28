@@ -15,6 +15,14 @@ import type { WeightRepo } from './weights'
 import { findActiveBranch } from './branches'
 import { parseMoveFields } from './entry-fields'
 import { ENTRY_FIELD_BODY, ENTRY_FIELD_TITLE, type EntryFieldCrypto } from './crypto'
+import {
+  entryCountByBranch,
+  entryCountsByBranches,
+  entryRolesByIds,
+  entryRowsByBranch,
+  entryRowsByBranches,
+  entryRowsByIds
+} from './entry-batch'
 
 export interface CreateEntryInput {
   primaryBranchId: string
@@ -39,20 +47,14 @@ export interface UpdateEntryInput {
 export interface EntryRepo {
   create(input: CreateEntryInput): Entry
   get(id: string): Entry | null
+  getMany(ids: readonly string[]): Entry[]
   listByBranch(branchId: string, options?: { limit?: number; offset?: number }): Entry[]
-  /**
-   * 某个角色下的条目数（U20，命令面板统计用）。
-   * 走 COUNT(*) 而不是 listByBranch().length：后者有 200 条上限，会数少。
-   */
+  listByBranches(branchIds: readonly string[]): Entry[]
+  /** 某个角色下的条目数（U20，必须走 COUNT(*)）。 */
   countByRole(roleId: string): number
-  /**
-   * 某个分支下的条目数（S12 关系图的节点标注用）。
-   *
-   * 和 `countByRole` 同一个理由：不能用 `listByBranch().length` ——
-   * 那个默认上限 200 条，分支一大就把数报少。图上写"3 条"实际有 500 条，
-   * 用户没法从数字发现自己被误导了。
-   */
+  /** 某个分支下的条目总数（S12 图节点标注，必须走 COUNT(*)）。 */
   countByBranch(branchId: string): number
+  countByBranches(branchIds: readonly string[]): Map<string, number>
   listHistory(entryId: string): EntryHistory[]
   restoreHistory(entryId: string, historyId: string): Entry
   update(id: string, patch: UpdateEntryInput): Entry
@@ -98,10 +100,10 @@ export function createEntryRepo(
    * （S8.1 定的前缀分流），靠前缀判断比靠 security 判断更准——
    * 一条 security=encrypted 但还没迁移的旧条目，内容仍是明文。
    */
-  function hydrate(row: EntryRow): Entry {
+  function hydrate(row: EntryRow, knownRoleIds?: string[]): Entry {
     const branchId = row.primaryBranchId
     const entryId = row.id
-    const roleIds = rolesOf(entryId)
+    const roleIds = knownRoleIds ?? rolesOf(entryId)
 
     let title = row.title
     let bodyMd = row.bodyMd
@@ -157,6 +159,11 @@ export function createEntryRepo(
       return { ...row, title: '', bodyMd: '', fields: {}, roleIds, locked: true }
     }
     return { ...row, title, bodyMd, fields, roleIds }
+  }
+
+  function hydrateMany(rows: EntryRow[]): Entry[] {
+    const roles = entryRolesByIds(db, rows.map((row) => row.id))
+    return rows.map((row) => hydrate(row, roles.get(row.id) ?? []))
   }
 
   function get(id: string): Entry | null {
@@ -380,19 +387,18 @@ export function createEntryRepo(
 
     get,
 
+    getMany(ids) {
+      return hydrateMany(camelizeAll<EntryRow>(entryRowsByIds(db, ids)))
+    },
+
     listByBranch(branchId, options) {
       const limit = options?.limit ?? 200
       const offset = options?.offset ?? 0
-      return camelizeAll<EntryRow>(
-        db
-          .prepare(
-            `SELECT * FROM entry
-              WHERE primary_branch_id = :branchId AND deleted_at IS NULL
-              ORDER BY created_at DESC
-              LIMIT :limit OFFSET :offset`
-          )
-          .all({ branchId, limit, offset })
-      ).map(hydrate)
+      return hydrateMany(camelizeAll<EntryRow>(entryRowsByBranch(db, branchId, limit, offset)))
+    },
+
+    listByBranches(branchIds) {
+      return hydrateMany(camelizeAll<EntryRow>(entryRowsByBranches(db, branchIds)))
     },
 
     countByRole(roleId) {
@@ -408,14 +414,11 @@ export function createEntryRepo(
     },
 
     countByBranch(branchId) {
-      const row = db
-        .prepare(
-          `SELECT COUNT(*) AS n
-             FROM entry
-            WHERE primary_branch_id = :branchId AND deleted_at IS NULL`
-        )
-        .get<{ n: number }>({ branchId })
-      return row ? Number(row.n) : 0
+      return entryCountByBranch(db, branchId)
+    },
+
+    countByBranches(branchIds) {
+      return entryCountsByBranches(db, branchIds)
     },
 
     listHistory(entryId) {

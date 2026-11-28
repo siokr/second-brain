@@ -110,7 +110,16 @@ const mergeOptions = computed<SelectOption[]>(() => [
     <section class="modal">
       <header class="modal-head">
         <h2>模板 <span class="hint">{{ template ? '编辑字段' : '新建' }}</span></h2>
-        <button type="button" class="ctl-btn x" title="关闭" aria-label="关闭" @click="emit('close')"><NavIcon name="close" :size="13" /></button>
+        <button
+          type="button"
+          class="ctl-btn x"
+          data-test="template-close"
+          title="关闭模板"
+          aria-label="关闭模板"
+          @click="emit('close')"
+        >
+          <NavIcon name="close" :size="13" />
+        </button>
       </header>
 
       <input v-model="name" class="modal-title" placeholder="模板名，比如 抽卡记录" :maxlength="NAME_MAX_CHARS" />
@@ -129,7 +138,16 @@ const mergeOptions = computed<SelectOption[]>(() => [
             min="2"
             max="10"
           />
-          <button type="button" class="ctl-btn x" title="删掉这个字段" aria-label="删掉这个字段" @click="removeRow(index)"><NavIcon name="close" :size="12" /></button>
+          <button
+            type="button"
+            class="ctl-btn x danger-icon"
+            data-test="template-field-remove"
+            title="删除字段"
+            aria-label="删除字段"
+            @click="removeRow(index)"
+          >
+            <NavIcon name="trash" :size="12" />
+          </button>
         </div>
         <p v-if="!rows.length" class="hint">还没有字段</p>
       </div>

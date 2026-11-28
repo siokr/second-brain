@@ -1,28 +1,17 @@
 <script setup lang="ts">
 /** 条目编辑器及其属性、预览和附件检查器入口。 */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { SECURITY_LEVELS, type FieldValue, type Role, type SecurityLevel, type Template } from '@shared/domain'
-import { SECURITY_LABEL } from '../lib/format'
-import { roleColor } from '../lib/colors'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { type SecurityLevel } from '@shared/domain'
 import { renderMarkdown } from '../lib/markdown'
 import { attachmentCacheVersion, imageFilesFrom } from '../lib/clipboard-images'
-import { readBool, writeBool } from '../lib/storage'
 import { useEditorZoom } from '../composables/useEditorZoom'
 import type { SaveFeedback } from '../composables/useEditorSave'
-import FieldTable from './FieldTable.vue'
 import NavIcon from './NavIcon.vue'
-import SelectField, { type SelectOption } from './SelectField.vue'
 
 const props = defineProps<{
   title: string
   bodyMd: string
   security: SecurityLevel
-  roleIds: string[]
-  templateId: string
-  fields: Record<string, FieldValue>
-  templates: Template[]
-  roles: Role[]
-  activeTemplate: Template | null
   canSave: boolean
   busy: boolean
   saving: boolean
@@ -31,8 +20,9 @@ const props = defineProps<{
   dirty: boolean
   saveFeedback: SaveFeedback | null
   /** 有选中条目时才允许开 inspector（没条目就没有附件/引用可看） */
-  canInspect: boolean
   inspectorOpen: boolean
+  propertiesOpen: boolean
+  tabLabelledBy?: string
   /** 把附件 sha256 换成 data URL（#12 内嵌图片）；父组件持有缓存 */
   resolveAttachment?: (sha256: string) => string | null
 }>()
@@ -41,28 +31,19 @@ const emit = defineEmits<{
   (event: 'title-change', value: string): void
   (event: 'body-change', value: string): void
   (event: 'paste-images', payload: { files: File[]; at: number }): void
-  (event: 'security-change', value: SecurityLevel): void
-  (event: 'template-change', value: string): void
-  (event: 'role-toggle', payload: { roleId: string; on: boolean }): void
-  (event: 'field-update', payload: { key: string; value: FieldValue }): void
   (event: 'save'): void
   (event: 'cancel'): void
   (event: 'delete'): void
   (event: 'open-templates'): void
   (event: 'open-branch-picker'): void
+  (event: 'open-properties'): void
   (event: 'toggle-inspector'): void
 }>()
 
-const PROPS_OPEN_KEY = 'second-brain:editor-properties-open'
-const propertiesOpen = ref(readBool(PROPS_OPEN_KEY, false))
 const saveStatus = computed(() => {
   if (props.saveFeedback?.failed) return props.saveFeedback.message
   return props.dirty ? '未保存' : props.saveFeedback?.message
 })
-function toggleProperties(): void {
-  propertiesOpen.value = !propertiesOpen.value
-  writeBool(PROPS_OPEN_KEY, propertiesOpen.value)
-}
 const preview = ref(false)
 /* 编辑区缩放（#13）：只放大正文/预览，不动侧栏 */
 const { percent: zoomPercent, reset: resetZoom, onWheel: onEditorWheel } = useEditorZoom()
@@ -107,52 +88,91 @@ function onPaste(event: ClipboardEvent): void {
   emit('paste-images', { files: images, at })
 }
 
-/** 模板下拉的选项：第一项「无」= 不挂模板 */
-const templateOptions = computed<SelectOption[]>(() => [
-  { value: '', label: '无' },
-  ...props.templates.map((template) => ({ value: template.id, label: template.name }))
-])
-
-const securityOptions = computed<SelectOption[]>(() =>
-  SECURITY_LEVELS.map((level) => ({ value: level, label: SECURITY_LABEL[level] }))
-)
-
-function onSecurityValue(value: string): void {
-  emit('security-change', value as SecurityLevel)
-}
-
-function onTemplateValue(value: string): void {
-  emit('template-change', value)
-}
-
-function toggleRole(roleId: string): void {
-  emit('role-toggle', { roleId, on: !props.roleIds.includes(roleId) })
-}
-
 function onDelete(): void {
+  if (props.busy) return
   menuOpen.value = false
   emit('delete')
 }
 
 const menuWrap = ref<HTMLElement | null>(null)
+const menuButton = ref<HTMLButtonElement | null>(null)
+const menuItems = ref<HTMLElement[]>([])
+
+function setMenuItem(element: unknown, index: number): void {
+  if (element instanceof HTMLElement) menuItems.value[index] = element
+}
+
+async function toggleMenu(): Promise<void> {
+  if (props.busy) return
+  menuOpen.value = !menuOpen.value
+  if (menuOpen.value) {
+    await nextTick()
+    menuItems.value[0]?.focus()
+  }
+}
+
+function closeMenu(restoreFocus = false): void {
+  if (!menuOpen.value) return
+  if (restoreFocus) menuButton.value?.focus()
+  menuOpen.value = false
+}
+
+function onMenuKeydown(event: KeyboardEvent): void {
+  const items = menuItems.value.filter(item => item?.offsetParent)
+  const current = items.indexOf(document.activeElement as HTMLElement)
+  if (event.key === 'Tab') {
+    closeMenu()
+    return
+  }
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    closeMenu(true)
+    return
+  }
+  let next = current
+  if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = (current + 1 + items.length) % items.length
+  else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = (current - 1 + items.length) % items.length
+  else if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = items.length - 1
+  else return
+  event.preventDefault()
+  items[next]?.focus()
+}
+
+function runMenuAction(action: 'templates' | 'cancel'): void {
+  if (props.busy) return
+  closeMenu()
+  if (action === 'templates') emit('open-templates')
+  else emit('cancel')
+}
 
 /** 点外部 / Esc 关菜单：只靠 mouseleave 在触控板与窄屏上收不起来 */
 function onDocPointerDown(event: MouseEvent): void {
   if (!menuOpen.value) return
   if (menuWrap.value?.contains(event.target as Node)) return
-  menuOpen.value = false
+  closeMenu()
 }
 
 function onDocKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape' && menuOpen.value) {
     event.stopPropagation()
-    menuOpen.value = false
+    closeMenu(true)
   }
 }
 
-onMounted(() => {
-  document.addEventListener('mousedown', onDocPointerDown)
-  document.addEventListener('keydown', onDocKeydown)
+watch(menuOpen, (open) => {
+  if (open) {
+    document.addEventListener('mousedown', onDocPointerDown)
+    document.addEventListener('keydown', onDocKeydown)
+  } else {
+    document.removeEventListener('mousedown', onDocPointerDown)
+    document.removeEventListener('keydown', onDocKeydown)
+  }
+})
+
+watch(() => props.busy, (busy) => {
+  if (busy) closeMenu()
 })
 
 onBeforeUnmount(() => {
@@ -162,18 +182,23 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="editor" :style="{ '--editor-zoom': String(zoomPercent / 100) }" @wheel="onEditorWheel">
+  <section id="editor-tabpanel" class="editor" role="tabpanel" :aria-labelledby="tabLabelledBy" :style="{ '--editor-zoom': String(zoomPercent / 100) }" @wheel="onEditorWheel">
     <div class="ed-head">
       <input class="title-input bare" :value="title" placeholder="标题" maxlength="200" @input="onTitle" />
 
       <span v-if="saveStatus" class="save-status status-text" role="status">{{ saveStatus }}</span>
       <div class="ed-actions">
         <button type="button" class="btn-primary" data-test="editor-save" :disabled="!canSave || busy" :aria-busy="saving" @click="emit('save')">{{ saving ? '保存中…' : '保存' }}</button>
-        <button type="button" class="btn-ghost tool-button" data-test="editor-properties-toggle" :title="propertiesOpen ? '收起属性' : '展开属性'" :aria-label="propertiesOpen ? '收起属性' : '展开属性'" :aria-expanded="propertiesOpen" @click="toggleProperties"><NavIcon name="chevron" :size="14" /></button>
-        <div class="segmented" role="group" aria-label="编辑模式">
-          <button type="button" :aria-pressed="!preview" @click="preview = false">编辑</button>
-          <button type="button" :aria-pressed="preview" @click="preview = true">预览</button>
-        </div>
+        <button type="button" class="btn-ghost branch-summary" data-test="branch-picker" :title="`选择分支（当前：${branchName || '未选'}）`" @click="emit('open-branch-picker')"><span class="bname">{{ branchName || '未选分支' }}</span></button>
+        <div class="action-group" role="group" aria-label="编辑器操作" data-test="editor-action-group">
+          <button type="button" class="btn-ghost property-trigger" data-test="editor-properties-toggle" title="编辑属性" aria-label="编辑属性" :aria-expanded="propertiesOpen" @click="emit('open-properties')">
+            <span class="property-summary">{{ security }}</span>
+            <NavIcon name="chevron" :size="12" />
+          </button>
+          <div class="segmented" role="group" aria-label="编辑模式">
+            <button type="button" :aria-pressed="!preview" @click="preview = false">编辑</button>
+            <button type="button" :aria-pressed="preview" @click="preview = true">预览</button>
+          </div>
 
         <!--
           编辑区缩放（#13）：点一下复位。倍率直接写在按钮上，
@@ -193,8 +218,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="btn-ghost tool-button"
-          :disabled="!canInspect"
-          :title="canInspect ? (inspectorOpen ? '收起附件与引用（Esc）' : '展开附件与引用') : '先保存或选中一条条目'"
+          :title="inspectorOpen ? '收起检查器（Esc）' : '展开检查器'"
           :aria-pressed="inspectorOpen"
           data-test="inspector-toggle"
           @click="emit('toggle-inspector')"
@@ -204,105 +228,54 @@ onBeforeUnmount(() => {
 
         <div ref="menuWrap" class="menu-wrap">
           <button
+            ref="menuButton"
             type="button"
             class="btn-ghost tool-button"
             title="更多"
             aria-haspopup="menu"
             :aria-expanded="menuOpen"
+            :disabled="busy"
             data-test="editor-menu"
-            @click="menuOpen = !menuOpen"
+            @click="toggleMenu"
           >
             <NavIcon name="more" :size="14" />
           </button>
-          <div v-if="menuOpen" class="menu" role="menu">
-            <button type="button" class="menu-item" role="menuitem" @click="emit('open-templates'); menuOpen = false">
+          <div v-if="menuOpen" class="menu overflow-menu" role="menu" aria-label="更多编辑器操作" @keydown="onMenuKeydown">
+            <button :ref="(el) => setMenuItem(el, 0)" type="button" class="menu-item" role="menuitem" tabindex="-1" :disabled="busy" @click="runMenuAction('templates')">
               <NavIcon name="pencil" :size="12" />模板管理
             </button>
             <button
               v-if="editing"
+              :ref="(el) => setMenuItem(el, 1)"
               type="button"
               class="menu-item"
               role="menuitem"
-              @click="menuOpen = false; emit('cancel')"
+              tabindex="-1"
+              :disabled="busy"
+              @click="runMenuAction('cancel')"
             >
-              取消编辑
+              <NavIcon name="close" :size="12" />取消编辑
             </button>
             <div v-if="editing" class="menu-sep" />
-            <button v-if="editing" type="button" class="menu-item danger" role="menuitem" @click="onDelete">
+            <button v-if="editing" :ref="(el) => setMenuItem(el, 2)" type="button" class="menu-item danger" role="menuitem" tabindex="-1" :disabled="busy" @click="onDelete">
               <NavIcon name="trash" :size="12" />删除条目
             </button>
           </div>
         </div>
+        </div>
       </div>
     </div>
 
-    <div v-show="propertiesOpen" class="ed-meta" data-test="editor-properties">
-      <span class="meta-label">角色</span>
-      <button
-        v-for="role in roles"
-        :key="role.id"
-        type="button"
-        class="pill role-pill"
-        :class="{ on: roleIds.includes(role.id) }"
-        :title="`同时属于：${role.name}`"
-        @click="toggleRole(role.id)"
-      >
-        <i class="d" :style="{ background: roleColor(role) }" />{{ role.name }}
-      </button>
-
-      <span class="meta-label">分支</span>
-      <button
-        type="button"
-        class="pill branch-pill"
-        :title="`选择分支（当前：${branchName || '未选'}）`"
-        data-test="branch-picker"
-        @click="emit('open-branch-picker')"
-      >
-        <span class="bname">{{ branchName || '未选分支' }}</span>
-        <NavIcon name="chevron" :size="8" class="caret" />
-      </button>
-
-      <!--
-        模板 / 密级：标签在左、下拉在右，**只画一层胶囊边框**。
-        之前是「外层 .pill 有描边 + 内层下拉也有描边」，看着像双重边框 ——
-        现在外层只当排版容器，边框由真正的控件（下拉自己）画一次。
-      -->
-      <span class="meta-label">模板</span>
-      <SelectField
-        :model-value="templateId"
-        :options="templateOptions"
-        variant="pill"
-        ariaLabel="模板"
-        @update:model-value="onTemplateValue"
+      <textarea
+        v-if="!preview"
+        ref="bodyEl"
+        class="body-input"
+        :value="bodyMd"
+        placeholder="正文（Markdown）：写了什么、当时什么感觉、为什么重要"
+        @input="onBody"
+        @paste="onPaste"
       />
-
-      <span class="meta-label">密级</span>
-      <SelectField
-        :model-value="security"
-        :options="securityOptions"
-        variant="pill"
-        ariaLabel="密级"
-        @update:model-value="onSecurityValue"
-      />
-    </div>
-
-    <textarea
-      v-if="!preview"
-      ref="bodyEl"
-      class="body-input"
-      :value="bodyMd"
-      placeholder="正文（Markdown）：写了什么、当时什么感觉、为什么重要"
-      @input="onBody"
-      @paste="onPaste"
-    />
-    <div v-else class="preview" v-html="rendered" />
-
-    <FieldTable
-      v-if="activeTemplate"
-      :fields="activeTemplate.fields"
-      :model="fields"
-      @update="(key, value) => emit('field-update', { key, value })"
-    />
+      <div v-else class="preview" v-html="rendered" />
 
   </section>
 </template>
@@ -347,6 +320,24 @@ onBeforeUnmount(() => {
 .ed-actions > * {
   flex-shrink: 0;
   white-space: nowrap;
+}
+
+.property-trigger {
+  max-width: 180px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--dim);
+}
+
+.branch-summary { max-width: 110px; height: 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-size: var(--fs-xs); }
+
+.property-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
 }
 
 /*
@@ -394,70 +385,6 @@ onBeforeUnmount(() => {
  * 并排放着高矮不齐 —— 用户一眼就看出来了（「大小还是没统一」）。
  * 现在统一到 24px 高、12px 字，SelectField 的 pill 也按这一组值走。
  */
-.ed-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 0 10px;
-}
-
-/* 元信息行里的纯文字标签（模板 / 密级），不画边框 */
-.meta-label {
-  font-size: var(--fs-sm);
-  color: var(--dim);
-  padding-left: 2px;
-}
-
-.pill {
-  height: 24px;
-  padding: 0 10px;
-  font-size: var(--fs-md);
-  border-radius: 999px;
-  border: 1px solid var(--line-strong);
-  color: var(--muted);
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.role-pill {
-  opacity: 0.55;
-}
-
-.role-pill.on {
-  opacity: 1;
-  color: var(--text);
-  border-color: color-mix(in srgb, currentColor 40%, var(--line-strong));
-}
-
-.pill .d {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-}
-
-.branch-pill {
-  max-width: 200px;
-  cursor: pointer;
-}
-
-.branch-pill:hover {
-  color: var(--accent);
-  border-color: var(--accent-line);
-}
-
-.bname {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.caret {
-  transform: rotate(90deg);
-  opacity: 0.7;
-}
-
 /*
  * 模板 / 密级两个下拉：形状完全由 SelectField 的 pill 变体负责。
  * 外层不再包一层带边框的 .pill —— 那会变成"框中框"（用户指出的边框重复）。

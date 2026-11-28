@@ -154,7 +154,7 @@ Run: `npm run verify:s1 && npm run verify:s10 && tsc -p tsconfig.verify.json && 
 
 Expected: all exit 0; backup restore includes both new tables; ordinary JSON export contains no graph positions or expansion preferences.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add main/db/migrations.ts main/repos/graph-preferences.ts main/repos/index.ts scripts/verify-s17-graph-data.ts
@@ -414,7 +414,9 @@ git add main/graph/structure-layouts.ts renderer/src/graph/StructureGraph.vue re
 git commit -m "feat(s17): add structural graph layouts"
 ```
 
-### Task 8: Prove degradation, performance, and final integration
+### Task 8: Prove degradation, performance, and final integration ✅
+
+> 2026-11-28 Windows / Electron 回归线（仅代表当前机器）：18 个真实 renderer fixture 覆盖 100 / 500 / 1000 节点多层树与 `N - 1 + floor(N / 2)` 条有效边。RAF p50 / p95 / max 测产品 `tick` callback；interaction 仅发一次 CDP wheel，计至 render 后 paint，并硬断 camera / transform / pixels；内存为隔离 renderer private bytes。1000 节点 / 1499 边：2D ready / idle 187.4 / 1360.8ms、帧 6.9 / 9.5 / 12.3ms、interaction 113.9ms；3D 328.7 / 1204.3ms、8.2 / 13.7 / 31.0ms、8.7ms。2D 帧门为 p95 ≤25ms / max ≤50ms，3D 为 ≤50 / ≤150ms。1000 为安全阈值，1001 才降级且不换 mode。四结构图 77,669 bytes，每格选中真实节点并显示 inspector。
 
 **Files:**
 - Create: `scripts/mutate-s17-graph.mjs`
@@ -424,7 +426,7 @@ git commit -m "feat(s17): add structural graph layouts"
 - Create: `docs/assets/s17-graph-force-dark.png`
 - Create: `docs/assets/s17-graph-structures.png`
 
-- [ ] **Step 1: Add measured performance fixtures**
+- [x] **Step 1: Add measured performance fixtures**
 
 Generate deterministic 100 / 500 / 1000-node graphs. Record initialization time, settled time, interaction latency, memory, and frame duration. Encode the largest passing fixture as the initial safety threshold; above it, assert labels / effects reduce before prompting the user.
 
@@ -436,23 +438,23 @@ Add these scripts to `package.json`:
 "mutate:s17:graph": "node scripts/mutate-s17-graph.mjs"
 ```
 
-- [ ] **Step 2: Add eight mutations**
+- [x] **Step 2: Add eight mutations**
 
 Mutate: leak locked title; save every drag as fixed; clear pins during relayout; keep simulation moving; disable 2D fallback; reuse 3D coordinates in structure mode; show all labels at far zoom; auto-switch mode above threshold. Each matching assertion must fail.
 
-- [ ] **Step 3: Run mutation proof**
+- [x] **Step 3: Run mutation proof**
 
 Run: `npm run mutate:s17:graph`
 
-Expected: `8/8 条变异如期变红，源码恢复后通过`.
+Expected: `11/11 变异变红并恢复`（8 安全 + 3 性能）。
 
-- [ ] **Step 4: Run complete verification**
+- [x] **Step 4: Run complete verification**
 
 Run: `npm run verify && npm run build && npm run verify:s12 && npm run verify:s17:graph-data && npm run verify:s17:graph-ui`
 
 Expected: every command exits 0; renderer has no `console.error`; forced WebGL failure remains usable.
 
-- [ ] **Step 5: Capture three real screenshots**
+- [x] **Step 5: Capture three real screenshots**
 
 Capture paper 3D, neutral-dark 3D, and the four structure layouts. Screenshots must show small nodes, progressive labels, a selected node inspector, and no card-shaped graph nodes. Keep each PNG under 100KB.
 

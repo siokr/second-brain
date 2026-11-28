@@ -230,6 +230,10 @@ async function main(session) {
   check('Esc 能关闭下拉', closedByEsc === true)
 
   /* 键盘可用：↓ 打开 */
+  if (!await evaluate(`Boolean(document.querySelector('.ed-meta .is-pill .trigger'))`)) {
+    await evaluate(`document.querySelector('[data-test="editor-properties-toggle"]')?.click()`)
+    await waitFor(`document.querySelector('.ed-meta .is-pill .trigger') !== null`, 4000)
+  }
   await evaluate(`(() => {
     document.querySelector('.ed-meta .is-pill .trigger')?.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })

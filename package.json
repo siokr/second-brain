@@ -17,7 +17,20 @@
     "verify:s3": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s3.js",
     "verify:s2": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s2.js",
     "verify:s4": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s4.js",
-    "verify": "npm run check:layout && npm run check:crypto && npm run verify:s1 && npm run verify:s3 && npm run verify:s2 && npm run verify:s4 && npm run verify:s6 && npm run verify:s7 && npm run verify:s5 && npm run verify:s80 && npm run verify:s81 && npm run verify:s81:race && npm run verify:s81:electron && npm run verify:s82 && npm run verify:s83 && npm run verify:s84 && npm run verify:s84:migrate && npm run verify:s9 && npm run verify:s10 && npm run verify:s10:schedule && npm run verify:s11 && npm run verify:s12 && npm run verify:s13 && npm run verify:s15 && npm run verify:s16:move && npm run verify:s16:branch-race",
+    "verify": "npm run check:layout && npm run check:crypto && npm run verify:s1 && npm run verify:s3 && npm run verify:s2 && npm run verify:s4 && npm run verify:s6 && npm run verify:s7 && npm run verify:s5 && npm run verify:s80 && npm run verify:s81 && npm run verify:s81:race && npm run verify:s81:electron && npm run verify:s82 && npm run verify:s83 && npm run verify:s84 && npm run verify:s84:migrate && npm run verify:s9 && npm run verify:s10 && npm run verify:s10:schedule && npm run verify:s11 && npm run verify:s12 && npm run verify:s13 && npm run verify:s15 && npm run verify:s16:move && npm run verify:s16:branch-race && npm run verify:s17:controls && npm run verify:s17:graph-stack && npm run verify:s17:graph-data && npm run verify:s17:graph-ui",
+    "verify:s17:controls": "npm run build && node scripts/verify-s17-controls.mjs",
+    "verify:s17:graph-stack": "node scripts/verify-s17-graph-stack.mjs",
+    "verify:s17:graph-data": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s17-graph-data.js && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s17-graph-race.js",
+    "verify:s17:graph-ui": "npm run build && node scripts/verify-s17-graph-performance.mjs && node scripts/verify-s17-graph-ui.mjs --renderer 2d && node scripts/verify-s17-graph-ui.mjs --renderer 3d && node scripts/verify-s17-graph-ui.mjs --renderer structures",
+    "verify:s17:graph": "npm run verify:s17:graph-stack && npm run verify:s17:graph-data && npm run verify:s17:graph-ui",
+    "mutate:s17:graph": "node scripts/mutate-s17-graph.mjs",
+    "capture:s17:graph": "npm run build && node scripts/capture-s17-graph.mjs",
+    "mutate:s17:graph-ui": "node scripts/mutate-s17-graph-ui.mjs",
+    "mutate:s17:graph-data": "node scripts/mutate-s17-graph-data.mjs",
+    "mutate:s17:graph-structures": "node scripts/mutate-s17-graph-structures.mjs",
+    "mutate:s17:graph-stack": "node scripts/mutate-s17-graph-stack.mjs",
+    "mutate:s17:controls": "node scripts/mutate-s17-controls.mjs",
+    "capture:s17:controls": "npm run build && node scripts/capture-s17-controls.mjs",
     "seed:demo": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/seed-demo.js",
     "verify:s6": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s6.js",
     "verify:s7": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s7.js",
@@ -75,6 +88,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.19.0",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-vue": "^6.0.10",
     "electron": "^45.2.1",
     "electron-vite": "^6.0.0",
@@ -82,5 +96,9 @@
     "vite": "^8.3.5",
     "vue": "^3.5.44",
     "vue-tsc": "^3.3.14"
+  },
+  "dependencies": {
+    "d3-force-3d": "^3.0.6",
+    "three": "^0.187.0"
   }
 }

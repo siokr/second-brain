@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** 条目列表：侧栏卡片为默认形态，wide 形态供浮层和窄窗口使用。 */
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { Branch, Entry } from '@shared/domain'
 import { SECURITY_CLASS, SECURITY_LABEL, fieldCount, formatShortDate } from '../lib/format'
 import NavIcon from './NavIcon.vue'
@@ -23,6 +24,8 @@ const props = defineProps<{
    * 得给他两个能点的下一步：用 AI 起一棵树 / 手动建第一个。
    */
   branchCount?: number
+  aiDisabled?: boolean
+  importDisabled?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -46,6 +49,79 @@ function pickSort(value: string): void {
   const option = sortOptions.find(option => option.value === value)
   if (option && option.value !== props.sortKey) emit('sort', option.value)
 }
+
+const actionsMenuOpen = ref(false)
+const actionsMenuWrap = ref<HTMLElement | null>(null)
+const actionsMenuButton = ref<HTMLButtonElement | null>(null)
+const actionsMenuItems = ref<HTMLElement[]>([])
+
+function setActionsMenuItem(element: unknown, index: number): void {
+  if (element instanceof HTMLElement) actionsMenuItems.value[index] = element
+}
+
+function enabledActionsMenuItems(): HTMLElement[] {
+  return actionsMenuItems.value.filter(item => item?.offsetParent && !(item as HTMLButtonElement).disabled)
+}
+
+async function toggleActionsMenu(): Promise<void> {
+  if (!actionsMenuOpen.value && props.importDisabled && props.aiDisabled) {
+    actionsMenuButton.value?.focus()
+    return
+  }
+  actionsMenuOpen.value = !actionsMenuOpen.value
+  if (actionsMenuOpen.value) {
+    await nextTick()
+    enabledActionsMenuItems()[0]?.focus()
+  }
+}
+
+function closeActionsMenu(restoreFocus = false): void {
+  if (!actionsMenuOpen.value) return
+  if (restoreFocus) actionsMenuButton.value?.focus()
+  actionsMenuOpen.value = false
+}
+
+function runOverflowAction(action: 'import' | 'ai'): void {
+  if ((action === 'import' && props.importDisabled) || (action === 'ai' && props.aiDisabled)) return
+  closeActionsMenu()
+  if (action === 'import') emit('import')
+  else emit('ai')
+}
+
+function onActionsMenuKeydown(event: KeyboardEvent): void {
+  const items = enabledActionsMenuItems()
+  const current = items.indexOf(document.activeElement as HTMLElement)
+  if (event.key === 'Tab') {
+    closeActionsMenu()
+    return
+  }
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    closeActionsMenu(true)
+    return
+  }
+  let next = current
+  if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = (current + 1 + items.length) % items.length
+  else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = (current - 1 + items.length) % items.length
+  else if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = items.length - 1
+  else return
+  event.preventDefault()
+  items[next]?.focus()
+}
+
+function onDocumentPointerDown(event: MouseEvent): void {
+  if (actionsMenuOpen.value && !actionsMenuWrap.value?.contains(event.target as Node)) closeActionsMenu()
+}
+
+watch(actionsMenuOpen, (open) => {
+  if (open) document.addEventListener('mousedown', onDocumentPointerDown)
+  else document.removeEventListener('mousedown', onDocumentPointerDown)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('mousedown', onDocumentPointerDown)
+})
 </script>
 
 <template>
@@ -80,19 +156,49 @@ function pickSort(value: string): void {
       </button>
     </div>
 
-    <div class="action-row">
-      <button type="button" class="btn-secondary action-btn" data-test="act-import" @click="emit('import')">
+    <div class="action-row flat-toolbar">
+      <button type="button" class="btn-secondary action-btn" data-test="act-import" :disabled="importDisabled" @click="emit('import')">
         <NavIcon name="import" :size="13" />
         <span>导入</span>
       </button>
-      <button type="button" class="btn-secondary action-btn" data-test="act-ai" @click="emit('ai')">
+      <button type="button" class="btn-secondary action-btn" data-test="act-ai" :disabled="aiDisabled" @click="emit('ai')">
         <NavIcon name="ai" :size="13" />
         <span>AI 提取</span>
       </button>
-      <button type="button" class="action-btn" :class="entries.length ? 'btn-primary' : 'btn-secondary'" data-test="act-new" @click="emit('new')">
+      <button type="button" class="btn-primary action-btn" data-test="act-new" @click="emit('new')">
         <NavIcon name="plus" :size="13" />
         <span>新建</span>
       </button>
+      <div ref="actionsMenuWrap" class="menu-wrap list-actions-more">
+        <button
+          ref="actionsMenuButton"
+          type="button"
+          class="btn-ghost tool-button"
+          data-test="list-actions-menu"
+          title="更多列表操作"
+          aria-label="更多列表操作"
+          aria-haspopup="menu"
+          :aria-expanded="actionsMenuOpen"
+          @click="toggleActionsMenu"
+        >
+          <NavIcon name="more" :size="14" />
+        </button>
+        <div
+          v-if="actionsMenuOpen"
+          class="menu overflow-menu"
+          data-test="list-actions-overflow"
+          role="menu"
+          aria-label="列表操作"
+          @keydown="onActionsMenuKeydown"
+        >
+          <button :ref="(el) => setActionsMenuItem(el, 0)" type="button" class="menu-item" role="menuitem" tabindex="-1" :disabled="importDisabled" @click="runOverflowAction('import')">
+            <NavIcon name="import" :size="13" /><span>导入</span>
+          </button>
+          <button :ref="(el) => setActionsMenuItem(el, 1)" type="button" class="menu-item" role="menuitem" tabindex="-1" :disabled="aiDisabled" @click="runOverflowAction('ai')">
+            <NavIcon name="ai" :size="13" /><span>AI 提取</span>
+          </button>
+        </div>
+      </div>
     </div>
 
     <div v-if="(variant ?? 'panel') === 'panel'" class="cards">
@@ -171,6 +277,8 @@ function pickSort(value: string): void {
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
+  container-name: entry-list;
+  container-type: inline-size;
 }
 
 .crumbs {
@@ -259,6 +367,11 @@ function pickSort(value: string): void {
   background: var(--panel);
 }
 
+.list-actions-more {
+  display: none;
+  flex: 0 0 auto;
+}
+
 .action-btn {
   flex: 1;
   min-width: 0;
@@ -274,6 +387,17 @@ function pickSort(value: string): void {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@container entry-list (max-width: 260px) {
+  .action-row > [data-test='act-import'],
+  .action-row > [data-test='act-ai'] {
+    display: none;
+  }
+
+  .list-actions-more {
+    display: block;
+  }
 }
 
 .cards {

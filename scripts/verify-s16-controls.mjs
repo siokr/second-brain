@@ -306,7 +306,8 @@ async function verifyBranchActions(cdp, file, ids) {
     const area = ${select('.empty-branch')}
     return area?.querySelector('.btn-primary')?.textContent.trim() === '写第一条' &&
       area?.querySelector('.btn-secondary')?.textContent.trim() === '从别处导入' &&
-      !${select('.action-row .btn-primary')}
+      ${select('.action-row .btn-primary')}?.textContent.trim() === '新建' &&
+      document.querySelectorAll('.action-row .btn-primary').length === 1
   })()`))
 }
 

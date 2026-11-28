@@ -7,6 +7,7 @@ import { createRefRepo, type RefRepo } from './refs'
 import { createAttachmentRepo, type AttachmentRepo } from './attachments'
 import { createWeightRepo, type WeightRepo } from './weights'
 import type { EntryFieldCrypto } from './crypto'
+import { createGraphPreferencesRepository, type GraphPreferencesRepository } from './graph-preferences'
 
 export interface Repositories {
   roles: RoleRepo
@@ -16,6 +17,7 @@ export interface Repositories {
   refs: RefRepo
   attachments: AttachmentRepo
   weights: WeightRepo
+  graphPreferences: GraphPreferencesRepository
 }
 
 export interface CreateRepositoriesOptions {
@@ -35,7 +37,8 @@ export function createRepositories(db: Database, options?: CreateRepositoriesOpt
     entries: createEntryRepo(db, now, weights, options?.crypto),
     refs: createRefRepo(db, now, weights),
     attachments: createAttachmentRepo(db, now),
-    weights
+    weights,
+    graphPreferences: createGraphPreferencesRepository(db, now)
   }
 }
 
@@ -47,3 +50,4 @@ export type { EntryRepo } from './entries'
 export type { RefRepo, RefWithWeight } from './refs'
 export type { AttachmentRepo } from './attachments'
 export type { WeightRepo } from './weights'
+export type { GraphPreferencesRepository, GraphPosition, GraphPositionInput, GraphLayoutKey } from './graph-preferences'

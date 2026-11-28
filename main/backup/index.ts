@@ -33,7 +33,9 @@ const BUSINESS_TABLES = [
   'entry_role',
   'ref',
   'attachment',
-  'weight_stat'
+  'weight_stat',
+  'graph_node_position',
+  'graph_expansion'
 ] as const
 
 /**

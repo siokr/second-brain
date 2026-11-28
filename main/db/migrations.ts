@@ -189,6 +189,31 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX ix_entry_history_entry
         ON entry_history (entry_id, created_at DESC);
     `
+  },
+  {
+    version: 4,
+    name: 'graph-preferences',
+    sql: `
+      CREATE TABLE graph_node_position (
+        scope_key TEXT NOT NULL,
+        layout_key TEXT NOT NULL,
+        node_id TEXT NOT NULL,
+        x REAL NOT NULL,
+        y REAL NOT NULL,
+        z REAL NOT NULL,
+        fixed INTEGER NOT NULL CHECK (fixed IN (0, 1)),
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (scope_key, layout_key, node_id)
+      );
+
+      CREATE TABLE graph_expansion (
+        scope_key TEXT NOT NULL,
+        branch_id TEXT NOT NULL REFERENCES branch (id) ON DELETE CASCADE,
+        pinned INTEGER NOT NULL CHECK (pinned IN (0, 1)),
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (scope_key, branch_id)
+      );
+    `
   }
 ]
 
