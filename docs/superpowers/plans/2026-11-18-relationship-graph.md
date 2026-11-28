@@ -446,7 +446,7 @@ Mutate: leak locked title; save every drag as fixed; clear pins during relayout;
 
 Run: `npm run mutate:s17:graph`
 
-Expected: `8/8 条变异如期变红，源码恢复后通过`.
+Expected: `11/11 变异变红并恢复`（8 安全 + 3 性能）。
 
 - [x] **Step 4: Run complete verification**
 
