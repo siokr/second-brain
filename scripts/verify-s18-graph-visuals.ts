@@ -88,4 +88,12 @@ firstDefaults.camera3d.targetX = 99
 assert.deepEqual(normalizeGraphUiPreferences({}).camera, { x: 0, y: 0, k: 1 })
 assert.deepEqual(normalizeGraphUiPreferences({}).camera3d, { yaw: 0, pitch: 0, distance: 180, targetX: 0, targetY: 0, targetZ: 0 })
 
+const originalParentEdge = graphPalette('paper', 'balanced').parentEdge
+try {
+  (graphPalette('paper', 'balanced') as { parentEdge: string }).parentEdge = '#polluted'
+} catch {
+  // Frozen palettes may reject mutation in strict mode.
+}
+assert.equal(graphPalette('paper', 'balanced').parentEdge, originalParentEdge)
+
 console.log('S18 graph visual preferences verification passed.')

@@ -7,10 +7,10 @@ export interface GraphVisualPreferences {
 }
 
 export interface GraphPalette {
-  canvas: string
-  parentEdge: string
-  referenceEdge: string
-  selectionRing: string
+  readonly canvas: string
+  readonly parentEdge: string
+  readonly referenceEdge: string
+  readonly selectionRing: string
 }
 
 const NODE_RADII: Record<GraphNodeSize, number> = {
@@ -19,16 +19,20 @@ const NODE_RADII: Record<GraphNodeSize, number> = {
   large: 6.5
 }
 
-const PALETTES: Record<GraphAppearance, Record<GraphContrast, GraphPalette>> = {
-  dark: {
-    balanced: { canvas: '#10141d', parentEdge: '#67758b', referenceEdge: '#567d8a', selectionRing: '#8fc7ff' },
-    high: { canvas: '#090b10', parentEdge: '#d6e2f2', referenceEdge: '#79e4ff', selectionRing: '#ffffff' }
-  },
-  paper: {
-    balanced: { canvas: '#f4f0e8', parentEdge: '#8a8174', referenceEdge: '#66838b', selectionRing: '#245f91' },
-    high: { canvas: '#fffdf7', parentEdge: '#322f2a', referenceEdge: '#075e73', selectionRing: '#003f73' }
-  }
+function frozenPalette(palette: GraphPalette): GraphPalette {
+  return Object.freeze(palette)
 }
+
+const PALETTES: Readonly<Record<GraphAppearance, Readonly<Record<GraphContrast, GraphPalette>>>> = Object.freeze({
+  dark: Object.freeze({
+    balanced: frozenPalette({ canvas: '#10141d', parentEdge: '#67758b', referenceEdge: '#567d8a', selectionRing: '#8fc7ff' }),
+    high: frozenPalette({ canvas: '#090b10', parentEdge: '#d6e2f2', referenceEdge: '#79e4ff', selectionRing: '#ffffff' })
+  }),
+  paper: Object.freeze({
+    balanced: frozenPalette({ canvas: '#f4f0e8', parentEdge: '#8a8174', referenceEdge: '#66838b', selectionRing: '#245f91' }),
+    high: frozenPalette({ canvas: '#fffdf7', parentEdge: '#322f2a', referenceEdge: '#075e73', selectionRing: '#003f73' })
+  })
+})
 
 const DEFAULT_CAMERA = { x: 0, y: 0, k: 1 }
 const DEFAULT_CAMERA_3D = { yaw: 0, pitch: 0, distance: 180, targetX: 0, targetY: 0, targetZ: 0 }
