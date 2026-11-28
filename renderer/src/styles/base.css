@@ -641,3 +641,43 @@ ul {
   padding: 0;
   list-style: none;
 }
+
+.graph-workbench {
+  width: var(--inspector-w);
+  flex: 0 0 var(--inspector-w);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-left: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 94%, var(--muted) 6%);
+}
+
+.graph-workbench-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 6px;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.graph-workbench-tabs [role='tab'] {
+  min-width: 0;
+  border: 1px solid transparent;
+}
+
+.graph-workbench-tabs [role='tab'][aria-selected='true'] {
+  border-color: var(--line-strong, var(--line));
+  background: var(--ctl-bg-hover);
+  color: var(--text);
+}
+
+.graph-workbench-panel {
+  min-height: 0;
+  padding: 14px;
+  overflow: auto;
+}
+
+.graph-workbench-panel[hidden] {
+  display: none;
+}
