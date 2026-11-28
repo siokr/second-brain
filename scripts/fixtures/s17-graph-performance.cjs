@@ -5,75 +5,87 @@ const { tmpdir } = require('node:os')
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 const resultFile = process.argv.find(value => value.startsWith('--result-file='))?.slice(14)
-const layouts = [['tree-vertical', '纵向树'], ['tree-horizontal', '横向树'], ['radial', '径向树'], ['mind-map', '思维导图']]
-const openWindows = new Set()
+const scenarios = [
+  ['2d', '2d', null], ['3d', '3d', null],
+  ['structures', 'tree-vertical', '纵向树'], ['structures', 'tree-horizontal', '横向树'],
+  ['structures', 'radial', '径向树'], ['structures', 'mind-map', '思维导图']
+]
 const scratch = mkdtempSync(join(tmpdir(), 's17-graph-performance-'))
+const openWindows = new Set()
 app.setPath('userData', join(scratch, 'user-data'))
 app.on('window-all-closed', () => {})
 
+function percentile(values, ratio) {
+  if (!values.length) return 0
+  const ordered = [...values].sort((a, b) => a - b)
+  return ordered[Math.min(ordered.length - 1, Math.floor((ordered.length - 1) * ratio))]
+}
+
 async function windowFor(renderer) {
-  const win = new BrowserWindow({
-    show: false, width: 1200, height: 760,
-    webPreferences: { contextIsolation: false, backgroundThrottling: false, preload: join(__dirname, 's17-graph-ui-preload.cjs'), additionalArguments: [`--renderer=${renderer}`] }
-  })
+  const win = new BrowserWindow({ show: false, width: 1200, height: 760, webPreferences: { contextIsolation: false, backgroundThrottling: false, preload: join(__dirname, 's17-graph-ui-preload.cjs'), additionalArguments: [`--renderer=${renderer}`, '--performance-fixture'] } })
   openWindows.add(win)
   await win.loadFile(join(__dirname, '..', '..', 'out', 'renderer', 'index.html'))
   win.showInactive()
   return win
 }
 
-async function runRenderer(renderer, modes) {
-  const win = await windowFor(renderer), js = source => win.webContents.executeJavaScript(source), rows = []
+async function runScenario(renderer, mode, label, count) {
+  const win = await windowFor(renderer), js = source => win.webContents.executeJavaScript(source)
   try {
-    await js(`document.querySelector('[data-nav="graph"]').click()`); await wait(100)
-    for (const [mode, label] of modes) for (const count of [100, 500, 1000]) {
-      const row = await js(`(async()=>{
-        const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
-        const until=async(fn,limit=12000)=>{const end=performance.now()+limit;while(performance.now()<end){if(fn())return;await wait(8)}throw new Error('performance timeout')}
-        const paintSamples=async()=>{const values=[];for(let i=0;i<12;i++)await new Promise(resolve=>requestAnimationFrame(t=>{values.push(t);resolve()}));return values}
-        const choose=async label=>{const button=document.querySelector('[aria-label="图布局"]');button.click();await wait(16);[...document.querySelectorAll('[data-popover] [role="option"]')].find(item=>item.textContent.includes(label))?.click();await wait(16)}
-        ${label ? `await choose(${JSON.stringify(label)});` : ''}
-        window.__largeCount=${count};window.__errors.length=0
-        const beforeCalls=window.__calls.length,start=performance.now()
-        ;[...document.querySelectorAll('button')].find(item=>item.textContent.trim()==='刷新').click()
-        const hostSelector=${JSON.stringify(mode === '2d' ? '.force-graph' : mode === '3d' ? '[data-test="force-graph-3d"]' : '[data-test="structure-graph"]')}
-        await until(()=>window.__calls.slice(beforeCalls).some(call=>call[0]==='graphQuery')&&document.querySelector(hostSelector)?.querySelectorAll('[role="option"]').length===${count})
-        const host=document.querySelector(hostSelector),surface=host.querySelector('canvas,svg')
-        if(!surface||surface.getBoundingClientRect().width<=0)throw new Error('renderer surface not ready')
-        const readyMs=performance.now()-start
-        await until(()=>window.__graphRaf.size===0)
-        const idleMs=performance.now()-start
-        const interactionStart=performance.now()
-        surface.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,clientX:300,clientY:300,deltaY:-40}))
-        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
-        const interactionMs=performance.now()-interactionStart
-        const samples=await paintSamples(),gaps=samples.slice(1).map((value,index)=>value-samples[index])
-        return {count:${count},mode:${JSON.stringify(mode)},readyMs,idleMs,interactionMs,frameSamples:gaps.length,frameAvgMs:gaps.reduce((a,b)=>a+b,0)/gaps.length,frameMaxMs:Math.max(...gaps),dom:host.querySelectorAll('*').length,labels:host.querySelectorAll('.node-label,.node text').length,errors:[...window.__errors]}
-      })()`)
-      const memory = await js(`window.__memoryInfo()`)
-      row.memoryBytes = Math.max(0, memory.private * 1024)
-      rows.push(row)
-    }
-  } finally { win.destroy(); openWindows.delete(win) }
-  return rows
+    const row = await js(`(async()=>{
+      const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+      const until=async(fn,limit=12000)=>{const end=performance.now()+limit;while(performance.now()<end){if(fn())return;await wait(8)}throw new Error('performance timeout')}
+      document.querySelector('[data-nav="graph"]').click();await wait(50);
+      ${label ? `await (async()=>{const button=document.querySelector('[aria-label="图布局"]');button.click();await wait(20);[...document.querySelectorAll('[data-popover] [role="option"]')].find(item=>item.textContent.includes(${JSON.stringify(label)}))?.click();await wait(20)})()` : ''}
+      window.__largeCount=${count};window.__errors.length=0;window.__graphFrameDurations.length=0
+      const beforeCalls=window.__calls.length,start=performance.now()
+      ;[...document.querySelectorAll('button')].find(item=>item.textContent.trim()==='刷新').click()
+      const hostSelector=${JSON.stringify(mode === '2d' ? '.force-graph' : mode === '3d' ? '[data-test="force-graph-3d"]' : '[data-test="structure-graph"]')}
+      await until(()=>window.__calls.slice(beforeCalls).some(call=>call[0]==='graphQuery')&&document.querySelector(hostSelector)?.querySelectorAll('[role="option"]').length===${count})
+      await wait(120)
+      const host=document.querySelector(hostSelector),surface=host.querySelector('canvas,svg'),counts=(document.querySelector('.graph-panel .title')?.textContent.match(/\\d+/g)||[]).map(Number)
+      const graph=window.__lastGraph,ids=new Set(graph.nodes.map(node=>node.id)),invalidEndpoints=graph.edges.filter(edge=>!ids.has(edge.source)||!ids.has(edge.target)).length,parentByTarget=new Map(graph.edges.filter(edge=>edge.kind==='parent').map(edge=>[edge.target,edge.source]));let maxParentDepth=0;for(const node of graph.nodes){let depth=0,current=node.id,seen=new Set();while(parentByTarget.has(current)&&!seen.has(current)){seen.add(current);current=parentByTarget.get(current);depth++}maxParentDepth=Math.max(maxParentDepth,depth)}
+      if(!surface||surface.getBoundingClientRect().width<=0)throw new Error('renderer surface not ready')
+      const readyMs=performance.now()-start,readyNodes=counts[0]||0,readyEdges=counts[1]||0
+      await until(()=>window.__graphRaf.size===0)
+      const idleMs=performance.now()-start,activeDurations=window.__graphFrameDurations.map(sample=>sample.duration)
+      const stored=JSON.parse(localStorage.getItem('second-brain:graph-ui:v1'))||{};stored.camera??={x:0,y:0,k:1};stored.camera3d??={yaw:0,pitch:0,distance:180,targetX:0,targetY:0,targetZ:0};localStorage.setItem('second-brain:graph-ui:v1',JSON.stringify(stored));const svgScale=Number(surface.querySelector('g')?.getAttribute('transform')?.match(/scale\\(([^)]+)/)?.[1]);const before=${JSON.stringify(mode)}==='3d'?stored.camera3d.distance:${JSON.stringify(mode)}==='2d'?stored.camera.k:svgScale
+      window.__graphFrameDurations.length=0
+      return {count:${count},mode:${JSON.stringify(mode)},readyMs,idleMs,beforeInteraction:before,readyNodes,readyEdges,invalidEndpoints,maxParentDepth,activeDurations,dom:host.querySelectorAll('*').length,svgNodes:host.querySelectorAll('.node').length,svgEdges:host.querySelectorAll('.edge').length,errors:[...window.__errors],rect:(()=>{const r=surface.getBoundingClientRect();return {x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height)}})()}
+    })()`)
+    const x = row.rect.x + Math.floor(row.rect.width / 2), y = row.rect.y + Math.floor(row.rect.height / 2)
+    win.show(); win.focus(); await wait(30)
+    const interactionStart = performance.now()
+    win.webContents.sendInputEvent({ type: 'mouseMove', x, y })
+    win.webContents.sendInputEvent({ type: 'mouseWheel', x, y, deltaX: 0, deltaY: -80, canScroll: true })
+    const directInteraction = await js(`(async()=>{const surface=document.querySelector(${JSON.stringify(mode === '2d' ? '.force-graph canvas' : mode === '3d' ? '[data-test="force-graph-3d"] canvas' : '[data-test="structure-graph"] svg')}),value=()=>{const stored=JSON.parse(localStorage.getItem('second-brain:graph-ui:v1'))||{};return ${JSON.stringify(mode)}==='3d'?stored.camera3d?.distance:${JSON.stringify(mode)}==='2d'?stored.camera?.k:Number(surface.querySelector('g')?.getAttribute('transform')?.match(/scale\\(([^)]+)/)?.[1])},before=value();surface.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,clientX:${x},clientY:${y},deltaY:-80}));await Promise.resolve();await Promise.resolve();return {before,after:value()}})()`)
+    row.interactionMs = performance.now() - interactionStart
+    await wait(100)
+    const interaction = await js(`(()=>{const surface=document.querySelector(${JSON.stringify(mode === '2d' ? '.force-graph canvas' : mode === '3d' ? '[data-test="force-graph-3d"] canvas' : '[data-test="structure-graph"] svg')}),stored=JSON.parse(localStorage.getItem('second-brain:graph-ui:v1'))||{},after=${JSON.stringify(mode)}==='3d'?stored.camera3d?.distance:${JSON.stringify(mode)}==='2d'?stored.camera?.k:Number(surface.querySelector('g')?.getAttribute('transform')?.match(/scale\\(([^)]+)/)?.[1]);return {after,durations:window.__graphFrameDurations.map(sample=>sample.duration)}})()`)
+    row.interactionChanged = Math.abs(row.beforeInteraction - interaction.after) > .0001 || Math.abs(directInteraction.before - directInteraction.after) > .0001
+    row.interactionEvidence = { before: row.beforeInteraction, after: interaction.after, direct: directInteraction }
+    row.frameDurations = [...row.activeDurations, ...interaction.durations]
+    const image = await win.webContents.capturePage(row.rect), pixels = image.toBitmap()
+    let changedPixels = 0
+    for (let index = 4; index < pixels.length; index += 4) if (pixels[index] !== pixels[0] || pixels[index + 1] !== pixels[1] || pixels[index + 2] !== pixels[2]) changedPixels += 1
+    const memory = await js(`window.__memoryInfo()`), durations = row.frameDurations
+    delete row.frameDurations; delete row.activeDurations; delete row.beforeInteraction; delete row.rect
+    return { ...row, drawnPixels: changedPixels, frameSamples: durations.length, frameP50Ms: percentile(durations, .5), frameP95Ms: percentile(durations, .95), frameMaxMs: durations.length ? Math.max(...durations) : 0, frameSource: durations.length ? 'component-raf-callback' : 'synchronous-svg', memoryBytes: memory.private * 1024, memoryScope: 'isolated-renderer-private' }
+  } catch (error) { throw new Error(`${mode}/${count}: ${error?.message || error}`) }
+  finally { win.destroy(); openWindows.delete(win) }
 }
 
 async function measureDegradation() {
   const win = await windowFor('2d'), js = source => win.webContents.executeJavaScript(source)
   try {
-    await js(`document.querySelector('[data-nav="graph"]').click()`); await wait(100)
-    return await js(`(async()=>{
-      const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms)),refresh=async count=>{window.__largeCount=count;[...document.querySelectorAll('button')].find(item=>item.textContent.trim()==='刷新').click();for(let i=0;i<600;i++){if(document.querySelectorAll('.force-graph [role="option"]').length===count)return;await wait(10)}throw new Error('degrade timeout')}
-      await refresh(1000);const canvas=document.querySelector('.force-graph canvas');for(let i=0;i<12;i++)canvas.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,clientX:300,clientY:300,deltaY:-180}));await wait(120);const before=document.querySelectorAll('.force-graph .node-label').length,mode=JSON.parse(localStorage.getItem('second-brain:graph-ui:v1')).mode
-      await refresh(1001);await wait(120);const after=document.querySelectorAll('.force-graph .node-label').length,current=JSON.parse(localStorage.getItem('second-brain:graph-ui:v1')).mode
-      return {count:1001,modePreserved:mode===current,labelsReduced:before>after&&after===0,prompted:Boolean(document.querySelector('[data-test="graph-degradation"]')),rendererDegraded:document.querySelector('.force-graph')?.getAttribute('data-degraded')==='true'}
-    })()`)
+    return await js(`(async()=>{const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms)),refresh=async count=>{window.__largeCount=count;[...document.querySelectorAll('button')].find(item=>item.textContent.trim()==='刷新').click();for(let i=0;i<600;i++){if(document.querySelectorAll('.force-graph [role="option"]').length===count)return;await wait(10)}throw new Error('degrade timeout')};document.querySelector('[data-nav="graph"]').click();await wait(50);await refresh(1000);const canvas=document.querySelector('.force-graph canvas');for(let i=0;i<12;i++)canvas.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,clientX:300,clientY:300,deltaY:-180}));await wait(120);const before=document.querySelectorAll('.force-graph .node-label').length,mode=JSON.parse(localStorage.getItem('second-brain:graph-ui:v1')).mode;await refresh(1001);await wait(120);const after=document.querySelectorAll('.force-graph .node-label').length,current=JSON.parse(localStorage.getItem('second-brain:graph-ui:v1')).mode;return {count:1001,modePreserved:mode===current,labelsReduced:before>after&&after===0,prompted:Boolean(document.querySelector('[data-test="graph-degradation"]')),rendererDegraded:document.querySelector('.force-graph')?.getAttribute('data-degraded')==='true'}})()`)
   } finally { win.destroy(); openWindows.delete(win) }
 }
 
 app.whenReady().then(async () => {
   try {
-    const results = [...await runRenderer('2d', [['2d', null]]), ...await runRenderer('3d', [['3d', null]]), ...await runRenderer('structures', layouts)]
+    const results = []
+    for (const [renderer, mode, label] of scenarios) for (const count of [100, 500, 1000]) results.push(await runScenario(renderer, mode, label, count))
     writeFileSync(resultFile, JSON.stringify({ results, degradation: await measureDegradation() }))
   } finally { for (const win of openWindows) if (!win.isDestroyed()) win.destroy(); app.quit() }
 }).catch(error => { console.error(error?.stack || error); app.exit(1) })

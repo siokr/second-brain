@@ -16,4 +16,5 @@ function run(script, filter) {
 }
 run('scripts/mutate-s17-graph-ui.mjs', ui)
 run('scripts/mutate-s17-graph-structures.mjs', ['pin-leak'])
-console.log('PASS S17 graph mutations: 8/8 条变异如期变红，源码恢复后通过')
+run('scripts/mutate-s17-graph-performance.mjs', [])
+console.log('PASS S17 graph mutations: 11/11 条变异如期变红，源码恢复后通过')
