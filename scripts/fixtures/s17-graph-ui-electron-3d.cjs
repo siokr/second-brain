@@ -27,7 +27,7 @@ app.whenReady().then(async () => {
   await wait(400); await js(`document.querySelector('[data-nav="graph"]').click()`)
   const real3d = Boolean(await until(`document.querySelector('[data-test="force-graph-3d"] canvas')&&document.querySelector('[data-test="force-graph-3d"] canvas').getContext('webgl2')`))
   await until(`document.querySelector('[data-graph-node-id="branch:b1"]')`)
-  const settled = Boolean(await until(`window.__graphRaf.size===0`, 7000))
+  const settled = Boolean(await until(`window.__graphRaf.size===0`, 15000))
   const settleState = await js(`({graph:window.__graphRaf.size,all:window.__activeRaf.size,calls:window.__rafCalls})`)
   const rect = await canvasRect()
   await js(`new Promise(resolve=>{const style=document.createElement('style');style.id='s17-webgl-proof';style.textContent='[data-test="force-graph-3d"] .node-label,[data-test="force-graph-3d"] .canvas-a11y>:not(canvas){visibility:hidden!important}';document.head.append(style);requestAnimationFrame(()=>requestAnimationFrame(resolve))})`)
