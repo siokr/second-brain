@@ -672,6 +672,13 @@ ul {
   color: var(--text);
 }
 
+.graph-workbench button:focus,
+.graph-workbench button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+  box-shadow: 0 0 0 2px currentColor;
+}
+
 .graph-workbench-panel {
   min-height: 0;
   padding: 14px;

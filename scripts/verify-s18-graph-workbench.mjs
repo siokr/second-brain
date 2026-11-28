@@ -28,7 +28,22 @@ for (const result of actual) {
   assert.deepEqual(result.groupNames, ['scope', 'layout', 'nodes', 'edges', 'canvas', 'maintenance'], 'CHECK_SETTINGS_GROUPS: settings must have six explicit groups')
   assert.equal(result.homeSelected, true, 'CHECK_TAB_KEYS: Home must focus and select the first tab')
   assert.equal(result.endSelected && result.leftSelected && result.rightSelected, true, 'CHECK_TAB_KEYS: End, Left, and Right must move focus and selection')
-  assert.equal(result.selectionOpensDetails, true, 'CHECK_SELECTION_DETAILS: selection may reveal details before settings is locked')
+  if (result.inspectActions) {
+    assert.equal(result.selectionOpensDetails, true, 'CHECK_SELECTION_DETAILS: selection may reveal details before settings is locked')
+    const expectedBranchActions = ['toggle-temporary-expansion', 'toggle-pinned-expansion', ...(result.renderer3d ? ['toggle-pinned-position'] : []), 'open-branch']
+    assert.deepEqual(result.branchActionNames, expectedBranchActions, 'CHECK_INSPECTOR_ACTIONS: branch detail must expose every available action with stable data-action names, including position pinning in 3D')
+    assert.equal(result.secondaryActionCount, result.renderer3d ? 3 : 2, 'CHECK_INSPECTOR_SECONDARY: every available branch state operation must use a secondary button')
+    assert.equal(result.primaryActionCount, 1, 'CHECK_INSPECTOR_PRIMARY: opening the branch must be the only primary detail action')
+    for (const [name, style] of [['secondary', result.secondaryNormalStyle], ['primary', result.primaryNormalStyle]]) {
+      assert.equal(style.borderStyle, 'solid', `CHECK_INSPECTOR_${name.toUpperCase()}_BORDER: normal border must be solid`)
+      assert.ok(style.borderWidth > 0, `CHECK_INSPECTOR_${name.toUpperCase()}_BORDER: normal border must be visible`)
+    }
+    for (const [name, style] of [['secondary', result.secondaryFocusStyle], ['primary', result.primaryFocusStyle]]) {
+      const visibleFocus = (style.outlineStyle !== 'none' && style.outlineWidth > 0) || style.boxShadow !== 'none'
+      assert.equal(visibleFocus, true, `CHECK_INSPECTOR_${name.toUpperCase()}_FOCUS: keyboard focus must remain visibly distinguishable (${JSON.stringify(style)})`)
+    }
+    assert.deepEqual(result.disabledOpenResult, { disabled: true, opacity: 0.4, stayedOnGraph: true }, 'CHECK_INSPECTOR_DISABLED_OPEN: locked entry action must be disabled, visibly muted, and inert')
+  }
   assert.equal(result.settingsIntentLocked, true, 'CHECK_SETTINGS_INTENT: canvas selection must not steal an explicitly opened settings tab')
   assert.ok(result.workbenchWidth > 0 && result.canvasWidth >= 360, `CHECK_LAYOUT_${result.width}: workbench must not hide the graph canvas`)
   assert.equal(result.horizontalOverflow, false, `CHECK_LAYOUT_${result.width}: page must not horizontally overflow`)
