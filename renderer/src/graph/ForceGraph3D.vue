@@ -97,7 +97,7 @@ function rebuild(): void {
     .force('charge', forceManyBody<GraphPoint3D>().strength(-80).theta(.9))
     .force('link', forceLink<GraphPoint3D, { source: string; target: string }>(props.edges.map(edge => ({ source: edge.source, target: edge.target }))).id(point => point.id).distance(34).strength(.12))
     .force('center', forceCenter(0, 0).strength(.025))
-  alpha = 1; simulation.alpha(1); dirty = true; wake()
+  alpha = 1; simulation.alpha(1); updateObjects(); updateLabels(); renderer?.render(scene, camera!); dirty = false; wake()
 }
 function rebuildEdges(): void {
   if (!simulation) return
@@ -122,7 +122,8 @@ function updateLabels(): void {
 }
 function renderFrame(): void {
   if (!renderer || !scene || !camera) return
-  if (alpha >= .002 && !action?.point) { for (let step = 0; step < 32 && alpha >= .002; step += 1) { simulation?.tick(); alpha = simulation?.alpha() ?? 0 }; dirty = true }
+  const simulationBatch = points.length > 500 ? 1 : points.length > 200 ? 2 : 8
+  if (alpha >= .002 && !action?.point) { for (let step = 0; step < simulationBatch && alpha >= .002; step += 1) { simulation?.tick(); alpha = simulation?.alpha() ?? 0 }; dirty = true }
   if (dirty || action) { updateObjects(); updateLabels(); renderer.render(scene, camera); dirty = false }
 }
 function tick(): void { frame = 0; renderFrame(); if (alpha >= .002 || action || dirty) frame = requestAnimationFrame(tick) }

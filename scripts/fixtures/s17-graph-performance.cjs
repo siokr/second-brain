@@ -55,22 +55,22 @@ async function runScenario(renderer, mode, label, count) {
     })()`)
     const x = row.rect.x + Math.floor(row.rect.width / 2), y = row.rect.y + Math.floor(row.rect.height / 2)
     win.show(); win.focus(); await wait(30)
-    const interactionStart = performance.now()
-    win.webContents.sendInputEvent({ type: 'mouseMove', x, y })
-    win.webContents.sendInputEvent({ type: 'mouseWheel', x, y, deltaX: 0, deltaY: -80, canScroll: true })
-    const directInteraction = await js(`(async()=>{const surface=document.querySelector(${JSON.stringify(mode === '2d' ? '.force-graph canvas' : mode === '3d' ? '[data-test="force-graph-3d"] canvas' : '[data-test="structure-graph"] svg')}),value=()=>{const stored=JSON.parse(localStorage.getItem('second-brain:graph-ui:v1'))||{};return ${JSON.stringify(mode)}==='3d'?stored.camera3d?.distance:${JSON.stringify(mode)}==='2d'?stored.camera?.k:Number(surface.querySelector('g')?.getAttribute('transform')?.match(/scale\\(([^)]+)/)?.[1])},before=value();surface.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,clientX:${x},clientY:${y},deltaY:-80}));await Promise.resolve();await Promise.resolve();return {before,after:value()}})()`)
-    row.interactionMs = performance.now() - interactionStart
-    await wait(100)
-    const interaction = await js(`(()=>{const surface=document.querySelector(${JSON.stringify(mode === '2d' ? '.force-graph canvas' : mode === '3d' ? '[data-test="force-graph-3d"] canvas' : '[data-test="structure-graph"] svg')}),stored=JSON.parse(localStorage.getItem('second-brain:graph-ui:v1'))||{},after=${JSON.stringify(mode)}==='3d'?stored.camera3d?.distance:${JSON.stringify(mode)}==='2d'?stored.camera?.k:Number(surface.querySelector('g')?.getAttribute('transform')?.match(/scale\\(([^)]+)/)?.[1]);return {after,durations:window.__graphFrameDurations.map(sample=>sample.duration)}})()`)
-    row.interactionChanged = Math.abs(row.beforeInteraction - interaction.after) > .0001 || Math.abs(directInteraction.before - directInteraction.after) > .0001
-    row.interactionEvidence = { before: row.beforeInteraction, after: interaction.after, direct: directInteraction }
+    const beforeInteractionPixels = (await win.webContents.capturePage(row.rect)).toBitmap()
+    await js(`(()=>{const surface=document.querySelector(${JSON.stringify(mode === '2d' ? '.force-graph canvas' : mode === '3d' ? '[data-test="force-graph-3d"] canvas' : '[data-test="structure-graph"] svg')}),value=()=>{const stored=JSON.parse(localStorage.getItem('second-brain:graph-ui:v1'))||{};return ${JSON.stringify(mode)}==='3d'?stored.camera3d?.distance:${JSON.stringify(mode)}==='2d'?stored.camera?.k:Number(surface.querySelector('g')?.getAttribute('transform')?.match(/scale\\(([^)]+)/)?.[1])},beforeFrames=window.__graphFrameDurations.length;window.__interactionResult=new Promise(resolve=>surface.addEventListener('wheel',()=>{const started=performance.now();requestAnimationFrame(()=>requestAnimationFrame(()=>resolve({duration:performance.now()-started,after:value(),graphFrameCompleted:window.__graphFrameDurations.length>beforeFrames,durations:window.__graphFrameDurations.slice(beforeFrames).map(sample=>sample.duration)})))},{once:true,capture:true}));return true})()`)
+    win.webContents.debugger.attach('1.3')
+    try { await win.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -80 }) }
+    finally { win.webContents.debugger.detach() }
+    const interaction = await js(`window.__interactionResult`)
+    row.interactionMs = interaction.duration
+    row.interactionChanged = Number.isFinite(interaction.after) && Math.abs(row.beforeInteraction - interaction.after) > .0001
+    row.interactionEvidence = { before: row.beforeInteraction, after: interaction.after, graphFrameCompleted: interaction.graphFrameCompleted, source: 'cdp-wheel-to-post-render-paint' }
     row.frameDurations = [...row.activeDurations, ...interaction.durations]
     const image = await win.webContents.capturePage(row.rect), pixels = image.toBitmap()
-    let changedPixels = 0
-    for (let index = 4; index < pixels.length; index += 4) if (pixels[index] !== pixels[0] || pixels[index + 1] !== pixels[1] || pixels[index + 2] !== pixels[2]) changedPixels += 1
+    let changedPixels = 0, interactionPixelDelta = 0
+    for (let index = 4; index < pixels.length; index += 4) { if (pixels[index] !== pixels[0] || pixels[index + 1] !== pixels[1] || pixels[index + 2] !== pixels[2]) changedPixels += 1; if (pixels[index] !== beforeInteractionPixels[index] || pixels[index + 1] !== beforeInteractionPixels[index + 1] || pixels[index + 2] !== beforeInteractionPixels[index + 2]) interactionPixelDelta += 1 }
     const memory = await js(`window.__memoryInfo()`), durations = row.frameDurations
     delete row.frameDurations; delete row.activeDurations; delete row.beforeInteraction; delete row.rect
-    return { ...row, drawnPixels: changedPixels, frameSamples: durations.length, frameP50Ms: percentile(durations, .5), frameP95Ms: percentile(durations, .95), frameMaxMs: durations.length ? Math.max(...durations) : 0, frameSource: durations.length ? 'component-raf-callback' : 'synchronous-svg', memoryBytes: memory.private * 1024, memoryScope: 'isolated-renderer-private' }
+    return { ...row, drawnPixels: changedPixels, interactionPixelDelta, frameSamples: durations.length, frameP50Ms: percentile(durations, .5), frameP95Ms: percentile(durations, .95), frameMaxMs: durations.length ? Math.max(...durations) : 0, frameSource: durations.length ? 'component-raf-callback' : 'synchronous-svg', memoryBytes: memory.private * 1024, memoryScope: 'isolated-renderer-private' }
   } catch (error) { throw new Error(`${mode}/${count}: ${error?.message || error}`) }
   finally { win.destroy(); openWindows.delete(win) }
 }

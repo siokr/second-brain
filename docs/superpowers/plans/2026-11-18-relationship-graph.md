@@ -416,7 +416,7 @@ git commit -m "feat(s17): add structural graph layouts"
 
 ### Task 8: Prove degradation, performance, and final integration ✅
 
-> 2026-11-28 Windows / Electron 回归线（仅代表当前机器）：18 个真实产品 renderer fixture 覆盖 100 / 500 / 1000 节点；均为多层 parent 树 + reference 边，边数 `N - 1 + floor(N / 2)`，硬断端点、画面和交互变化。2D / 3D 的 p50 / p95 / max 来自包装产品 `tick` RAF callback 的执行时长；SVG 明确为同步渲染；内存为隔离 Chromium renderer private bytes。1000 节点 / 1499 边时，2D ready / idle 173.7 / 1369.7ms、帧 8.8 / 11.0 / 13.1ms、内存 78,794,752 bytes；3D 为 825.2 / 902.4ms、210.7 / 216.5 / 251.8ms、100,032,512 bytes；四 SVG ready 255.4–290.9ms、interaction 7.0–7.3ms、内存 125,165,568–130,760,704 bytes。1001 节点降级仍保留 mode。四结构图 77,669 bytes，每格选中“性能夹具节点 4”并显示 inspector。
+> 2026-11-28 Windows / Electron 回归线（仅代表当前机器）：18 个真实 renderer fixture 覆盖 100 / 500 / 1000 节点多层树与 `N - 1 + floor(N / 2)` 条有效边。RAF p50 / p95 / max 测产品 `tick` callback；interaction 仅发一次 CDP wheel，计至 render 后 paint，并硬断 camera / transform / pixels；内存为隔离 renderer private bytes。1000 节点 / 1499 边：2D ready / idle 187.4 / 1360.8ms、帧 6.9 / 9.5 / 12.3ms、interaction 113.9ms；3D 328.7 / 1204.3ms、8.2 / 13.7 / 31.0ms、8.7ms。2D 帧门为 p95 ≤25ms / max ≤50ms，3D 为 ≤50 / ≤150ms。1000 为安全阈值，1001 才降级且不换 mode。四结构图 77,669 bytes，每格选中真实节点并显示 inspector。
 
 **Files:**
 - Create: `scripts/mutate-s17-graph.mjs`
