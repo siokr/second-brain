@@ -44,7 +44,11 @@ for (const result of actual) {
   assert.deepEqual(result.maintenanceDisabled, result.renderer === '3d' ? [false, false] : [true, true], 'CHECK_MAINTENANCE_DISABLED: maintenance actions must be inert when unavailable')
   assert.equal(result.maintenanceLoadingDisabled, true, 'CHECK_MAINTENANCE_LOADING_DISABLED: maintenance actions must prevent duplicate work while loading')
   assert.equal(result.clearCancelCalls, 0, 'CHECK_CLEAR_CANCEL: cancelled confirmation must not call IPC')
-  assert.equal(result.clearAcceptCalls, result.renderer === '3d' ? 1 : 0, 'CHECK_CLEAR_ACCEPT: accepted confirmation must call IPC exactly once when available')
+  assert.equal(result.clearAcceptCalls, result.renderer === '3d' ? 2 : 0, 'CHECK_CLEAR_ACCEPT: each distinct accepted confirmation must call IPC once when available')
+  if (result.renderer === '3d') {
+    assert.deepEqual(result.clearSerialized, { clearPendingDisabled: true, confirmCalls: 1, ipcCalls: 1, loadingText: '清除中…' }, 'CHECK_CLEAR_SERIALIZED: a pending clear must disable maintenance actions and ignore repeated pointer or keyboard activation')
+    assert.equal(result.clearRejectRecovered, true, 'CHECK_CLEAR_REJECT_RECOVERY: rejected clear must restore enabled maintenance actions and preserve the error banner')
+  }
   assert.equal(result.homeSelected, true, 'CHECK_TAB_KEYS: Home must focus and select the first tab')
   assert.equal(result.endSelected && result.leftSelected && result.rightSelected, true, 'CHECK_TAB_KEYS: End, Left, and Right must move focus and selection')
   if (result.inspectActions) {
@@ -71,6 +75,7 @@ for (const result of actual) {
       assert.equal(visible3dFocus, true, 'CHECK_3D_PIN_POSITION_FOCUS: position pinning must have visible focus feedback')
     }
   }
+  assert.equal(result.settingsSelectionChanged, true, 'CHECK_SETTINGS_REAL_SELECTION: the settings-intent probe must perform a real node selection and observe aria-selected change')
   assert.equal(result.settingsIntentLocked, true, 'CHECK_SETTINGS_INTENT: canvas selection must not steal an explicitly opened settings tab')
   assert.ok(result.workbenchWidth > 0 && result.canvasWidth >= 360, `CHECK_LAYOUT_${result.width}: workbench must not hide the graph canvas`)
   assert.equal(result.horizontalOverflow, false, `CHECK_LAYOUT_${result.width}: page must not horizontally overflow`)

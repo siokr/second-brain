@@ -46,6 +46,7 @@ app.whenReady().then(async () => {
       const until = async (fn, timeout = 5000) => { const end = performance.now() + timeout; while (performance.now() < end) { const value = fn(); if (value) return value; await wait(25) } return null }
       const mustUntil = async (fn, check, timeout = 5000) => { const value = await until(fn, timeout); if (!value) throw new Error(check + ': timed out waiting for required visible UI; graphLabels=' + document.querySelectorAll('[data-graph-node-id]').length + '; errors=' + JSON.stringify(window.__errors || []) + '; body=' + document.body.textContent.slice(0, 240)); return value }
       const visible = element => Boolean(element && element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden' && getComputedStyle(element).display !== 'none')
+      const selectBranchFromListbox = () => { const option = document.getElementById('graph-option-branch:b1') || document.getElementById('graph-3d-option-branch:b1'); const listbox = option?.closest('[role="listbox"]'); listbox?.focus(); listbox?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Home' })); for (let index = 1; index < Number(option?.getAttribute('aria-posinset')); index += 1) listbox?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowDown' })) }
       await mustUntil(() => document.readyState === 'complete', 'CHECK_DOCUMENT_COMPLETE')
       await mustUntil(() => { const root = document.querySelector('#app'); return visible(root) ? root : null }, 'CHECK_APP_ROOT_VISIBLE')
       const graphNav = await mustUntil(() => { const nav = document.querySelector('[data-nav="graph"]'); return visible(nav) ? nav : null }, 'CHECK_GRAPH_NAV_VISIBLE', 10000)
@@ -82,14 +83,34 @@ app.whenReady().then(async () => {
       const maintenanceFocusStyle = maintenanceButtonStyle(relayoutAction)
       const callsOf = name => window.__calls.filter(call => call[0] === name).length
       const clearCallsBefore = callsOf('graphClearPositions')
+      let confirmCalls = 0
       window.confirm = () => false
       clearAction.click()
       await wait(20)
       const clearCancelCalls = callsOf('graphClearPositions') - clearCallsBefore
       if (${renderer === '3d'}) {
-        window.confirm = () => true
+        window.__deferPosition('clear')
+        window.confirm = () => { confirmCalls += 1; return true }
         clearAction.click()
         await mustUntil(() => callsOf('graphClearPositions') === clearCallsBefore + 1, 'CHECK_CLEAR_ACCEPT_IPC')
+        const clearPendingDisabled = clearAction.disabled && relayoutAction.disabled
+        clearAction.click()
+        clearAction.focus()
+        clearAction.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }))
+        clearAction.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: 'Enter' }))
+        clearAction.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: ' ' }))
+        clearAction.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: ' ' }))
+        await wait(30)
+        window.__clearSerialized = { clearPendingDisabled, confirmCalls, ipcCalls: callsOf('graphClearPositions') - clearCallsBefore, loadingText: clearAction.textContent.trim() }
+        window.__releasePosition('clear')
+        await mustUntil(() => !clearAction.disabled, 'CHECK_CLEAR_BUSY_RELEASED')
+
+        window.__deferPosition('clear')
+        clearAction.click()
+        await mustUntil(() => callsOf('graphClearPositions') === clearCallsBefore + 2, 'CHECK_CLEAR_REJECT_IPC')
+        window.__releasePosition('clear', { throw: true })
+        await mustUntil(() => !clearAction.disabled, 'CHECK_CLEAR_REJECT_BUSY_RELEASED')
+        window.__clearRejectRecovered = !clearAction.disabled && document.body.textContent.includes('清除固定位置失败，请重试。')
       }
       const clearAcceptCalls = callsOf('graphClearPositions') - clearCallsBefore
       window.__deferGraphQuery()
@@ -117,6 +138,9 @@ app.whenReady().then(async () => {
       if (${width} === 900) {
         settingsButton?.click()
         await wait(20)
+        selectBranchFromListbox()
+        await wait(20)
+        const settingsSelectionChanged = document.querySelector('[role="option"][aria-selected="true"]')?.id.includes('branch:b1') === true
         const workspace = document.querySelector('[data-graph-workbench]')
         const canvas = document.querySelector('canvas')
         return {
@@ -125,8 +149,8 @@ app.whenReady().then(async () => {
           settingsSelected, persistedSettings,
           tabs: tabs.map(tab => ({ text: tab.textContent.trim(), tabindex: tab.tabIndex, controls: tab.getAttribute('aria-controls') })),
           panels: [...document.querySelectorAll('[role="tabpanel"]')].map(panel => panel.id),
-          groupNames, maintenanceActionNames, maintenanceBorder, maintenanceFocusStyle, maintenanceDisabled, maintenanceLoadingDisabled, clearCancelCalls, clearAcceptCalls, homeSelected, endSelected, leftSelected, rightSelected,
-          settingsIntentLocked: selected() === '显示设置',
+          groupNames, maintenanceActionNames, maintenanceBorder, maintenanceFocusStyle, maintenanceDisabled, maintenanceLoadingDisabled, clearCancelCalls, clearAcceptCalls, clearSerialized: window.__clearSerialized || null, clearRejectRecovered: window.__clearRejectRecovered || false, homeSelected, endSelected, leftSelected, rightSelected,
+          settingsIntentLocked: selected() === '显示设置', settingsSelectionChanged,
           workbenchWidth: workspace?.getBoundingClientRect().width || 0,
           canvasWidth: canvas?.getBoundingClientRect().width || 0,
           horizontalOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth
@@ -182,11 +206,15 @@ app.whenReady().then(async () => {
         opacity: disabledOpen ? parseFloat(getComputedStyle(disabledOpen).opacity) : 1,
         stayedOnGraph: navBeforeDisabledClick === 'page' && document.querySelector('[data-nav="graph"]')?.getAttribute('aria-current') === 'page'
       }
+      const selectionBeforeSettings = disabledOpen?.closest('.graph-inspector')?.textContent.includes('匿名加密条目') ? 'entry:e1' : ''
       settingsButton?.click()
       await wait(20)
-      document.querySelector('[data-graph-node-id="entry:e2"]')?.click()
+      const selectedGraphNode = () => document.querySelector('[role="option"][aria-selected="true"]')?.id || document.querySelector('[data-graph-node-id].selected')?.getAttribute('data-graph-node-id') || ''
+      selectBranchFromListbox()
       await wait(30)
       const settingsIntentLocked = selected() === '显示设置'
+      const selectedNodeAfterSettingsSelection = selectedGraphNode()
+      const settingsSelectionChanged = selectionBeforeSettings === 'entry:e1' && selectedNodeAfterSettingsSelection.includes('branch:b1')
       const workspace = document.querySelector('[data-graph-workbench]')
       const canvas = document.querySelector('canvas')
       const workspaceRect = workspace?.getBoundingClientRect()
@@ -207,6 +235,8 @@ app.whenReady().then(async () => {
         maintenanceLoadingDisabled,
         clearCancelCalls,
         clearAcceptCalls,
+        clearSerialized: window.__clearSerialized || null,
+        clearRejectRecovered: window.__clearRejectRecovered || false,
         homeSelected,
         endSelected,
         leftSelected,
@@ -222,6 +252,7 @@ app.whenReady().then(async () => {
         primaryFocusStyle,
         disabledOpenResult,
         settingsIntentLocked,
+        settingsSelectionChanged,
         workbenchWidth: workspaceRect?.width || 0,
         canvasWidth: canvasRect?.width || 0,
         horizontalOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth

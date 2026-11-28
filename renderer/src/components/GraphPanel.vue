@@ -28,6 +28,7 @@ const selectedExpanded = computed(() => state.temporaryExpanded.value.has(select
 const selectedPinned = computed(() => state.pinnedExpanded.value.has(selectedBranchId.value))
 const selectedPositionPinned = computed(() => state.selection.value?.kind === 'node' && state.positions.value.has(state.selection.value.id))
 const settingsIntent = ref(state.ui.value.workbenchTab === 'settings')
+const maintenanceBusy = ref<'relayout' | 'clear' | null>(null)
 function select(value: GraphSelection): void { state.selection.value = value }
 function selectWorkbenchTab(tab: GraphWorkbenchTab): void { state.ui.value.workbenchTab = tab; settingsIntent.value = tab === 'settings' }
 function openSettings(): void { selectWorkbenchTab('settings') }
@@ -43,7 +44,16 @@ async function pinPosition(nodeId: string, pinned: boolean): Promise<void> {
   if (pinned && !point) { state.error.value = '请先在 3D 图中移动该节点，再固定位置。'; return }
   await state.savePosition(nodeId, pinned ? point : null)
 }
-async function clearPositions(): Promise<void> { if (window.confirm('清除当前范围内全部固定位置？此操作不可撤销。')) await state.clearPositions() }
+async function relayout(): Promise<void> {
+  if (maintenanceBusy.value) return
+  maintenanceBusy.value = 'relayout'
+  try { await state.relayout() } finally { maintenanceBusy.value = null }
+}
+async function clearPositions(): Promise<void> {
+  if (maintenanceBusy.value || !window.confirm('清除当前范围内全部固定位置？此操作不可撤销。')) return
+  maintenanceBusy.value = 'clear'
+  try { await state.clearPositions() } finally { maintenanceBusy.value = null }
+}
 function searchKey(event: KeyboardEvent): void {
   if (!searchResults.value.length) return
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); searchIndex.value = (searchIndex.value + (event.key === 'ArrowDown' ? 1 : -1) + searchResults.value.length) % searchResults.value.length }
@@ -92,7 +102,7 @@ const modeOptions = [{ value: 'force', label: '力导向' }, { value: 'tree-vert
           <div class="settings-group" data-settings-group="nodes"><h4>节点</h4><label>大小<SelectField v-model="state.ui.value.nodeSize" :options="sizeOptions" aria-label="节点大小" /></label><label>样式<SelectField v-model="state.ui.value.nodeStyle" :options="nodeStyleOptions" aria-label="节点样式" /></label><label>配色<SelectField v-model="state.ui.value.theme" :options="themeOptions" aria-label="图配色" /></label></div>
           <div class="settings-group" data-settings-group="edges"><h4>连线</h4><label><input v-model="state.ui.value.showParentEdges" data-test="show-parent" type="checkbox" />父子</label><label><input v-model="state.ui.value.showReferenceEdges" data-test="show-reference" type="checkbox" />引用</label></div>
           <div class="settings-group" data-settings-group="canvas"><h4>画布</h4><label>底色<SelectField v-model="state.ui.value.appearance" :options="appearanceOptions" aria-label="画布底色" /></label><label>对比<SelectField v-model="state.ui.value.contrast" :options="contrastOptions" aria-label="画布对比度" /></label></div>
-          <div class="settings-group maintenance-actions" data-settings-group="maintenance"><h4>维护操作</h4><button type="button" class="btn-secondary" data-action="relayout" :disabled="!use3d || state.loading.value" @click="state.relayout">重新布局</button><button type="button" class="btn-danger" data-action="clear-positions" :disabled="!use3d || state.loading.value" @click="clearPositions">清除固定位置</button></div>
+          <div class="settings-group maintenance-actions" data-settings-group="maintenance"><h4>维护操作</h4><button type="button" class="btn-secondary" data-action="relayout" :disabled="!use3d || state.loading.value || maintenanceBusy !== null" @click="relayout">{{ maintenanceBusy === 'relayout' ? '布局中…' : '重新布局' }}</button><button type="button" class="btn-danger" data-action="clear-positions" :disabled="!use3d || state.loading.value || maintenanceBusy !== null" @click="clearPositions">{{ maintenanceBusy === 'clear' ? '清除中…' : '清除固定位置' }}</button></div>
         </template>
       </GraphWorkbench>
     </div>
