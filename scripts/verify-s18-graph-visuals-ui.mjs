@@ -6,31 +6,33 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
 const electron = fileURLToPath(new URL('../node_modules/electron/dist/electron.exe', import.meta.url))
-const resultDir = mkdtempSync(join(tmpdir(), 's18-graph-visuals-ui-'))
-const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE
+const resultDir = mkdtempSync(join(tmpdir(), 's18-graph-visuals-ui-')), env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE
 const results = []
 try {
   for (const renderer of ['2d', '3d', 'structures']) {
-    const resultFile = join(resultDir, `${renderer}.json`)
-    const probe = spawnSync(electron, ['scripts/fixtures/s18-graph-visuals-ui-electron.cjs', '--no-sandbox', `--renderer=${renderer}`, `--result-file=${resultFile}`], { encoding: 'utf8', timeout: 90000, env })
-    assert.equal(probe.status, 0, `CHECK_VISUAL_ELECTRON_${renderer.toUpperCase()}: ${probe.stderr || probe.stdout}`)
-    results.push(JSON.parse(readFileSync(resultFile, 'utf8')))
+    const resultFile = join(resultDir, `${renderer}.json`), probe = spawnSync(electron, ['scripts/fixtures/s18-graph-visuals-ui-electron.cjs', '--no-sandbox', `--renderer=${renderer}`, `--result-file=${resultFile}`], { encoding: 'utf8', timeout: 120000, env })
+    assert.equal(probe.status, 0, `CHECK_VISUAL_ELECTRON_${renderer.toUpperCase()}: ${probe.stderr || probe.stdout}`); results.push(JSON.parse(readFileSync(resultFile, 'utf8')))
   }
 } finally { rmSync(resultDir, { recursive: true, force: true }) }
 
-const signature = value => JSON.stringify(value)
+const signature = value => value.hash ?? JSON.stringify(value)
 for (const result of results) {
   assert.deepEqual(result.controls, { style: true, contrast: true }, `CHECK_VISUAL_CONTROLS_${result.renderer}`)
   assert.deepEqual(result.final, { mode: result.initial.mode, rendererPreference: result.initial.rendererPreference }, `CHECK_VISUAL_ORTHOGONAL_${result.renderer}`)
-  assert.equal(new Set(Object.values(result.styles).map(signature)).size, 3, `CHECK_NODE_STYLES_REAL_OUTPUT_${result.renderer}`)
+  assert.equal(new Set(Object.values(result.styles).map(signature)).size, 3, `CHECK_NODE_STYLES_REAL_OUTPUT_${result.renderer}: ${JSON.stringify(result.styles)}`)
   assert.notEqual(signature(result.balanced), signature(result.high), `CHECK_CONTRAST_REAL_OUTPUT_${result.renderer}`)
-  assert.notEqual(signature(result.selected), signature(result.selectedHome), `CHECK_SELECTION_REAL_OUTPUT_${result.renderer}`)
+  assert.ok(result.selectedNodeId, `CHECK_SELECTION_TARGET_${result.renderer}`)
+  assert.notEqual(signature(result.deselected), signature(result.selected), `CHECK_SELECTION_SAME_NODE_${result.renderer}`)
   assert.equal(result.errors.length, 0, `CHECK_VISUAL_ERRORS_${result.renderer}: ${result.errors}`)
+  const { compact, normal, large } = result.sizes, area = value => value.changed ?? value.area
+  assert.ok(area(compact) < area(normal) && area(normal) < area(large), `CHECK_SIZE_ORDER_${result.renderer.toUpperCase()}: ${JSON.stringify(result.sizes)}`)
 }
-const twoD = results.find(result => result.renderer === '2d')
-assert.ok(twoD.sizes.compact.changed < twoD.sizes.normal.changed && twoD.sizes.normal.changed < twoD.sizes.large.changed, `CHECK_SIZE_ORDER_2D: ${JSON.stringify(twoD.sizes)}`)
 const structures = results.find(result => result.renderer === 'structures')
 assert.equal(new Set(structures.styles.shape.shapes).size >= 3, true, `CHECK_STRUCTURE_SHAPES: ${JSON.stringify(structures.styles.shape)}`)
+assert.deepEqual({ before: structures.deselected.ringCount, after: structures.selected.ringCount }, { before: 0, after: 1 }, 'CHECK_STRUCTURE_SELECTION_RING: same SVG node must gain one explicit ring')
 const threeD = results.find(result => result.renderer === '3d')
-assert.ok(threeD.webglCaptureBytes > 1000, 'CHECK_WEBGL_CAPTURE: real WebGL output must be captured')
-console.log('PASS s18 graph visuals UI Electron probe', results.map(({ renderer, final }) => ({ renderer, final })))
+assert.ok(threeD.styles.constellation.width > 300 && threeD.styles.constellation.height > 300, `CHECK_WEBGL_CANVAS_CROP: ${JSON.stringify(threeD.styles.constellation)}`)
+const styleAreas = Object.values(threeD.styles).map(value => value.changed)
+assert.ok(Math.max(...styleAreas) - Math.min(...styleAreas) > 25, `CHECK_3D_STYLE_AREA: ${JSON.stringify(threeD.styles)}`)
+assert.ok(threeD.selected.changed > threeD.deselected.changed, `CHECK_3D_SELECTION_AREA: ${JSON.stringify({ deselected: threeD.deselected, selected: threeD.selected })}`)
+console.log('PASS s18 graph visuals UI Electron probe', results.map(result => ({ renderer: result.renderer, sizes: Object.fromEntries(Object.entries(result.sizes).map(([key, value]) => [key, value.changed ?? value.area])), selectedNodeId: result.selectedNodeId })))
