@@ -6,6 +6,8 @@
   "README.md": 27434,
   "scripts/verify-s12.ts": 23836,
   "renderer/src/components/VaultPanel.vue": 21534,
+  "renderer/src/graph/ForceGraph3D.vue": 21650,
   "docs/s8-crypto-options.md": 21723,
-  "scripts/verify-s82.ts": 20721
+  "scripts/verify-s82.ts": 20721,
+  "scripts/fixtures/s17-graph-ui-electron-3d.cjs": 22692
 }

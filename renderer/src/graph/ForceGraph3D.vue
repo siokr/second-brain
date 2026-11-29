@@ -51,7 +51,8 @@ let dirty = true
 let disposed = false
 let alpha = 0
 let orbit = { ...props.camera }
-let action: { mode: 'node' | 'rotate' | 'pan'; point?: GraphPoint3D; fixed?: boolean; x: number; y: number; moved: boolean } | null = null
+let action: { mode:'node'|'rotate'|'pan';point?:GraphPoint3D;label:boolean;fixed?:boolean;x:number;y:number;moved:boolean;startOrbit:GraphCamera3D;startPoint?:{x:number;y:number;z:number;fx?:number|null;fy?:number|null;fz?:number|null} } | null = null
+let lastLabelClick = { id:'', time:0 }
 const raycaster = new THREE.Raycaster()
 const pointer = new THREE.Vector2()
 const dragPlane = new THREE.Plane()
@@ -191,9 +192,9 @@ function hitNode(event: MouseEvent | PointerEvent): GraphPoint3D | undefined {
 function hitEdge(event: PointerEvent): SemanticGraphEdgeView | undefined {
   if (!lines) return undefined; aim(event); raycaster.params.Line!.threshold = 2; const hit = raycaster.intersectObject(lines, false)[0]; return hit?.index === undefined ? undefined : props.edges[Math.floor(hit.index / 2)]
 }
-function pointerDown(event: PointerEvent): void {
-  const point = hitNode(event), mode = point ? 'node' : event.button === 1 || event.shiftKey ? 'pan' : 'rotate'
-  action = { mode, point, fixed: point?.fx != null, x: event.clientX, y: event.clientY, moved: false }
+function pointerDown(event: PointerEvent, directPoint?: SemanticGraphNodeView): void {
+  const point = directPoint ? pointById.get(directPoint.id) : hitNode(event), mode = point ? 'node' : event.button === 1 || event.shiftKey ? 'pan' : 'rotate'
+  action = { mode, point, label:Boolean(directPoint), fixed: point?.fx != null, x:event.clientX, y:event.clientY, moved:false, startOrbit:{...orbit}, startPoint:point ? { x:point.x,y:point.y,z:point.z,fx:point.fx,fy:point.fy,fz:point.fz } : undefined }
   try { canvas.value?.setPointerCapture(event.pointerId) } catch {}
   if (point) { emit('select', { kind: 'node', id: point.id }); camera!.getWorldDirection(scratch); dragPlane.setFromNormalAndCoplanarPoint(scratch, new THREE.Vector3(point.x, point.y, point.z)); aim(event); const hit = new THREE.Vector3(); raycaster.ray.intersectPlane(dragPlane, hit); dragOffset.set(point.x, point.y, point.z).sub(hit); point.fx = point.x; point.fy = point.y; point.fz = point.z }
   else { const edge = hitEdge(event); emit('select', edge ? { kind: 'edge', id: edge.id } : null) }
@@ -209,6 +210,7 @@ function pointerMove(event: PointerEvent): void {
 }
 function pointerUp(event: PointerEvent): void {
   if (!action) return
+  if (action.label && action.point && !action.moved) { const now = performance.now(); emit('select',{kind:'node',id:action.point.id}); if (lastLabelClick.id === action.point.id && now - lastLabelClick.time < 400) { emit('open-node',action.point); lastLabelClick = {id:'',time:0} } else lastLabelClick = {id:action.point.id,time:now} }
   if (action.point && action.moved) emit('session-position', action.point.id, { x: action.point.x, y: action.point.y, z: action.point.z })
   else if (action.point && !action.fixed && !props.sessionPositions.has(action.point.id)) { action.point.fx = null; action.point.fy = null; action.point.fz = null }
   if (host.value && action.point && action.moved) host.value.dataset.dragFixed = String(action.point.fx != null && action.point.fy != null && action.point.fz != null)
@@ -216,6 +218,14 @@ function pointerUp(event: PointerEvent): void {
   try { canvas.value?.releasePointerCapture(event.pointerId) } catch {}
   if (canvas.value) canvas.value.style.cursor = hitNode(event) ? 'grab' : 'default'
   if (cameraChanged) emit('update:camera', { ...orbit }); dirty = true; wake()
+}
+function pointerCancel(event: PointerEvent): void {
+  if (!action) return
+  if (action.point && action.startPoint) Object.assign(action.point, action.startPoint, { vx:0,vy:0,vz:0 })
+  if (host.value) host.value.dataset.pointerCancelled = 'true'
+  orbit = { ...action.startOrbit }; updateCamera(); action = null
+  try { canvas.value?.releasePointerCapture(event.pointerId) } catch {}
+  if (canvas.value) canvas.value.style.cursor = 'default'; dirty = true; updateObjects(); updateLabels(); renderer?.render(scene!,camera!); dirty = false; wake()
 }
 function wheel(event: WheelEvent): void { event.preventDefault(); orbit.distance = Math.max(30, Math.min(900, orbit.distance * Math.exp(event.deltaY * .001))); updateCamera(); emit('update:camera', { ...orbit }); dirty = true; wake() }
 function doubleClick(event: MouseEvent): void { const point = hitNode(event); if (point) emit('open-node', point) }
@@ -234,12 +244,12 @@ onMounted(() => {
     const lineResources = createLineResources(props.contrast === 'high' ? .9 : .62, resources); lineGeometry = lineResources.geometry; lineMaterial = lineResources.material; syncResources(); lines = new THREE.LineSegments(lineGeometry, lineMaterial); scene.add(lines)
     canvas.value!.addEventListener('webglcontextlost', contextLost, false)
     reducedMotion.addEventListener('change', reducedMotionChanged)
-    observer = new ResizeObserver(resize); observer.observe(host.value!); window.addEventListener('pointerup', pointerUp); resize(); rebuild()
+    observer = new ResizeObserver(resize); observer.observe(host.value!); window.addEventListener('pointermove', pointerMove); window.addEventListener('pointerup', pointerUp); window.addEventListener('pointercancel', pointerCancel); resize(); rebuild()
   } catch (error) { emit('unavailable', `3D 初始化失败：${error instanceof Error ? error.message : '未知错误'}`) }
 })
 onBeforeUnmount(() => {
   disposed = true; cancelAnimationFrame(frame); frame = 0; simulation?.stop(); simulation = null; observer?.disconnect(); observer = null
-  window.removeEventListener('pointerup', pointerUp); canvas.value?.removeEventListener('webglcontextlost', contextLost); reducedMotion.removeEventListener('change', reducedMotionChanged)
+  window.removeEventListener('pointermove', pointerMove); window.removeEventListener('pointerup', pointerUp); window.removeEventListener('pointercancel', pointerCancel); canvas.value?.removeEventListener('webglcontextlost', contextLost); reducedMotion.removeEventListener('change', reducedMotionChanged)
   disposeSceneResources(resourceCache, lineGeometry, lineMaterial, mesh, glowMesh, resources); mesh = null; glowMesh = null; renderer?.dispose(); renderer?.forceContextLoss()
   syncResources(); if (host.value) host.value.dataset.glowActive = 'false'
   renderer = null; scene = null; camera = null; mesh = null; glowMesh = null; lines = null; points = []; pointById.clear(); labels.value = []; action = null
@@ -256,12 +266,12 @@ watch(() => [props.appearance, props.contrast], () => { updatePaletteResources()
 <template>
   <div ref="host" class="force-graph-3d" data-test="force-graph-3d">
     <div class="canvas-a11y" role="listbox" :data-node-version="nodeVersion" :aria-activedescendant="selection?.kind === 'node' ? `graph-3d-option-${selection.id}` : undefined" tabindex="0" @keydown="keydown">
-      <canvas ref="canvas" aria-hidden="true" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="pointerUp" @dblclick="doubleClick" @wheel="wheel" />
+      <canvas ref="canvas" aria-hidden="true" @pointerdown="pointerDown" @dblclick="doubleClick" @wheel="wheel" />
       <div class="sr-only">
         <span v-for="(point,index) in points" :id="`graph-3d-option-${point.id}`" :key="point.id" role="option" :aria-selected="selection?.kind === 'node' && selection.id === point.id" :aria-posinset="index+1" :aria-setsize="points.length">{{ point.locked&&point.kind==='entry'?'匿名加密条目':(point.label??point.kind) }}</span>
       </div>
     </div>
-    <button v-for="label in labels" :key="label.id" type="button" class="node-label" :class="{ selected:selection?.kind==='node'&&selection.id===label.id }" :data-graph-node-id="label.id" :style="{left:label.x+'px',top:label.y+'px'}" @click="emit('select',{kind:'node',id:label.id})" @dblclick="emit('open-node',label.node)">{{ label.text }}</button>
+    <button v-for="label in labels" :key="label.id" type="button" class="node-label" :class="{ selected:selection?.kind==='node'&&selection.id===label.id }" :data-graph-node-id="label.id" :style="{left:label.x+'px',top:label.y+'px'}" @pointerdown="pointerDown($event,label.node)" @click="$event.detail===0&&emit('select',{kind:'node',id:label.id})">{{ label.text }}</button>
   </div>
 </template>
 <style scoped src="./ForceGraph3D.css"></style>
