@@ -192,11 +192,13 @@ function hitNode(event: MouseEvent | PointerEvent): GraphPoint3D | undefined {
 function hitEdge(event: PointerEvent): SemanticGraphEdgeView | undefined {
   if (!lines) return undefined; aim(event); raycaster.params.Line!.threshold = 2; const hit = raycaster.intersectObject(lines, false)[0]; return hit?.index === undefined ? undefined : props.edges[Math.floor(hit.index / 2)]
 }
+function countLabelEvent(kind:'Select'|'Open'):void { const key=`graphLabel${kind}Count` as const, root=document.documentElement; root.dataset[key]=String(Number(root.dataset[key]||0)+1) }
+function emitSelection(value:GraphSelection,label=false):void { if(label)countLabelEvent('Select'); emit('select',value) }
 function pointerDown(event: PointerEvent, directPoint?: SemanticGraphNodeView): void {
   const point = directPoint ? pointById.get(directPoint.id) : hitNode(event), mode = point ? 'node' : event.button === 1 || event.shiftKey ? 'pan' : 'rotate'
   action = { mode, point, label:Boolean(directPoint), fixed: point?.fx != null, x:event.clientX, y:event.clientY, moved:false, startOrbit:{...orbit}, startPoint:point ? { x:point.x,y:point.y,z:point.z,fx:point.fx,fy:point.fy,fz:point.fz } : undefined }
   try { canvas.value?.setPointerCapture(event.pointerId) } catch {}
-  if (point) { emit('select', { kind: 'node', id: point.id }); camera!.getWorldDirection(scratch); dragPlane.setFromNormalAndCoplanarPoint(scratch, new THREE.Vector3(point.x, point.y, point.z)); aim(event); const hit = new THREE.Vector3(); raycaster.ray.intersectPlane(dragPlane, hit); dragOffset.set(point.x, point.y, point.z).sub(hit); point.fx = point.x; point.fy = point.y; point.fz = point.z }
+  if (point) { if (!directPoint) emitSelection({kind:'node',id:point.id}); camera!.getWorldDirection(scratch); dragPlane.setFromNormalAndCoplanarPoint(scratch, new THREE.Vector3(point.x, point.y, point.z)); aim(event); const hit = new THREE.Vector3(); raycaster.ray.intersectPlane(dragPlane, hit); dragOffset.set(point.x, point.y, point.z).sub(hit); point.fx = point.x; point.fy = point.y; point.fz = point.z }
   else { const edge = hitEdge(event); emit('select', edge ? { kind: 'edge', id: edge.id } : null) }
   wake()
 }
@@ -210,7 +212,7 @@ function pointerMove(event: PointerEvent): void {
 }
 function pointerUp(event: PointerEvent): void {
   if (!action) return
-  if (action.label && action.point && !action.moved) { const now = performance.now(); emit('select',{kind:'node',id:action.point.id}); if (lastLabelClick.id === action.point.id && now - lastLabelClick.time < 400) { emit('open-node',action.point); lastLabelClick = {id:'',time:0} } else lastLabelClick = {id:action.point.id,time:now} }
+  if (action.label && action.point && !action.moved) { const now=performance.now(); emitSelection({kind:'node',id:action.point.id},true); if (lastLabelClick.id===action.point.id&&now-lastLabelClick.time<400) { countLabelEvent('Open'); emit('open-node',action.point); lastLabelClick={id:'',time:0} } else lastLabelClick={id:action.point.id,time:now} }
   if (action.point && action.moved) emit('session-position', action.point.id, { x: action.point.x, y: action.point.y, z: action.point.z })
   else if (action.point && !action.fixed && !props.sessionPositions.has(action.point.id)) { action.point.fx = null; action.point.fy = null; action.point.fz = null }
   if (host.value && action.point && action.moved) host.value.dataset.dragFixed = String(action.point.fx != null && action.point.fy != null && action.point.fz != null)
