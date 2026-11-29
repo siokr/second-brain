@@ -34,9 +34,13 @@ const threeD = results.find(result => result.renderer === '3d')
 assert.ok(threeD.styles.constellation.width > 300 && threeD.styles.constellation.height > 300, `CHECK_WEBGL_CANVAS_CROP: ${JSON.stringify(threeD.styles.constellation)}`)
 const styleAreas = Object.values(threeD.styles).map(value => value.changed)
 assert.ok(Math.max(...styleAreas) - Math.min(...styleAreas) > 25, `CHECK_3D_STYLE_AREA: ${JSON.stringify(threeD.styles)}`)
-assert.deepEqual(threeD.resourcesAfter, threeD.resourcesBefore, `CHECK_3D_RESOURCE_CACHE: ${JSON.stringify({ before: threeD.resourcesBefore, after: threeD.resourcesAfter })}`)
-assert.ok(threeD.resourcesAfter.geometries > 0 && threeD.resourcesAfter.materials > 0, `CHECK_3D_RESOURCE_INSTRUMENTATION: ${JSON.stringify(threeD.resourcesAfter)}`)
-assert.deepEqual(threeD.resourcesUnmount, { geometries: 0, materials: 0, glow: 'false' }, `CHECK_3D_RESOURCE_CLEANUP: ${JSON.stringify(threeD.resourcesUnmount)}`)
+const active = resources => Object.fromEntries(Object.entries(resources).filter(([key]) => key !== 'glow').map(([key, value]) => [key, value.active]))
+assert.deepEqual(active(threeD.resourcesAfter), active(threeD.resourcesBefore), `CHECK_3D_RESOURCE_CACHE: ${JSON.stringify({ before: threeD.resourcesBefore, after: threeD.resourcesAfter })}`)
+assert.deepEqual(active(threeD.resourcesAfter), { geometries: 4, materials: 4, instances: 2 }, `CHECK_3D_RESOURCE_INSTRUMENTATION: ${JSON.stringify(threeD.resourcesAfter)}`)
+assert.ok(threeD.growthResources.every(item => JSON.stringify(active(item.resources)) === JSON.stringify(active(threeD.resourcesAfter))), `CHECK_3D_INSTANCE_CAPACITY_ACTIVE: ${JSON.stringify(threeD.growthResources)}`)
+assert.ok(threeD.growthResources.every((item, index) => item.resources.instances.created === threeD.resourcesAfter.instances.created + (index + 1) * 2 && item.resources.instances.disposed === threeD.resourcesAfter.instances.disposed + (index + 1) * 2), `CHECK_3D_INSTANCE_CAPACITY_DISPOSE: ${JSON.stringify(threeD.growthResources)}`)
+assert.deepEqual(active(threeD.resourcesUnmount), { geometries: 0, materials: 0, instances: 0 }, `CHECK_3D_RESOURCE_CLEANUP: ${JSON.stringify(threeD.resourcesUnmount)}`)
+assert.equal(threeD.resourcesUnmount.glow, 'false', `CHECK_3D_GLOW_CLEANUP: ${JSON.stringify(threeD.resourcesUnmount)}`)
 assert.notDeepEqual(threeD.balanced.sampled[0].rgb, threeD.balanced.sampled[1].rgb, `CHECK_3D_EDGE_SEMANTICS: ${JSON.stringify(threeD.balanced.sampled)}`)
 assert.ok(threeD.balanced.sampled.every(sample => sample.delta > 30) && threeD.high.sampled.every(sample => sample.delta > 30), `CHECK_3D_EDGE_SAMPLES_VISIBLE: ${JSON.stringify({ balanced: threeD.balanced.sampled, high: threeD.high.sampled })}`)
 assert.notDeepEqual(threeD.balanced.sampled, threeD.high.sampled, `CHECK_3D_EDGE_CONTRAST: ${JSON.stringify({ balanced: threeD.balanced.sampled, high: threeD.high.sampled })}`)
@@ -44,5 +48,5 @@ assert.ok(threeD.selected.changed > threeD.deselected.changed, `CHECK_3D_SELECTI
 console.log('PASS s18 graph visuals UI Electron probe', JSON.stringify({
   renderers: results.map(result => ({ renderer: result.renderer, sizes: Object.fromEntries(Object.entries(result.sizes).map(([key, value]) => [key, value.changed ?? value.area])), selectedNodeId: result.selectedNodeId })),
   webglEdges: { balanced: threeD.balanced.sampled, high: threeD.high.sampled },
-  webglResources: { before: threeD.resourcesBefore, after: threeD.resourcesAfter, unmount: threeD.resourcesUnmount }
+  webglResources: { before: threeD.resourcesBefore, after: threeD.resourcesAfter, growth: threeD.growthResources, unmount: threeD.resourcesUnmount }
 }, null, 2))
