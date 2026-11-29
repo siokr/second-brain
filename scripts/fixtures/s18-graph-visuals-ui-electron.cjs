@@ -6,7 +6,7 @@ const renderer = process.argv.find(arg => arg.startsWith('--renderer='))?.split(
 const resultFile = process.argv.find(arg => arg.startsWith('--result-file='))?.slice('--result-file='.length)
 app.commandLine.appendSwitch('force-device-scale-factor', '1')
 
-function bitmapStats(image) {
+function bitmapStats(image, samples = []) {
   const { width, height } = image.getSize(), pixels = image.getBitmap(), background = [pixels[0], pixels[1], pixels[2]]
   let hash = 2166136261, changed = 0, minX = width, minY = height, maxX = -1, maxY = -1
   for (let y = 0, offset = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, offset += 4) {
@@ -14,7 +14,15 @@ function bitmapStats(image) {
     hash = Math.imul(hash ^ (r + g * 3 + b * 7), 16777619)
     if (Math.abs(b - background[0]) + Math.abs(g - background[1]) + Math.abs(r - background[2]) > 30) { changed += 1; minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y) }
   }
-  return { hash: hash >>> 0, changed, background, bounds: changed ? { width: maxX - minX + 1, height: maxY - minY + 1 } : { width: 0, height: 0 }, width, height }
+  const sampled = samples.map(point => {
+    let best = { delta: -1, rgb: background.slice().reverse() }
+    for (let y = Math.max(0, Math.round(point.y) - 7); y <= Math.min(height - 1, Math.round(point.y) + 7); y += 1) for (let x = Math.max(0, Math.round(point.x) - 7); x <= Math.min(width - 1, Math.round(point.x) + 7); x += 1) {
+      const offset = (y * width + x) * 4, b = pixels[offset], g = pixels[offset + 1], r = pixels[offset + 2], delta = Math.abs(b - background[0]) + Math.abs(g - background[1]) + Math.abs(r - background[2])
+      if (delta > best.delta) best = { delta, rgb: [r, g, b] }
+    }
+    return best
+  })
+  return { hash: hash >>> 0, changed, background, sampled, bounds: changed ? { width: maxX - minX + 1, height: maxY - minY + 1 } : { width: 0, height: 0 }, width, height }
 }
 
 app.whenReady().then(async () => {
@@ -31,7 +39,7 @@ app.whenReady().then(async () => {
     const svgStats=()=>{const svg=document.querySelector('[data-test="structure-graph"] svg');if(!svg)return null;const marks=[...svg.querySelectorAll('.node-mark')],area=marks.reduce((sum,el)=>sum+(el.tagName==='circle'?Math.PI*Number(el.getAttribute('r'))**2:el.tagName==='rect'?Number(el.getAttribute('width'))*Number(el.getAttribute('height')):polygonArea(el.getAttribute('points'))),0);return {hash:[...svg.querySelectorAll('.node-mark,.edge,.selection-ring')].map(el=>el.outerHTML).join(''),area,ringCount:svg.querySelectorAll('.selection-ring').length,shapes:marks.map(el=>el.tagName+':'+(el.getAttribute('points')||el.getAttribute('r')||el.getAttribute('width')))}};
     const snapshot=()=>canvasStats()||svgStats();
     ${renderer === 'structures' ? "await choose('图布局','纵向树');await until(()=>document.querySelector('[data-test=\"structure-graph\"]'));document.querySelector('[data-graph-node-id=\"branch:b1\"]')?.dispatchEvent(new MouseEvent('click',{bubbles:true}));await wait(60);[...document.querySelectorAll('button')].find(button=>button.textContent.includes('临时展开'))?.click();await until(()=>document.querySelector('[data-graph-node-id=\"entry:e1\"]'));" : ''}
-    if('${renderer}'==='3d'){document.querySelectorAll('.node-label').forEach(label=>label.style.visibility='hidden');await wait(1200);return {renderer:'3d',initial:{mode:ui().mode,rendererPreference:ui().rendererPreference},controls:{style:Boolean(document.querySelector('[aria-label="节点外观"]')),contrast:Boolean(document.querySelector('[aria-label="画布对比度"]'))},errors:window.__errors}}
+    if('${renderer}'==='3d'){document.querySelector('[data-graph-node-id="branch:b1"]')?.click();await wait(60);[...document.querySelectorAll('button')].find(button=>button.textContent.includes('临时展开'))?.click();await until(()=>document.querySelector('[data-graph-node-id="entry:e1"]'));await wait(1200);const point=id=>{const label=document.querySelector('[data-graph-node-id="'+id+'"]');return {x:parseFloat(label.style.left),y:parseFloat(label.style.top)}};const role=point('role:r1'),branch=point('branch:b1'),entry=point('entry:e1');document.querySelectorAll('.node-label').forEach(label=>label.style.visibility='hidden');const host=document.querySelector('[data-test="force-graph-3d"]');return {renderer:'3d',initial:{mode:ui().mode,rendererPreference:ui().rendererPreference},edgeMidpoints:[{x:(role.x+branch.x)/2,y:(role.y+branch.y)/2},{x:(entry.x+branch.x)/2,y:(entry.y+branch.y)/2}],resourcesBefore:{geometries:Number(host.dataset.activeGeometries),materials:Number(host.dataset.activeMaterials)},controls:{style:Boolean(document.querySelector('[aria-label="节点外观"]')),contrast:Boolean(document.querySelector('[aria-label="画布对比度"]'))},errors:window.__errors}}
     const initial={mode:ui().mode,rendererPreference:ui().rendererPreference,view:snapshot()},styles={};
     for(const [key,label] of [['constellation','星座微光'],['outline','清晰轮廓'],['shape','类型形状']]){await choose('节点外观',label);styles[key]=snapshot()}
     const sizes={};for(const [key,label] of [['compact','紧凑'],['normal','标准'],['large','大']]){await choose('节点大小',label);sizes[key]=snapshot()}
@@ -43,14 +51,18 @@ app.whenReady().then(async () => {
   if (renderer === '3d') {
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
     const canvasRect = async () => win.webContents.executeJavaScript(`(()=>{document.querySelectorAll('.node-label').forEach(label=>label.style.visibility='hidden');const r=document.querySelector('[data-test="force-graph-3d"] canvas').getBoundingClientRect();return {x:Math.floor(r.x),y:Math.floor(r.y),width:Math.ceil(r.width),height:Math.ceil(r.height)}})()`)
-    const captureCanvas = async () => bitmapStats(await win.webContents.capturePage(await canvasRect()))
+    const currentEdgeMidpoints = async () => win.webContents.executeJavaScript(`(()=>{const point=id=>{const label=document.querySelector('[data-graph-node-id="'+id+'"]');return {x:parseFloat(label.style.left),y:parseFloat(label.style.top)}},role=point('role:r1'),branch=point('branch:b1'),entry=point('entry:e1');return [{x:(role.x+branch.x)/2,y:(role.y+branch.y)/2},{x:(entry.x+branch.x)/2,y:(entry.y+branch.y)/2}]})()`)
+    const captureCanvas = async () => bitmapStats(await win.webContents.capturePage(await canvasRect()), await currentEdgeMidpoints())
     const chooseCapture = async (label, text, delay = 700) => { await win.webContents.executeJavaScript(`window.__visualChoose('${label}','${text}',${delay})`); return captureCanvas() }
     result.styles = { constellation: await chooseCapture('节点外观', '星座微光'), outline: await chooseCapture('节点外观', '清晰轮廓'), shape: await chooseCapture('节点外观', '类型形状') }
     result.sizes = { compact: await chooseCapture('节点大小', '紧凑', 1000), normal: await chooseCapture('节点大小', '标准', 1000), large: await chooseCapture('节点大小', '大', 1000) }
     result.balanced = await chooseCapture('画布对比度', '均衡'); result.high = await chooseCapture('画布对比度', '高对比')
+    for (let index = 0; index < 3; index += 1) { await chooseCapture('节点外观', '星座微光'); await chooseCapture('节点外观', '清晰轮廓'); await chooseCapture('画布对比度', '均衡'); await chooseCapture('画布对比度', '高对比') }
+    result.resourcesAfter = await win.webContents.executeJavaScript(`(()=>{const host=document.querySelector('[data-test="force-graph-3d"]');return {geometries:Number(host.dataset.activeGeometries),materials:Number(host.dataset.activeMaterials)}})()`)
     await win.webContents.executeJavaScript(`(()=>{const canvas=document.querySelector('[data-test="force-graph-3d"] canvas'),r=canvas.getBoundingClientRect();canvas.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:92,clientX:r.left+2,clientY:r.top+2}));canvas.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:92,clientX:r.left+2,clientY:r.top+2}))})()`); await wait(200); result.deselected = await captureCanvas()
     await win.webContents.executeJavaScript(`(()=>{const listbox=document.querySelector('.canvas-a11y[role="listbox"]');listbox.focus();listbox.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'Home'}))})()`); await wait(250); result.selectedNodeId = await win.webContents.executeJavaScript(`document.querySelector('.canvas-a11y[role="listbox"]').getAttribute('aria-activedescendant')`); result.selected = await captureCanvas()
     result.final = await win.webContents.executeJavaScript(`(()=>{const ui=JSON.parse(localStorage.getItem('second-brain:graph-ui:v1'));return {mode:ui.mode,rendererPreference:ui.rendererPreference}})()`)
+    result.resourcesUnmount = await win.webContents.executeJavaScript(`(async()=>{const wait=ms=>new Promise(r=>setTimeout(r,ms)),host=document.querySelector('[data-test="force-graph-3d"]');document.querySelector('[data-nav="memory"]').click();await wait(300);return {geometries:Number(host.dataset.activeGeometries),materials:Number(host.dataset.activeMaterials),glow:host.dataset.glowActive}})()`)
   }
   writeFileSync(resultFile, JSON.stringify(result)); win.destroy(); process.exit(0)
 }).catch(error => { console.error(error); app.exit(1) })

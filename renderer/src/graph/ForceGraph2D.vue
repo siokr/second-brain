@@ -201,9 +201,10 @@ function keydown(event: KeyboardEvent): void {
   else return
   const point = points[activeIndex.value]!; emit('select', { kind: 'node', id: point.id }); event.preventDefault(); lastLabels = 0; draw()
 }
+function reducedMotionChanged(): void { draw() }
 
-onMounted(() => { context = canvas.value?.getContext('2d', { alpha: false }) ?? null; observer = new ResizeObserver(resize); if (host.value) observer.observe(host.value); window.addEventListener('pointerup', pointerUp); window.addEventListener('resize', resize); resize(); rebuild() })
-onBeforeUnmount(() => { observer?.disconnect(); observer = null; cancelAnimationFrame(frame); frame = 0; simulation?.stop(); simulation = null; window.removeEventListener('pointerup', pointerUp); window.removeEventListener('resize', resize); context = null; action = null; points = []; pointById.clear(); labelPositions.value = [] })
+onMounted(() => { context = canvas.value?.getContext('2d', { alpha: false }) ?? null; observer = new ResizeObserver(resize); if (host.value) observer.observe(host.value); reducedMotion.addEventListener('change', reducedMotionChanged); window.addEventListener('pointerup', pointerUp); window.addEventListener('resize', resize); resize(); rebuild() })
+onBeforeUnmount(() => { observer?.disconnect(); observer = null; cancelAnimationFrame(frame); frame = 0; simulation?.stop(); simulation = null; reducedMotion.removeEventListener('change', reducedMotionChanged); window.removeEventListener('pointerup', pointerUp); window.removeEventListener('resize', resize); context = null; action = null; points = []; pointById.clear(); labelPositions.value = [] })
 watch(() => props.nodes, rebuild, { deep: false })
 watch(() => props.edges, () => { alpha = Math.max(alpha, .08); wake() }, { deep: false })
 watch(() => props.selection, draw, { deep: true })

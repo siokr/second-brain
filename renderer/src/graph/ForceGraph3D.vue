@@ -5,6 +5,7 @@ import { forceCenter, forceLink, forceManyBody, forceSimulation, type Simulation
 import type { SemanticGraphEdgeView, SemanticGraphNodeView } from '@shared/graph-semantic'
 import type { GraphAppearance, GraphCamera3D, GraphContrast, GraphNodeSize, GraphNodeStyle, GraphPoint3D, GraphSelection, GraphTheme } from './types'
 import { graphPalette, nodeRadiusPx } from './graphVisuals'
+import { createGraph3DResourceCache, disposeGraph3DResourceCache, graphNodeColor, type Graph3DResourceCache } from './graphThreeVisuals'
 import { useGraphA11y } from './useGraphA11y'
 
 const props = defineProps<{
@@ -40,15 +41,16 @@ let camera: THREE.PerspectiveCamera | null = null
 let mesh: THREE.InstancedMesh | null = null
 let glowMesh: THREE.InstancedMesh | null = null
 let lines: THREE.LineSegments | null = null
-let geometry: THREE.BufferGeometry | null = null
-let material: THREE.MeshBasicMaterial | null = null
-let glowMaterial: THREE.MeshBasicMaterial | null = null
+let visualResources: Graph3DResourceCache | null = null
 let lineGeometry: THREE.BufferGeometry | null = null
 let lineMaterial: THREE.LineBasicMaterial | null = null
 let observer: ResizeObserver | null = null
 let simulation: Simulation<GraphPoint3D, undefined> | null = null
 let points: GraphPoint3D[] = []
 let pointById = new Map<string, GraphPoint3D>()
+let pointColors: THREE.Color[] = []
+let edgePositions = new Float32Array(0)
+let edgeColors = new Float32Array(0)
 let frame = 0
 let dirty = true
 let disposed = false
@@ -66,32 +68,33 @@ const positionVector = new THREE.Vector3()
 const rotation = new THREE.Quaternion()
 const shapeRotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, Math.PI / 4))
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+const parentEdgeColor = new THREE.Color()
+const referenceEdgeColor = new THREE.Color()
+const selectionEdgeColor = new THREE.Color()
 
-function colorOf(node: GraphPoint3D): THREE.Color {
-  if (node.locked) return new THREE.Color('#737782')
-  if (props.theme === 'kind') return new THREE.Color(node.kind === 'role' ? '#e8b44c' : node.kind === 'branch' ? '#67a7f5' : '#65c997')
-  if (node.kind === 'role' && node.color) return new THREE.Color(node.color)
-  const hue = [...node.roleId].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 360
-  return new THREE.Color().setHSL(hue / 360, .58, .58)
-}
 function nodeRadius(): number { return nodeRadiusPx(props.nodeSize) * .68 }
-function rebuildMesh(): void {
+function updatePaletteResources(): void {
+  const palette = graphPalette(props.appearance, props.contrast)
+  parentEdgeColor.set(palette.parentEdge); referenceEdgeColor.set(palette.referenceEdge); selectionEdgeColor.set(palette.selectionRing)
+  visualResources?.glow.color.set(palette.selectionRing); if (visualResources) visualResources.glow.opacity = props.contrast === 'high' ? .12 : .08
+  if (scene) scene.background = new THREE.Color(palette.canvas)
+}
+function ensureMeshes(): void {
   if (!scene) return
-  if (mesh) scene.remove(mesh)
-  if (glowMesh) scene.remove(glowMesh)
-  geometry?.dispose(); material?.dispose(); glowMaterial?.dispose()
-  const nextGeometry = props.nodeStyle === 'shape'
-    ? new THREE.BoxGeometry(1.55, 1.55, 1.55)
-    : new THREE.SphereGeometry(1, props.degraded ? 6 : 12, props.degraded ? 4 : 8)
-  geometry = nextGeometry
-  material = new THREE.MeshBasicMaterial({ vertexColors: true, wireframe: props.nodeStyle === 'outline' })
-  mesh = new THREE.InstancedMesh(nextGeometry, material, Math.max(1, points.length))
-  mesh.count = points.length; mesh.userData.kind = 'nodes'; scene.add(mesh)
-  glowMesh = null
-  if (props.nodeStyle === 'constellation' && !props.degraded && !reducedMotion.matches) {
-    glowMaterial = new THREE.MeshBasicMaterial({ color: graphPalette(props.appearance, props.contrast).selectionRing, transparent: true, opacity: props.contrast === 'high' ? .12 : .08, depthWrite: false })
-    glowMesh = new THREE.InstancedMesh(nextGeometry, glowMaterial, Math.max(1, points.length)); glowMesh.count = points.length; glowMesh.raycast = () => undefined; scene.add(glowMesh)
+  const geometry = props.nodeStyle === 'shape' ? visualResources!.shape : props.degraded ? visualResources!.degradedSphere : visualResources!.sphere
+  const material = props.nodeStyle === 'outline' ? visualResources!.outline : visualResources!.solid
+  const capacity = Math.max(1, points.length)
+  if (!mesh || mesh.instanceMatrix.count < capacity) {
+    if (mesh) scene.remove(mesh)
+    mesh = new THREE.InstancedMesh(geometry, material, capacity); mesh.userData.kind = 'nodes'; scene.add(mesh)
   }
+  mesh.geometry = geometry; mesh.material = material; mesh.count = points.length
+  if (!glowMesh || glowMesh.instanceMatrix.count < capacity) {
+    if (glowMesh) scene.remove(glowMesh)
+    glowMesh = new THREE.InstancedMesh(visualResources!.sphere, visualResources!.glow, capacity); glowMesh.raycast = () => undefined; scene.add(glowMesh)
+  }
+  glowMesh.count = points.length; glowMesh.visible = props.nodeStyle === 'constellation' && !props.degraded && !reducedMotion.matches
+  if (host.value) { host.value.dataset.activeGeometries = '3'; host.value.dataset.activeMaterials = '3'; host.value.dataset.glowActive = String(glowMesh.visible) }
 }
 function updateCamera(): void {
   if (!camera) return
@@ -112,9 +115,10 @@ function rebuild(): void {
     return point
   })
   pointById = new Map(points.map(point => [point.id, point]))
+  pointColors = points.map(point => graphNodeColor(point, props.theme))
   graphA11y.sync(points, props.selection); nodeVersion.value += 1
   points.forEach(point => emit('position', point.id, { x: point.x, y: point.y, z: point.z }))
-  rebuildMesh()
+  ensureMeshes()
   simulation?.stop()
   simulation = forceSimulation(points, 3).stop().alphaDecay(.08)
     .force('charge', forceManyBody<GraphPoint3D>().strength(-80).theta(.9))
@@ -138,14 +142,28 @@ function updateObjects(): void {
       else if (point.kind === 'entry') scaleVector.set(size * 1.12, size * .72, size * .5)
     }
     positionVector.set(point.x, point.y, point.z); matrix.compose(positionVector, rotation, scaleVector)
-    mesh!.setMatrixAt(index, matrix); mesh!.setColorAt(index, colorOf(point))
+    mesh!.setMatrixAt(index, matrix); mesh!.setColorAt(index, pointColors[index]!)
     if (glowMesh) { scaleVector.multiplyScalar(selected ? 1.26 : 1.55); matrix.compose(positionVector, rotation, scaleVector); glowMesh.setMatrixAt(index, matrix) }
   })
   mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
   if (glowMesh) glowMesh.instanceMatrix.needsUpdate = true
-  const vertices: number[] = []
-  for (const edge of props.edges) { const a = pointById.get(edge.source), b = pointById.get(edge.target); if (a && b) vertices.push(a.x, a.y, a.z, b.x, b.y, b.z) }
-  lineGeometry?.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3)); lineGeometry?.computeBoundingSphere()
+  const required = props.edges.length * 6
+  if (edgePositions.length < required) {
+    edgePositions = new Float32Array(required); edgeColors = new Float32Array(required)
+    lineGeometry?.setAttribute('position', new THREE.BufferAttribute(edgePositions, 3)); lineGeometry?.setAttribute('color', new THREE.BufferAttribute(edgeColors, 3))
+  }
+  let offset = 0
+  for (const edge of props.edges) {
+    const a = pointById.get(edge.source), b = pointById.get(edge.target); if (!a || !b) continue
+    edgePositions[offset] = a.x; edgePositions[offset + 1] = a.y; edgePositions[offset + 2] = a.z; edgePositions[offset + 3] = b.x; edgePositions[offset + 4] = b.y; edgePositions[offset + 5] = b.z
+    const selected = props.selection?.kind === 'edge' && props.selection.id === edge.id
+    const color = selected ? selectionEdgeColor : edge.kind === 'reference' ? referenceEdgeColor : parentEdgeColor
+    edgeColors[offset] = color.r; edgeColors[offset + 1] = color.g; edgeColors[offset + 2] = color.b; edgeColors[offset + 3] = color.r; edgeColors[offset + 4] = color.g; edgeColors[offset + 5] = color.b; offset += 6
+  }
+  lineGeometry?.setDrawRange(0, offset / 3)
+  const positionAttribute = lineGeometry?.getAttribute('position'), colorAttribute = lineGeometry?.getAttribute('color')
+  if (positionAttribute) positionAttribute.needsUpdate = true; if (colorAttribute) colorAttribute.needsUpdate = true
+  lineGeometry?.computeBoundingSphere()
 }
 function updateLabels(): void {
   if (!camera || !host.value) return
@@ -204,6 +222,7 @@ function wheel(event: WheelEvent): void { event.preventDefault(); orbit.distance
 function doubleClick(event: MouseEvent): void { const point = hitNode(event); if (point) emit('open-node', point) }
 function keydown(event: KeyboardEvent): void { graphA11y.keydown(event, points, id => emit('select', { kind: 'node', id }), point => emit('open-node', point)) }
 function contextLost(event: Event): void { event.preventDefault(); emit('unavailable', 'WebGL 上下文已丢失，已降级到 2D') }
+function reducedMotionChanged(): void { ensureMeshes(); dirty = true; wake() }
 
 onMounted(() => {
   try {
@@ -211,24 +230,28 @@ onMounted(() => {
     scene = new THREE.Scene(); scene.background = new THREE.Color(visualPalette.canvas)
     camera = new THREE.PerspectiveCamera(50, 1, .1, 3000); updateCamera()
     renderer = new THREE.WebGLRenderer({ canvas: canvas.value!, antialias: true, alpha: false })
-    lineGeometry = new THREE.BufferGeometry(); lineMaterial = new THREE.LineBasicMaterial({ color: visualPalette.parentEdge, transparent: true, opacity: props.contrast === 'high' ? .9 : .62 }); lines = new THREE.LineSegments(lineGeometry, lineMaterial); scene.add(lines)
+    visualResources = createGraph3DResourceCache()
+    updatePaletteResources()
+    lineGeometry = new THREE.BufferGeometry(); lineMaterial = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: props.contrast === 'high' ? .9 : .62 }); lines = new THREE.LineSegments(lineGeometry, lineMaterial); scene.add(lines)
     canvas.value!.addEventListener('webglcontextlost', contextLost, false)
+    reducedMotion.addEventListener('change', reducedMotionChanged)
     observer = new ResizeObserver(resize); observer.observe(host.value!); window.addEventListener('pointerup', pointerUp); resize(); rebuild()
   } catch (error) { emit('unavailable', `3D 初始化失败：${error instanceof Error ? error.message : '未知错误'}`) }
 })
 onBeforeUnmount(() => {
   disposed = true; cancelAnimationFrame(frame); frame = 0; simulation?.stop(); simulation = null; observer?.disconnect(); observer = null
-  window.removeEventListener('pointerup', pointerUp); canvas.value?.removeEventListener('webglcontextlost', contextLost)
-  geometry?.dispose(); material?.dispose(); glowMaterial?.dispose(); lineGeometry?.dispose(); lineMaterial?.dispose(); renderer?.dispose(); renderer?.forceContextLoss()
+  window.removeEventListener('pointerup', pointerUp); canvas.value?.removeEventListener('webglcontextlost', contextLost); reducedMotion.removeEventListener('change', reducedMotionChanged)
+  disposeGraph3DResourceCache(visualResources); lineGeometry?.dispose(); lineMaterial?.dispose(); renderer?.dispose(); renderer?.forceContextLoss()
+  if (host.value) { host.value.dataset.activeGeometries = '0'; host.value.dataset.activeMaterials = '0'; host.value.dataset.glowActive = 'false' }
   renderer = null; scene = null; camera = null; mesh = null; glowMesh = null; lines = null; points = []; pointById.clear(); labels.value = []; action = null
 })
 watch(() => [props.nodes, props.positions, props.layoutVersion], rebuild, { deep: false })
 watch(() => props.edges, rebuildEdges, { deep: false })
-watch(() => [props.nodeSize, props.theme], () => { alpha = Math.max(alpha, .12); dirty = true; wake() }, { deep: true })
-watch(() => props.nodeStyle, () => { rebuildMesh(); dirty = true; wake() })
+watch(() => [props.nodeSize, props.theme], () => { pointColors = points.map(point => graphNodeColor(point, props.theme)); alpha = Math.max(alpha, .12); dirty = true; wake() }, { deep: true })
+watch(() => props.nodeStyle, () => { ensureMeshes(); dirty = true; wake() })
 watch(() => props.selection, () => { graphA11y.sync(points, props.selection); dirty = true; wake() }, { deep: true })
 watch(() => props.camera, value => { orbit = { ...value }; updateCamera(); dirty = true; wake() }, { deep: true })
-watch(() => [props.appearance, props.contrast], () => { const visualPalette = graphPalette(props.appearance, props.contrast); if (scene) scene.background = new THREE.Color(visualPalette.canvas); lineMaterial?.color.set(visualPalette.parentEdge); if (lineMaterial) lineMaterial.opacity = props.contrast === 'high' ? .9 : .62; rebuildMesh(); dirty = true; wake() })
+watch(() => [props.appearance, props.contrast], () => { updatePaletteResources(); if (lineMaterial) lineMaterial.opacity = props.contrast === 'high' ? .9 : .62; ensureMeshes(); dirty = true; wake() })
 </script>
 
 <template>
