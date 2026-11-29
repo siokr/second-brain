@@ -2,13 +2,16 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { forceCenter, forceLink, forceManyBody, forceSimulation, type Simulation } from 'd3-force-3d'
 import type { SemanticGraphEdgeView, SemanticGraphNodeView } from '@shared/graph-semantic'
-import type { GraphAppearance, GraphCamera, GraphNodeSize, GraphPoint, GraphSelection, GraphTheme } from './types'
+import type { GraphAppearance, GraphCamera, GraphContrast, GraphNodeSize, GraphNodeStyle, GraphPoint, GraphSelection, GraphTheme } from './types'
+import { graphPalette, nodeHitRadiusPx, nodeRadiusPx } from './graphVisuals'
 
 const props = defineProps<{
   nodes: SemanticGraphNodeView[]
   edges: SemanticGraphEdgeView[]
   selection: GraphSelection
   nodeSize: GraphNodeSize
+  nodeStyle: GraphNodeStyle
+  contrast: GraphContrast
   theme: GraphTheme
   camera: GraphCamera
   appearance: GraphAppearance
@@ -36,7 +39,15 @@ let action: { mode: 'node' | 'pan'; point?: GraphPoint; x: number; y: number; mo
 let simulation: Simulation<GraphPoint, undefined> | null = null
 let backingDpr = 0
 let lastLabels = 0
-const radius = (): number => props.nodeSize === 'compact' ? 5 : props.nodeSize === 'large' ? 10 : 7
+const radius = (): number => nodeRadiusPx(props.nodeSize)
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+
+function nodePath(ctx: CanvasRenderingContext2D, point: GraphPoint, r: number): void {
+  ctx.beginPath()
+  if (props.nodeStyle !== 'shape' || point.kind === 'role') { ctx.arc(point.x, point.y, r, 0, Math.PI * 2); return }
+  if (point.kind === 'branch') { ctx.moveTo(point.x, point.y - r * 1.18); ctx.lineTo(point.x + r * 1.18, point.y); ctx.lineTo(point.x, point.y + r * 1.18); ctx.lineTo(point.x - r * 1.18, point.y); ctx.closePath(); return }
+  ctx.rect(point.x - r, point.y - r * .78, r * 2, r * 1.56)
+}
 
 function rebuild(): void {
   const old = new Map(points.map((point) => [point.id, point]))
@@ -80,22 +91,30 @@ function draw(): void {
   if (dpr !== backingDpr) { resize(); return }
   const width = el.width / dpr, height = el.height / dpr
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, width, height)
-  ctx.fillStyle = props.appearance === 'paper' ? '#f4f0e6' : (getComputedStyle(el).getPropertyValue('--bg') || '#111318'); ctx.fillRect(0, 0, width, height)
+  const visualPalette = graphPalette(props.appearance, props.contrast)
+  ctx.fillStyle = visualPalette.canvas; ctx.fillRect(0, 0, width, height)
   ctx.save(); ctx.translate(transform.x, transform.y); ctx.scale(transform.k, transform.k)
   for (const edge of props.edges) {
     const a = pointById.get(edge.source), b = pointById.get(edge.target); if (!a || !b) continue
     const selected = props.selection?.kind === 'edge' && props.selection.id === edge.id
     ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y)
-    ctx.strokeStyle = selected ? (props.appearance === 'paper' ? '#17191f' : '#ffffff') : edge.kind === 'parent' ? '#687080' : '#8064c8'
-    ctx.globalAlpha = selected ? 1 : .62; ctx.lineWidth = (selected ? 3 : edge.kind === 'parent' ? 1 : 1 + (edge.weight ?? .5) * 2) / transform.k
+    ctx.strokeStyle = selected ? visualPalette.selectionRing : edge.kind === 'parent' ? visualPalette.parentEdge : visualPalette.referenceEdge
+    ctx.globalAlpha = selected ? 1 : props.contrast === 'high' ? .9 : .62; ctx.lineWidth = (selected ? 3 : edge.kind === 'parent' ? 1 : 1 + (edge.weight ?? .5) * 2) / transform.k
     ctx.setLineDash(edge.kind === 'reference' ? [5 / transform.k, 4 / transform.k] : []); ctx.stroke()
   }
   ctx.setLineDash([]); ctx.globalAlpha = 1
   for (const point of points) {
     const selected = props.selection?.kind === 'node' && props.selection.id === point.id
-    ctx.beginPath(); ctx.arc(point.x, point.y, (radius() + (selected ? 3 : 0)) / transform.k, 0, Math.PI * 2)
-    ctx.fillStyle = palette(point); ctx.fill()
-    if (selected) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 / transform.k; ctx.stroke() }
+    const baseRadius = radius() / transform.k, drawRadius = baseRadius * (selected ? 1.35 : 1)
+    nodePath(ctx, point, drawRadius)
+    ctx.shadowBlur = 0; ctx.globalAlpha = 1
+    if (props.nodeStyle === 'constellation') {
+      if (!props.degraded && !reducedMotion.matches) { ctx.shadowColor = palette(point); ctx.shadowBlur = (props.contrast === 'high' ? 8 : 5) / transform.k }
+      ctx.fillStyle = palette(point); ctx.fill(); ctx.shadowBlur = 0
+    } else if (props.nodeStyle === 'outline') {
+      ctx.fillStyle = visualPalette.canvas; ctx.fill(); ctx.strokeStyle = palette(point); ctx.lineWidth = (props.contrast === 'high' ? 2.4 : 1.6) / transform.k; ctx.stroke()
+    } else { ctx.fillStyle = palette(point); ctx.fill(); ctx.strokeStyle = visualPalette.canvas; ctx.lineWidth = 1 / transform.k; ctx.stroke() }
+    if (selected) { nodePath(ctx, point, drawRadius + 3 / transform.k); ctx.strokeStyle = visualPalette.selectionRing; ctx.lineWidth = 2 / transform.k; ctx.stroke() }
     if (point.locked) { ctx.fillStyle = '#17191f'; ctx.fillRect(point.x - 2 / transform.k, point.y - 2 / transform.k, 4 / transform.k, 4 / transform.k) }
     if (selected || !props.degraded && (transform.k > 1.25 || points.length <= 24)) {
       ctx.fillStyle = props.appearance === 'paper' ? '#25272c' : point.locked ? '#a8abb2' : '#e8eaf0'; ctx.font = `${11 / transform.k}px sans-serif`; ctx.textAlign = 'center'
@@ -122,7 +141,7 @@ function graphPoint(event: MouseEvent | PointerEvent | WheelEvent): { x: number;
   return { x: (event.clientX - rect.left - transform.x) / transform.k, y: (event.clientY - rect.top - transform.y) / transform.k }
 }
 function hitNode(x: number, y: number): GraphPoint | undefined {
-  const tolerance = radius() / transform.k + 5 / transform.k
+  const tolerance = nodeHitRadiusPx(props.nodeSize) / transform.k
   return [...points].reverse().find((point) => Math.hypot(point.x - x, point.y - y) <= tolerance)
 }
 function hitEdge(x: number, y: number): SemanticGraphEdgeView | undefined {
@@ -186,9 +205,10 @@ function keydown(event: KeyboardEvent): void {
 onMounted(() => { context = canvas.value?.getContext('2d', { alpha: false }) ?? null; observer = new ResizeObserver(resize); if (host.value) observer.observe(host.value); window.addEventListener('pointerup', pointerUp); window.addEventListener('resize', resize); resize(); rebuild() })
 onBeforeUnmount(() => { observer?.disconnect(); observer = null; cancelAnimationFrame(frame); frame = 0; simulation?.stop(); simulation = null; window.removeEventListener('pointerup', pointerUp); window.removeEventListener('resize', resize); context = null; action = null; points = []; pointById.clear(); labelPositions.value = [] })
 watch(() => props.nodes, rebuild, { deep: false })
-watch(() => [props.edges, props.selection, props.nodeSize, props.theme, props.appearance], () => { alpha = Math.max(alpha, .08); wake() }, { deep: true })
+watch(() => props.edges, () => { alpha = Math.max(alpha, .08); wake() }, { deep: false })
+watch(() => props.selection, draw, { deep: true })
 watch(() => props.appearance, draw, { flush: 'post' })
-watch(() => [props.nodeSize, props.theme], draw, { flush: 'post' })
+watch(() => [props.nodeSize, props.nodeStyle, props.contrast, props.theme], draw, { flush: 'post' })
 watch(() => props.camera, (camera) => { transform = { ...camera }; draw() }, { deep: true })
 </script>
 

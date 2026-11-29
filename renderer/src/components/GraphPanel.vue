@@ -63,9 +63,9 @@ watch([() => state.ui.value.query, searchResults], () => { searchIndex.value = s
 watch(() => state.selection.value, selection => { if (selection && !settingsIntent.value) state.ui.value.workbenchTab = 'details' })
 const scopeOptions = [{ value: 'current', label: '当前角色' }, { value: 'all', label: '全部角色' }]
 const hopOptions = [{ value: '0', label: '全部' }, { value: '1', label: '1 跳' }, { value: '2', label: '2 跳' }]
-const sizeOptions = [{ value: 'compact', label: '小' }, { value: 'normal', label: '中' }, { value: 'large', label: '大' }]
-const nodeStyleOptions = [{ value: 'constellation', label: '星图' }, { value: 'outline', label: '描边' }, { value: 'shape', label: '形状' }]
-const contrastOptions = [{ value: 'balanced', label: '柔和' }, { value: 'high', label: '高对比' }]
+const sizeOptions = [{ value: 'compact', label: '紧凑' }, { value: 'normal', label: '标准' }, { value: 'large', label: '大' }]
+const nodeStyleOptions = [{ value: 'constellation', label: '星座微光' }, { value: 'outline', label: '清晰轮廓' }, { value: 'shape', label: '类型形状' }]
+const contrastOptions = [{ value: 'balanced', label: '均衡' }, { value: 'high', label: '高对比' }]
 const themeOptions = [{ value: 'role', label: '角色' }, { value: 'kind', label: '类型' }]
 const rendererOptions = [{ value: 'auto', label: '自动' }, { value: '3d', label: '3D' }, { value: '2d', label: '2D' }]
 const appearanceOptions = [{ value: 'dark', label: '深色' }, { value: 'paper', label: '纸张' }]
@@ -86,12 +86,12 @@ const modeOptions = [{ value: 'force', label: '力导向' }, { value: 'tree-vert
     <p class="banner info">{{ structural ? '结构布局自动排版；拖动空白平移，滚轮缩放，可适应全部' : use3d ? '使用 3D 力导向探索；拖动空白旋转，Shift 拖动平移，滚轮缩放' : fallbackReason || '使用 2D Canvas 渲染' }}</p>
     <div class="workspace">
       <div v-if="!state.loading.value && !state.nodes.value.length" class="empty">没有符合条件的节点</div>
-      <StructureGraph v-else-if="structural" :nodes="state.nodes.value" :edges="state.edges.value" :degraded="degraded" :layout="state.ui.value.mode as Exclude<typeof state.ui.value.mode,'force'>" :selection="state.selection.value" :node-size="state.ui.value.nodeSize" :theme="state.ui.value.theme" :camera="state.ui.value.camera" :appearance="state.ui.value.appearance" @select="select" @open-node="openNode" @update:camera="state.ui.value.camera=$event" />
+      <StructureGraph v-else-if="structural" :nodes="state.nodes.value" :edges="state.edges.value" :degraded="degraded" :layout="state.ui.value.mode as Exclude<typeof state.ui.value.mode,'force'>" :selection="state.selection.value" :node-size="state.ui.value.nodeSize" :node-style="state.ui.value.nodeStyle" :contrast="state.ui.value.contrast" :theme="state.ui.value.theme" :camera="state.ui.value.camera" :appearance="state.ui.value.appearance" @select="select" @open-node="openNode" @update:camera="state.ui.value.camera=$event" />
       <ForceGraph3D v-else-if="use3d" :nodes="state.nodes.value" :edges="state.edges.value" :positions="state.positions.value" :layout-version="state.layoutVersion.value"
-        :selection="state.selection.value" :degraded="degraded" :node-size="state.ui.value.nodeSize" :theme="state.ui.value.theme" :camera="state.ui.value.camera3d" :appearance="state.ui.value.appearance"
+        :selection="state.selection.value" :degraded="degraded" :node-size="state.ui.value.nodeSize" :node-style="state.ui.value.nodeStyle" :contrast="state.ui.value.contrast" :theme="state.ui.value.theme" :camera="state.ui.value.camera3d" :appearance="state.ui.value.appearance"
         @select="select" @open-node="openNode" @position="rememberPosition" @unavailable="unavailable" @update:camera="state.ui.value.camera3d=$event" />
       <ForceGraph2D v-else :nodes="state.nodes.value" :edges="state.edges.value"
-        :selection="state.selection.value" :degraded="degraded" :node-size="state.ui.value.nodeSize" :theme="state.ui.value.theme" :camera="state.ui.value.camera" :appearance="state.ui.value.appearance"
+        :selection="state.selection.value" :degraded="degraded" :node-size="state.ui.value.nodeSize" :node-style="state.ui.value.nodeStyle" :contrast="state.ui.value.contrast" :theme="state.ui.value.theme" :camera="state.ui.value.camera" :appearance="state.ui.value.appearance"
         @select="select" @open-node="openNode" @update:camera="state.ui.value.camera=$event" />
       <GraphWorkbench v-model="state.ui.value.workbenchTab" @user-select="selectWorkbenchTab">
         <template #details><GraphInspector :selection="state.selection.value" :nodes="state.nodes.value" :edges="state.edges.value" :expanded="selectedExpanded" :pinned="selectedPinned" :position-pinned="selectedPositionPinned" :mode="structural ? 'structure' : use3d ? '3d' : '2d'" @open-branch="emit('open-branch', $event)"
@@ -99,7 +99,7 @@ const modeOptions = [{ value: 'force', label: '力导向' }, { value: 'tree-vert
         <template #settings>
           <div class="settings-group" data-settings-group="scope"><h4>数据范围</h4><label>范围<SelectField v-model="state.ui.value.scope" :options="scopeOptions" aria-label="图范围" /></label><label>邻接<SelectField :model-value="String(state.ui.value.hops)" :options="hopOptions" aria-label="邻接跳数" @update:model-value="state.ui.value.hops = Number($event) as 0 | 1 | 2" /></label></div>
           <div class="settings-group" data-settings-group="layout"><h4>布局</h4><label>布局<SelectField v-model="state.ui.value.mode" :options="modeOptions" aria-label="图布局" /></label><label>渲染<SelectField v-model="state.ui.value.rendererPreference" :options="rendererOptions" aria-label="渲染器" /></label></div>
-          <div class="settings-group" data-settings-group="nodes"><h4>节点</h4><label>大小<SelectField v-model="state.ui.value.nodeSize" :options="sizeOptions" aria-label="节点大小" /></label><label>样式<SelectField v-model="state.ui.value.nodeStyle" :options="nodeStyleOptions" aria-label="节点样式" /></label><label>配色<SelectField v-model="state.ui.value.theme" :options="themeOptions" aria-label="图配色" /></label></div>
+          <div class="settings-group" data-settings-group="nodes"><h4>节点</h4><label>外观<SelectField v-model="state.ui.value.nodeStyle" :options="nodeStyleOptions" aria-label="节点外观" /></label><label>大小<SelectField v-model="state.ui.value.nodeSize" :options="sizeOptions" aria-label="节点大小" /></label><label>配色<SelectField v-model="state.ui.value.theme" :options="themeOptions" aria-label="图配色" /></label></div>
           <div class="settings-group" data-settings-group="edges"><h4>连线</h4><label><input v-model="state.ui.value.showParentEdges" data-test="show-parent" type="checkbox" />父子</label><label><input v-model="state.ui.value.showReferenceEdges" data-test="show-reference" type="checkbox" />引用</label></div>
           <div class="settings-group" data-settings-group="canvas"><h4>画布</h4><label>底色<SelectField v-model="state.ui.value.appearance" :options="appearanceOptions" aria-label="画布底色" /></label><label>对比<SelectField v-model="state.ui.value.contrast" :options="contrastOptions" aria-label="画布对比度" /></label></div>
           <div class="settings-group maintenance-actions" data-settings-group="maintenance"><h4>维护操作</h4><button type="button" class="btn-secondary" data-action="relayout" :disabled="!use3d || state.loading.value || maintenanceBusy !== null" @click="relayout">{{ maintenanceBusy === 'relayout' ? '布局中…' : '重新布局' }}</button><button type="button" class="btn-danger" data-action="clear-positions" :disabled="!use3d || state.loading.value || maintenanceBusy !== null" @click="clearPositions">{{ maintenanceBusy === 'clear' ? '清除中…' : '清除固定位置' }}</button></div>

@@ -1,4 +1,5 @@
 :root {
+  --graph-canvas: #10141d;
   /* 主题模块执行前使用纸白，与 themes.ts 的纸白配色一致。 */
   color-scheme: light;
   --bg: #f2f3f5;
