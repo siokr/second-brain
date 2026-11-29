@@ -7,27 +7,21 @@ import type { GraphAppearance, GraphCamera3D, GraphContrast, GraphNodeSize, Grap
 import { graphPalette, nodeRadiusPx } from './graphVisuals'
 import { createInstancedMesh, createLineResources, createResourceCache, createResourceCounter, disposeInstancedMesh, disposeSceneResources, graphNodeColor, type Graph3DResourceCache } from './graphThreeVisuals'
 import { useGraphA11y } from './useGraphA11y'
+import { nearestScreenPoint } from './graphHitTest'
 
 const props = defineProps<{
-  nodes: SemanticGraphNodeView[]
-  edges: SemanticGraphEdgeView[]
-  positions: Map<string, { x: number; y: number; z: number; fixed: boolean }>
-  selection: GraphSelection
-  nodeSize: GraphNodeSize
-  nodeStyle: GraphNodeStyle
-  contrast: GraphContrast
-  theme: GraphTheme
-  camera: GraphCamera3D
-  appearance: GraphAppearance
-  degraded: boolean
-  layoutVersion: number
+  nodes:SemanticGraphNodeView[];edges:SemanticGraphEdgeView[]
+  positions:Map<string,{x:number;y:number;z:number;fixed:boolean}>
+  sessionPositions:Map<string,{x:number;y:number;z:number}>
+  selection:GraphSelection;nodeSize:GraphNodeSize;nodeStyle:GraphNodeStyle
+  contrast:GraphContrast;theme:GraphTheme;camera:GraphCamera3D;appearance:GraphAppearance
+  degraded:boolean;layoutVersion:number
 }>()
 const emit = defineEmits<{
-  (event: 'select', value: GraphSelection): void
-  (event: 'open-node', node: SemanticGraphNodeView): void
-  (event: 'update:camera', camera: GraphCamera3D): void
-  (event: 'position', nodeId: string, point: { x: number; y: number; z: number }): void
-  (event: 'unavailable', reason: string): void
+  (event:'select',value:GraphSelection):void;(event:'open-node',node:SemanticGraphNodeView):void
+  (event:'update:camera',camera:GraphCamera3D):void
+  (event:'session-position',nodeId:string,point:{x:number;y:number;z:number}):void
+  (event:'unavailable',reason:string):void
 }>()
 
 const host = ref<HTMLDivElement | null>(null)
@@ -109,17 +103,16 @@ function rebuild(): void {
   if (!scene) return
   const previous = new Map(points.map(point => [point.id, point]))
   points = props.nodes.map((node, index) => {
-    const saved = props.positions.get(node.id), old = previous.get(node.id)
+    const saved = props.positions.get(node.id), session = props.sessionPositions.get(node.id), old = previous.get(node.id)
     const radius = 14 * Math.cbrt(index + 1), phi = index * 2.399963, z = ((index * 37) % 19 - 9) * 3
-    const x = saved?.x ?? old?.x ?? Math.cos(phi) * radius, y = saved?.y ?? old?.y ?? Math.sin(phi) * radius
-    const point: GraphPoint3D = { ...node, x, y, z: saved?.z ?? old?.z ?? z, vx: 0, vy: 0, vz: 0 }
-    if (saved?.fixed) { point.fx = point.x; point.fy = point.y; point.fz = point.z }
+    const x = saved?.x ?? session?.x ?? old?.x ?? Math.cos(phi) * radius, y = saved?.y ?? session?.y ?? old?.y ?? Math.sin(phi) * radius
+    const point: GraphPoint3D = { ...node, x, y, z: saved?.z ?? session?.z ?? old?.z ?? z, vx: 0, vy: 0, vz: 0 }
+    if (saved?.fixed || session) { point.fx = point.x; point.fy = point.y; point.fz = point.z }
     return point
   })
   pointById = new Map(points.map(point => [point.id, point]))
   pointColors = points.map(point => graphNodeColor(point, props.theme))
   graphA11y.sync(points, props.selection); nodeVersion.value += 1
-  points.forEach(point => emit('position', point.id, { x: point.x, y: point.y, z: point.z }))
   ensureMeshes()
   simulation?.stop()
   simulation = forceSimulation(points, 3).stop().alphaDecay(.08)
@@ -192,7 +185,8 @@ function aim(event: MouseEvent | PointerEvent | WheelEvent): void {
   const rect = canvas.value!.getBoundingClientRect(); pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, -(event.clientY - rect.top) / rect.height * 2 + 1); raycaster.setFromCamera(pointer, camera!)
 }
 function hitNode(event: MouseEvent | PointerEvent): GraphPoint3D | undefined {
-  if (!mesh) return undefined; aim(event); const hit = raycaster.intersectObject(mesh, false)[0]; return hit?.instanceId === undefined ? undefined : points[hit.instanceId]
+  if (!camera || !canvas.value) return undefined
+  return nearestScreenPoint(points, camera, canvas.value.getBoundingClientRect(), event.clientX, event.clientY)
 }
 function hitEdge(event: PointerEvent): SemanticGraphEdgeView | undefined {
   if (!lines) return undefined; aim(event); raycaster.params.Line!.threshold = 2; const hit = raycaster.intersectObject(lines, false)[0]; return hit?.index === undefined ? undefined : props.edges[Math.floor(hit.index / 2)]
@@ -200,24 +194,27 @@ function hitEdge(event: PointerEvent): SemanticGraphEdgeView | undefined {
 function pointerDown(event: PointerEvent): void {
   const point = hitNode(event), mode = point ? 'node' : event.button === 1 || event.shiftKey ? 'pan' : 'rotate'
   action = { mode, point, fixed: point?.fx != null, x: event.clientX, y: event.clientY, moved: false }
-  try { canvas.value?.setPointerCapture(event.pointerId) } catch { /* synthetic event */ }
+  try { canvas.value?.setPointerCapture(event.pointerId) } catch {}
   if (point) { emit('select', { kind: 'node', id: point.id }); camera!.getWorldDirection(scratch); dragPlane.setFromNormalAndCoplanarPoint(scratch, new THREE.Vector3(point.x, point.y, point.z)); aim(event); const hit = new THREE.Vector3(); raycaster.ray.intersectPlane(dragPlane, hit); dragOffset.set(point.x, point.y, point.z).sub(hit); point.fx = point.x; point.fy = point.y; point.fz = point.z }
   else { const edge = hitEdge(event); emit('select', edge ? { kind: 'edge', id: edge.id } : null) }
   wake()
 }
 function pointerMove(event: PointerEvent): void {
-  if (!action) return
+  if (!action) { if (canvas.value) canvas.value.style.cursor = hitNode(event) ? 'grab' : 'default'; return }
   const dx = event.clientX - action.x, dy = event.clientY - action.y; if (Math.abs(dx) + Math.abs(dy) > 2) action.moved = true
-  if (action.mode === 'node' && action.point) { aim(event); const hit = new THREE.Vector3(); if (raycaster.ray.intersectPlane(dragPlane, hit)) { hit.add(dragOffset); Object.assign(action.point, { x: hit.x, y: hit.y, z: hit.z, fx: hit.x, fy: hit.y, fz: hit.z, vx: 0, vy: 0, vz: 0 }); emit('position', action.point.id, { x: hit.x, y: hit.y, z: hit.z }) } }
+  if (action.mode === 'node' && action.point) { if (canvas.value) canvas.value.style.cursor = 'grabbing'; aim(event); const hit = new THREE.Vector3(); if (raycaster.ray.intersectPlane(dragPlane, hit)) { hit.add(dragOffset); Object.assign(action.point, { x: hit.x, y: hit.y, z: hit.z, fx: hit.x, fy: hit.y, fz: hit.z, vx: 0, vy: 0, vz: 0 }) } }
   else if (action.mode === 'rotate') { orbit.yaw -= dx * .008; orbit.pitch = Math.max(-1.45, Math.min(1.45, orbit.pitch - dy * .008)); updateCamera() }
   else { const factor = orbit.distance * .0015; orbit.targetX -= dx * factor * Math.cos(orbit.yaw); orbit.targetZ += dx * factor * Math.sin(orbit.yaw); orbit.targetY += dy * factor; updateCamera() }
   action.x = event.clientX; action.y = event.clientY; dirty = true; wake()
 }
 function pointerUp(event: PointerEvent): void {
   if (!action) return
-  if (action.point && !action.fixed) { action.point.fx = null; action.point.fy = null; action.point.fz = null }
+  if (action.point && action.moved) emit('session-position', action.point.id, { x: action.point.x, y: action.point.y, z: action.point.z })
+  else if (action.point && !action.fixed && !props.sessionPositions.has(action.point.id)) { action.point.fx = null; action.point.fy = null; action.point.fz = null }
+  if (host.value && action.point && action.moved) host.value.dataset.dragFixed = String(action.point.fx != null && action.point.fy != null && action.point.fz != null)
   const cameraChanged = action.mode !== 'node' && action.moved; action = null
-  try { canvas.value?.releasePointerCapture(event.pointerId) } catch { /* already released */ }
+  try { canvas.value?.releasePointerCapture(event.pointerId) } catch {}
+  if (canvas.value) canvas.value.style.cursor = hitNode(event) ? 'grab' : 'default'
   if (cameraChanged) emit('update:camera', { ...orbit }); dirty = true; wake()
 }
 function wheel(event: WheelEvent): void { event.preventDefault(); orbit.distance = Math.max(30, Math.min(900, orbit.distance * Math.exp(event.deltaY * .001))); updateCamera(); emit('update:camera', { ...orbit }); dirty = true; wake() }
@@ -267,10 +264,4 @@ watch(() => [props.appearance, props.contrast], () => { updatePaletteResources()
     <button v-for="label in labels" :key="label.id" type="button" class="node-label" :class="{ selected:selection?.kind==='node'&&selection.id===label.id }" :data-graph-node-id="label.id" :style="{left:label.x+'px',top:label.y+'px'}" @click="emit('select',{kind:'node',id:label.id})" @dblclick="emit('open-node',label.node)">{{ label.text }}</button>
   </div>
 </template>
-<style scoped>
-.force-graph-3d{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;background:var(--bg);cursor:grab}
-.force-graph-3d:active{cursor:grabbing}.canvas-a11y{position:absolute;inset:0;outline:none}canvas{display:block;width:100%;height:100%;touch-action:none}
-.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-.node-label{position:absolute;z-index:2;transform:translate(-50%,-180%);height:auto;max-width:130px;padding:1px 3px;border:0;background:color-mix(in srgb,var(--panel) 78%,transparent);color:var(--text);font-size:var(--fs-xs);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.node-label.selected,.node-label:focus-visible{outline:1px solid var(--accent);background:var(--panel)}
-</style>
+<style scoped src="./ForceGraph3D.css"></style>
