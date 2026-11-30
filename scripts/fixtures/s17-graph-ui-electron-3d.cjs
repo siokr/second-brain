@@ -137,8 +137,8 @@ app.whenReady().then(async () => {
   const fallbackWrites = await js(`window.__calls.filter(x=>x[0]==='graphSavePosition').length`)
   const fallbackInteractive = await js(`(()=>{const c=document.querySelector('[data-test="force-graph-3d"] canvas'),gl=c.getContext('webgl2')||c.getContext('webgl');gl.getExtension('WEBGL_lose_context').loseContext();return true})()`)
   const fallbackSwitched = Boolean(await until(`document.body.textContent.includes('WebGL 上下文已丢失，已降级到 2D')&&document.querySelector('[data-test="force-graph-3d"]')===null`))
-  await until(`document.querySelector('[data-graph-node-id="branch:b1"]')`)
-  const fallbackPoint = await nodePoint('branch:b1'), fallbackCount = await js(`document.querySelectorAll('[data-graph-node-id]').length`); let fallbackMoved = fallbackPoint; if (fallbackPoint) { await click(fallbackPoint); await drag(fallbackPoint, { x: fallbackPoint.x + 42, y: fallbackPoint.y + 26 }); fallbackMoved = await nodePoint('branch:b1') }
+  await until(`document.querySelector('.force-graph[data-label-phase="dom"] [data-graph-node-id="branch:b1"]')`)
+  const fallbackPoint = await nodePoint('branch:b1'), fallbackCount = await js(`document.querySelectorAll('[data-graph-node-id]').length`); let fallbackMoved = fallbackPoint; if (fallbackPoint) { await click(fallbackPoint); await drag(fallbackPoint, { x: fallbackPoint.x + 42, y: fallbackPoint.y + 26 }); await until(`document.querySelector('.force-graph[data-label-phase="dom"] [data-graph-node-id="branch:b1"]')`); fallbackMoved = await nodePoint('branch:b1') }
   const fallbackSelected = await inspectorHas('分支甲')
   const twoDFallbackIsolated = fallbackCount === 3 && fallbackPoint && fallbackMoved && Math.hypot(fallbackMoved.x - fallbackPoint.x, fallbackMoved.y - fallbackPoint.y) > 12 && await js(`window.__calls.filter(x=>x[0]==='graphSavePosition').length===${fallbackWrites}`)
 

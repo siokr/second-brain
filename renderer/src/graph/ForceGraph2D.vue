@@ -25,6 +25,7 @@ const emit = defineEmits<{
 
 const host = ref<HTMLDivElement | null>(null)
 const canvas = ref<HTMLCanvasElement | null>(null)
+const labelPhase = ref<'canvas' | 'dom'>('canvas')
 const labelPositions = ref<Array<{ id: string; label: string; x: number; y: number; selected: boolean; node: SemanticGraphNodeView }>>([])
 const activeIndex = ref(0)
 const nodeVersion = ref(0)
@@ -39,8 +40,10 @@ let action: { mode: 'node' | 'pan'; point?: GraphPoint; x: number; y: number; mo
 let simulation: Simulation<GraphPoint, undefined> | null = null
 let backingDpr = 0
 let lastLabels = 0
+let labelIdleTimer: ReturnType<typeof setTimeout> | null = null
 const radius = (): number => nodeRadiusPx(props.nodeSize)
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+const handledWheelEvents = new WeakSet<Event>()
 
 function nodePath(ctx: CanvasRenderingContext2D, point: GraphPoint, r: number): void {
   ctx.beginPath()
@@ -70,7 +73,7 @@ function rebuild(): void {
     .force('link', forceLink<GraphPoint, { source: string; target: string }>(props.edges.map(edge => ({ source: edge.source, target: edge.target }))).id(point => point.id).distance(90).strength(.08))
     .force('center', forceCenter(width / 2, height / 2).strength(.025))
   alpha = 1; simulation.alpha(1)
-  wake()
+  wake(); scheduleDomPhase()
 }
 
 function simulate(): void {
@@ -85,15 +88,17 @@ function palette(node: GraphPoint): string {
   const hue = [...node.roleId].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 360
   return `hsl(${hue} 58% 58%)`
 }
-function draw(): void {
-  const ctx = context, el = canvas.value; if (!ctx || !el) return
-  const dpr = window.devicePixelRatio || 1
-  if (dpr !== backingDpr) { resize(); return }
-  const width = el.width / dpr, height = el.height / dpr
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, width, height)
-  const visualPalette = graphPalette(props.appearance, props.contrast)
-  ctx.fillStyle = visualPalette.canvas; ctx.fillRect(0, 0, width, height)
-  ctx.save(); ctx.translate(transform.x, transform.y); ctx.scale(transform.k, transform.k)
+function drawCanvasLabels(ctx: CanvasRenderingContext2D): void {
+  if (labelPhase.value !== 'canvas') return
+  for (const point of points) {
+    const selected = props.selection?.kind === 'node' && props.selection.id === point.id
+    if (selected || !props.degraded && (transform.k > 1.25 || points.length <= 24)) {
+      ctx.fillStyle = props.appearance === 'paper' ? '#25272c' : point.locked ? '#a8abb2' : '#e8eaf0'; ctx.font = `${11 / transform.k}px sans-serif`; ctx.textAlign = 'center'
+      ctx.fillText(point.locked && point.kind === 'entry' ? '匿名加密条目' : (point.label ?? point.kind), point.x, point.y - (radius() + 7) / transform.k)
+    }
+  }
+}
+function drawEdges(ctx: CanvasRenderingContext2D, visualPalette: ReturnType<typeof graphPalette>): void {
   for (const edge of props.edges) {
     const a = pointById.get(edge.source), b = pointById.get(edge.target); if (!a || !b) continue
     const selected = props.selection?.kind === 'edge' && props.selection.id === edge.id
@@ -103,6 +108,8 @@ function draw(): void {
     ctx.setLineDash(edge.kind === 'reference' ? [5 / transform.k, 4 / transform.k] : []); ctx.stroke()
   }
   ctx.setLineDash([]); ctx.globalAlpha = 1
+}
+function drawNodes(ctx: CanvasRenderingContext2D, visualPalette: ReturnType<typeof graphPalette>): void {
   for (const point of points) {
     const selected = props.selection?.kind === 'node' && props.selection.id === point.id
     const baseRadius = radius() / transform.k, drawRadius = baseRadius * (selected ? 1.35 : 1)
@@ -116,12 +123,20 @@ function draw(): void {
     } else { ctx.fillStyle = palette(point); ctx.fill(); ctx.strokeStyle = visualPalette.canvas; ctx.lineWidth = 1 / transform.k; ctx.stroke() }
     if (selected) { nodePath(ctx, point, drawRadius + 3 / transform.k); ctx.strokeStyle = visualPalette.selectionRing; ctx.lineWidth = 2 / transform.k; ctx.stroke() }
     if (point.locked) { ctx.fillStyle = '#17191f'; ctx.fillRect(point.x - 2 / transform.k, point.y - 2 / transform.k, 4 / transform.k, 4 / transform.k) }
-    if (selected || !props.degraded && (transform.k > 1.25 || points.length <= 24)) {
-      ctx.fillStyle = props.appearance === 'paper' ? '#25272c' : point.locked ? '#a8abb2' : '#e8eaf0'; ctx.font = `${11 / transform.k}px sans-serif`; ctx.textAlign = 'center'
-      ctx.fillText(point.locked && point.kind === 'entry' ? '匿名加密条目' : (point.label ?? point.kind), point.x, point.y - (radius() + 7) / transform.k)
-    }
   }
+}
+function draw(): void {
+  const ctx = context, el = canvas.value; if (!ctx || !el) return
+  const dpr = window.devicePixelRatio || 1
+  if (dpr !== backingDpr) { resize(); return }
+  const width = el.width / dpr, height = el.height / dpr
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, width, height)
+  const visualPalette = graphPalette(props.appearance, props.contrast)
+  ctx.fillStyle = visualPalette.canvas; ctx.fillRect(0, 0, width, height)
+  ctx.save(); ctx.translate(transform.x, transform.y); ctx.scale(transform.k, transform.k)
+  drawEdges(ctx, visualPalette); drawNodes(ctx, visualPalette); drawCanvasLabels(ctx)
   ctx.restore()
+  if (labelPhase.value !== 'dom') { labelPositions.value = []; return }
   if (performance.now() - lastLabels < 100) return
   lastLabels = performance.now()
   labelPositions.value = points.filter(point => !props.degraded && (points.length <= 24 || transform.k > 1.25) || props.selection?.kind === 'node' && props.selection.id === point.id).map(point => ({
@@ -129,7 +144,21 @@ function draw(): void {
     x: transform.x + point.x * transform.k, y: transform.y + point.y * transform.k, selected: props.selection?.kind === 'node' && props.selection.id === point.id, node: point
   }))
 }
-function tick(): void { frame = 0; simulate(); draw(); if (alpha >= .002 || action) frame = requestAnimationFrame(tick) }
+function clearLabelIdle(): void { if (labelIdleTimer !== null) { clearTimeout(labelIdleTimer); labelIdleTimer = null } }
+function enterCanvasPhase(): void {
+  clearLabelIdle()
+  if (labelPhase.value === 'canvas') { labelPositions.value = []; return }
+  labelPhase.value = 'canvas'; labelPositions.value = []; draw()
+}
+function scheduleDomPhase(): void {
+  clearLabelIdle()
+  labelIdleTimer = setTimeout(() => {
+    labelIdleTimer = null
+    if (action) return
+    labelPhase.value = 'dom'; lastLabels = 0; draw()
+  }, 180)
+}
+function tick(): void { frame = 0; enterCanvasPhase(); simulate(); draw(); if (alpha >= .002 || action) frame = requestAnimationFrame(tick); else scheduleDomPhase() }
 function wake(): void { if (!frame) frame = requestAnimationFrame(tick) }
 function resize(): void {
   const el = canvas.value, box = host.value; if (!el || !box) return
@@ -156,6 +185,7 @@ function hitEdge(x: number, y: number): SemanticGraphEdgeView | undefined {
   return best?.edge
 }
 function pointerDown(event: PointerEvent): void {
+  enterCanvasPhase()
   const p = graphPoint(event), point = hitNode(p.x, p.y)
   action = { mode: point ? 'node' : 'pan', point, x: event.clientX, y: event.clientY, moved: false }
   try { canvas.value?.setPointerCapture(event.pointerId) } catch { /* synthetic/retargeted pointer */ }
@@ -165,6 +195,7 @@ function pointerDown(event: PointerEvent): void {
 }
 function pointerMove(event: PointerEvent): void {
   if (!action) return
+  enterCanvasPhase()
   const dx = event.clientX - action.x, dy = event.clientY - action.y
   if (Math.abs(dx) + Math.abs(dy) > 2) action.moved = true
   if (action.mode === 'node' && action.point) { const p = graphPoint(event); action.point.x = p.x; action.point.y = p.y; action.point.fx = p.x; action.point.fy = p.y; action.point.vx = 0; action.point.vy = 0 }
@@ -180,16 +211,20 @@ function pointerUp(event: PointerEvent): void {
   }
   action = null; try { canvas.value?.releasePointerCapture(event.pointerId) } catch { /* already released */ }
   if (panned) emit('update:camera', { ...transform })
+  scheduleDomPhase()
 }
 function doubleClick(event: MouseEvent): void {
   const point = graphPoint(event); const node = hitNode(point.x, point.y)
   if (node) emit('open-node', node)
 }
 function wheel(event: WheelEvent): void {
-  event.preventDefault(); const before = graphPoint(event), factor = Math.exp(-event.deltaY * .001)
+  if (handledWheelEvents.has(event)) return
+  handledWheelEvents.add(event)
+  event.preventDefault(); enterCanvasPhase(); const before = graphPoint(event), factor = Math.exp(-event.deltaY * .001)
   transform.k = Math.max(.25, Math.min(4, transform.k * factor))
   const rect = canvas.value!.getBoundingClientRect(); transform.x = event.clientX - rect.left - before.x * transform.k; transform.y = event.clientY - rect.top - before.y * transform.k; draw()
   emit('update:camera', { ...transform })
+  scheduleDomPhase()
 }
 function keydown(event: KeyboardEvent): void {
   if (!points.length) return
@@ -203,8 +238,8 @@ function keydown(event: KeyboardEvent): void {
 }
 function reducedMotionChanged(): void { draw() }
 
-onMounted(() => { context = canvas.value?.getContext('2d', { alpha: false }) ?? null; observer = new ResizeObserver(resize); if (host.value) observer.observe(host.value); reducedMotion.addEventListener('change', reducedMotionChanged); window.addEventListener('pointerup', pointerUp); window.addEventListener('resize', resize); resize(); rebuild() })
-onBeforeUnmount(() => { observer?.disconnect(); observer = null; cancelAnimationFrame(frame); frame = 0; simulation?.stop(); simulation = null; reducedMotion.removeEventListener('change', reducedMotionChanged); window.removeEventListener('pointerup', pointerUp); window.removeEventListener('resize', resize); context = null; action = null; points = []; pointById.clear(); labelPositions.value = [] })
+onMounted(() => { context = canvas.value?.getContext('2d', { alpha: false }) ?? null; canvas.value?.addEventListener('wheel', wheel, { passive: false }); observer = new ResizeObserver(resize); if (host.value) observer.observe(host.value); reducedMotion.addEventListener('change', reducedMotionChanged); window.addEventListener('pointerup', pointerUp); window.addEventListener('resize', resize); resize(); rebuild() })
+onBeforeUnmount(() => { observer?.disconnect(); observer = null; cancelAnimationFrame(frame); frame = 0; clearLabelIdle(); canvas.value?.removeEventListener('wheel', wheel); simulation?.stop(); simulation = null; reducedMotion.removeEventListener('change', reducedMotionChanged); window.removeEventListener('pointerup', pointerUp); window.removeEventListener('resize', resize); context = null; action = null; points = []; pointById.clear(); labelPositions.value = [] })
 watch(() => props.nodes, rebuild, { deep: false })
 watch(() => props.edges, () => { alpha = Math.max(alpha, .08); wake() }, { deep: false })
 watch(() => props.selection, draw, { deep: true })
@@ -213,5 +248,5 @@ watch(() => [props.nodeSize, props.nodeStyle, props.contrast, props.theme], draw
 watch(() => props.camera, (camera) => { transform = { ...camera }; draw() }, { deep: true })
 </script>
 
-<template><div ref="host" class="force-graph" :data-degraded="degraded"><div class="canvas-a11y" role="listbox" aria-label="2D 关系图，使用方向键浏览节点，回车打开" :data-node-version="nodeVersion" :aria-activedescendant="points[activeIndex]?.id ? `graph-option-${points[activeIndex].id}` : undefined" tabindex="0" @keydown="keydown"><canvas ref="canvas" aria-hidden="true" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="pointerUp" @dblclick="doubleClick" @wheel="wheel" /><div class="sr-only"><span v-for="(point,index) in points" :id="`graph-option-${point.id}`" :key="point.id" role="option" :aria-selected="index === activeIndex" :aria-posinset="index + 1" :aria-setsize="points.length">{{ point.locked && point.kind === 'entry' ? '匿名加密条目' : (point.label ?? point.kind) }}</span></div></div><button v-for="item in labelPositions" :key="item.id" type="button" class="node-label" :class="{ selected:item.selected }" :data-graph-node-id="item.id" :style="{left:item.x+'px',top:item.y+'px'}" :aria-label="`${item.label}，图节点`" @click="emit('select',{kind:'node',id:item.id})" @dblclick="emit('open-node',item.node)" @keydown.enter.prevent="emit('open-node',item.node)">{{ item.label }}</button></div></template>
+<template><div ref="host" class="force-graph" :data-degraded="degraded" :data-label-phase="labelPhase"><div class="canvas-a11y" role="listbox" aria-label="2D 关系图，使用方向键浏览节点，回车打开" :data-node-version="nodeVersion" :aria-activedescendant="points[activeIndex]?.id ? `graph-option-${points[activeIndex].id}` : undefined" tabindex="0" @keydown="keydown"><canvas ref="canvas" aria-hidden="true" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="pointerUp" @dblclick="doubleClick" @wheel="wheel" /><div class="sr-only"><span v-for="(point,index) in points" :id="`graph-option-${point.id}`" :key="point.id" role="option" :aria-selected="index === activeIndex" :aria-posinset="index + 1" :aria-setsize="points.length">{{ point.locked && point.kind === 'entry' ? '匿名加密条目' : (point.label ?? point.kind) }}</span></div></div><button v-for="item in labelPositions" :key="item.id" type="button" class="node-label" :class="{ selected:item.selected }" :data-graph-node-id="item.id" :style="{left:item.x+'px',top:item.y+'px'}" :aria-label="`${item.label}，图节点`" @click="emit('select',{kind:'node',id:item.id})" @dblclick="emit('open-node',item.node)" @keydown.enter.prevent="emit('open-node',item.node)">{{ item.label }}</button></div></template>
 <style scoped>.force-graph{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;background:var(--bg);cursor:grab}.force-graph:active{cursor:grabbing}.canvas-a11y{position:absolute;inset:0;outline:none}.canvas-a11y:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}canvas{display:block;touch-action:none;outline:none}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.node-label{position:absolute;z-index:2;transform:translate(-50%,-190%);height:auto;max-width:130px;padding:1px 3px;border:0;background:color-mix(in srgb,var(--panel) 78%,transparent);color:var(--text);font-size:var(--fs-xs);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}.node-label.selected,.node-label:focus-visible{outline:1px solid var(--accent);background:var(--panel)}</style>
