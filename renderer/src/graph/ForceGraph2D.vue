@@ -158,7 +158,7 @@ function scheduleDomPhase(): void {
     labelPhase.value = 'dom'; lastLabels = 0; draw()
   }, 180)
 }
-function tick(): void { frame = 0; enterCanvasPhase(); simulate(); draw(); if (alpha >= .002 || action) frame = requestAnimationFrame(tick); else scheduleDomPhase() }
+function tick(): void { frame = 0; enterCanvasPhase(); simulate(); draw(); scheduleDomPhase(); if (alpha >= .002 || action) frame = requestAnimationFrame(tick) }
 function wake(): void { if (!frame) frame = requestAnimationFrame(tick) }
 function resize(): void {
   const el = canvas.value, box = host.value; if (!el || !box) return

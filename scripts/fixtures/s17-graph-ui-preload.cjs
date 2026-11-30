@@ -8,6 +8,10 @@ HTMLCanvasElement.prototype.getContext=function(kind,...args){ if(force2d&&(kind
 const oldRaf=requestAnimationFrame, oldCancel=cancelAnimationFrame
 window.requestAnimationFrame=(fn)=>{ window.__rafCalls++;let id=0,isGraph=fn.name==='tick'; id=oldRaf((t)=>{window.__activeRaf.delete(id);window.__graphRaf.delete(id);const started=performance.now();fn(t);if(isGraph)window.__graphFrameDurations.push({at:t,duration:performance.now()-started})}); window.__activeRaf.add(id);if(isGraph)window.__graphRaf.add(id);return id }
 window.cancelAnimationFrame=(id)=>{window.__activeRaf.delete(id);window.__graphRaf.delete(id);return oldCancel(id)}
+const nativeSetTimeout=window.setTimeout.bind(window),nativeClearTimeout=window.clearTimeout.bind(window)
+window.__labelIdleTimers=new Set();window.__labelIdleTimerCallbacks=0
+window.setTimeout=(fn,delay,...args)=>{if(delay!==180)return nativeSetTimeout(fn,delay,...args);let id=0;id=nativeSetTimeout((...callbackArgs)=>{window.__labelIdleTimers.delete(id);window.__labelIdleTimerCallbacks++;fn(...callbackArgs)},delay,...args);window.__labelIdleTimers.add(id);return id}
+window.clearTimeout=id=>{window.__labelIdleTimers.delete(id);return nativeClearTimeout(id)}
 const NativeRO=ResizeObserver
 window.ResizeObserver=class extends NativeRO{constructor(fn){super(fn);window.__observers++}disconnect(){window.__observers--;return super.disconnect()}}
 const add=window.addEventListener.bind(window), remove=window.removeEventListener.bind(window)

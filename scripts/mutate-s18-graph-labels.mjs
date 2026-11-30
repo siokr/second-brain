@@ -23,8 +23,8 @@ const mutations = [
   },
   {
     name: 'skip transition repaint',
-    from: "    labelPhase.value = 'dom'; lastLabels = 0; draw()",
-    to: "    labelPhase.value = 'dom'; lastLabels = 0; /* mutation: leave Canvas text behind */",
+    from: "  if (labelPhase.value !== 'canvas') return",
+    to: "  if (false) return /* mutation: keep Canvas text in DOM phase */",
     expected: 'CHECK_LABEL_GHOST'
   },
   {
@@ -32,6 +32,12 @@ const mutations = [
     from: 'function clearLabelIdle(): void { if (labelIdleTimer !== null) { clearTimeout(labelIdleTimer); labelIdleTimer = null } }',
     to: 'function clearLabelIdle(): void { if (labelIdleTimer !== null) labelIdleTimer = labelIdleTimer /* mutation: stale timers may publish DOM labels */ }',
     expected: 'CHECK_LABEL_TIMER'
+  },
+  {
+    name: 'skip unmount timer cleanup',
+    from: 'frame = 0; clearLabelIdle(); canvas.value?.removeEventListener',
+    to: 'frame = 0; canvas.value?.removeEventListener',
+    expected: 'CHECK_LABEL_TIMER_CLEANUP'
   }
 ]
 let linked = false, caught = 0
