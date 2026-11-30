@@ -32,9 +32,8 @@ const selectedSessionPosition = computed(() => state.selection.value?.kind === '
 const settingsIntent = ref(state.ui.value.workbenchTab === 'settings')
 const maintenanceBusy = ref<'relayout' | 'clear' | null>(null)
 function countGraphProbe(kind: 'Select' | 'Open'): void {
-  if (!(window as typeof window & { __graphInteractionProbe?: boolean }).__graphInteractionProbe) return
-  const key = `graphLabel${kind}Count` as const, root = document.documentElement
-  root.dataset[key] = String(Number(root.dataset[key] || 0) + 1)
+  const probe = (window as typeof window & { __graphInteractionProbe?: { record(kind:'Select'|'Open'):void } }).__graphInteractionProbe
+  probe?.record(kind)
 }
 function select(value: GraphSelection): void { if (value?.kind === 'node') countGraphProbe('Select'); state.selection.value = value }
 function selectWorkbenchTab(tab: GraphWorkbenchTab): void { state.ui.value.workbenchTab = tab; settingsIntent.value = tab === 'settings' }
@@ -69,7 +68,7 @@ function searchKey(event: KeyboardEvent): void {
 }
 watch([() => state.ui.value.query, searchResults], () => { searchIndex.value = searchResults.value.length ? Math.min(Math.max(searchIndex.value, 0), searchResults.value.length - 1) : -1 })
 watch(() => state.selection.value, selection => { if (selection && !settingsIntent.value) state.ui.value.workbenchTab = 'details' })
-watch(() => state.nodes.value, nodes => sessionPositions.clearMissingNodes(nodes.map(node => node.id)))
+watch([() => state.nodes.value, () => state.loadedScopeKey.value], ([nodes, scope]) => { if (scope) sessionPositions.clearMissingNodes(scope, nodes.map(node => node.id)) }, { flush: 'post' })
 const scopeOptions = [{ value: 'current', label: '当前角色' }, { value: 'all', label: '全部角色' }]
 const hopOptions = [{ value: '0', label: '全部' }, { value: '1', label: '1 跳' }, { value: '2', label: '2 跳' }]
 const sizeOptions = [{ value: 'compact', label: '紧凑' }, { value: 'normal', label: '标准' }, { value: 'large', label: '大' }]

@@ -1,6 +1,7 @@
 import { computed, onBeforeUnmount, ref, type Ref } from 'vue'
 
 export type GraphSessionPoint = { x: number; y: number; z: number }
+export function clearMissingSessionNodes(store:Map<string,GraphSessionPoint>,scope:string,layout:string,nodeIds:Iterable<string>):Map<string,GraphSessionPoint> { const keep=new Set(nodeIds),next=new Map(store),prefix=`${scope}\u0000${layout}\u0000`; for(const key of next.keys())if(key.startsWith(prefix)&&!keep.has(key.slice(prefix.length)))next.delete(key); return next }
 
 export function useGraphSessionPositions(scopeKey: Ref<string>, layoutKey = 'force-3d') {
   const store = ref(new Map<string, GraphSessionPoint>())
@@ -21,10 +22,8 @@ export function useGraphSessionPositions(scopeKey: Ref<string>, layoutKey = 'for
     for (const key of next.keys()) if (key.startsWith(current)) next.delete(key)
     store.value = next
   }
-  function clearMissingNodes(nodeIds: Iterable<string>): void {
-    const keep = new Set(nodeIds), next = new Map(store.value), current = prefix()
-    for (const key of next.keys()) if (key.startsWith(current) && !keep.has(key.slice(current.length))) next.delete(key)
-    store.value = next
+  function clearMissingNodes(scope: string, nodeIds: Iterable<string>, layout = layoutKey): void {
+    store.value = clearMissingSessionNodes(store.value,scope,layout,nodeIds)
   }
   onBeforeUnmount(() => { store.value = new Map() })
   return { positions, remember, has, get, resetLayout, clearMissingNodes }

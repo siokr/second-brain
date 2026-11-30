@@ -2,6 +2,7 @@ const { app, BrowserWindow } = require('electron')
 const { join } = require('node:path')
 const { writeFileSync } = require('node:fs')
 const createDragHelpers = require('./s18-graph-drag-helpers.cjs')
+const runLabelScenario = require('./s18-graph-label-scenario.cjs')
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 app.commandLine.appendSwitch('force-device-scale-factor', '1')
@@ -67,20 +68,7 @@ app.whenReady().then(async () => {
   await drag({ x: farPoint.x + 18, y: farPoint.y }, { x: farPoint.x + 48, y: farPoint.y + 22 }); const farMoved = await nodePoint('branch:b1')
   const compactFarDrag = farCamera.distance > 500 && Math.hypot(farMoved.x - farPoint.x, farMoved.y - farPoint.y) > 8 && JSON.stringify((await prefs()).camera3d) === JSON.stringify(farCamera)
 
-  await mouse('mouseWheel', farRect.x + farRect.width / 2, farRect.y + farRect.height / 2, { deltaX: 0, deltaY: -1800 }); await until(`document.querySelector('[data-graph-node-id="branch:b1"]')`); await wait(180)
-  const labelBefore = await nodePoint('branch:b1'), labelHit = await labelPoint('branch:b1'), labelCamera = (await prefs()).camera3d
-  await js(`document.documentElement.dataset.graphLabelSelectCount='0';document.documentElement.dataset.graphLabelOpenCount='0'`)
-  await click(labelHit); const labelSingleSelectCount = await js(`Number(document.documentElement.dataset.graphLabelSelectCount||0)`), labelPointerSelected = labelHit.path !== 'none' && await inspectorHas('分支甲')
-  await js(`document.documentElement.dataset.graphLabelSelectCount='0'`); await drag(labelHit, { x: labelHit.x + 36, y: labelHit.y + 24 }); const labelAfter = await nodePoint('branch:b1'), labelDragSelectCount = await js(`Number(document.documentElement.dataset.graphLabelSelectCount||0)`)
-  const labelPointerDragged = Math.hypot(labelAfter.x - labelBefore.x, labelAfter.y - labelBefore.y) > 8 && JSON.stringify((await prefs()).camera3d) === JSON.stringify(labelCamera)
-  const cancelStart = await nodePoint('role:r1'), cancelLabel = await labelPoint('role:r1'), cancelCamera = (await prefs()).camera3d, cancelWrites = await js(`window.__calls.filter(x=>x[0]==='graphSavePosition').length`)
-  await mouse('mousePressed', cancelLabel.x, cancelLabel.y, { button: 'left', buttons: 1, clickCount: 1 }); await mouse('mouseMoved', cancelLabel.x + 50, cancelLabel.y + 30, { button: 'left', buttons: 1 }); await js(`window.dispatchEvent(new PointerEvent('pointercancel',{pointerId:1,clientX:${cancelLabel.x + 50},clientY:${cancelLabel.y + 30}}))`); await mouse('mouseReleased', cancelLabel.x + 50, cancelLabel.y + 30, { button: 'left', buttons: 0, clickCount: 1 }); await wait(180)
-  const cancelAfter = await nodePoint('role:r1'), cancelHandled = await js(`document.querySelector('[data-test="force-graph-3d"]')?.dataset.pointerCancelled==='true'`), cancelDelta = Math.hypot(cancelAfter.x - cancelStart.x, cancelAfter.y - cancelStart.y), cancelCameraSame = JSON.stringify((await prefs()).camera3d) === JSON.stringify(cancelCamera), cancelWritesSame = await js(`window.__calls.filter(x=>x[0]==='graphSavePosition').length===${cancelWrites}`), cancelRolledBack = cancelHandled && cancelDelta < 3 && cancelCameraSame && cancelWritesSame
-  const rotateCancelCamera = (await prefs()).camera3d; await mouse('mousePressed', farRect.x + 4, farRect.y + 4, {button:'left',buttons:1,clickCount:1}); await mouse('mouseMoved', farRect.x + 70, farRect.y + 40, {button:'left',buttons:1}); await js(`window.dispatchEvent(new PointerEvent('pointercancel',{pointerId:1,clientX:${farRect.x + 70},clientY:${farRect.y + 40}}))`); await mouse('mouseReleased', farRect.x + 70, farRect.y + 40, {button:'left',buttons:0,clickCount:1}); await wait(100); const cameraCancelRolledBack = JSON.stringify((await prefs()).camera3d) === JSON.stringify(rotateCancelCamera)
-
-  await js(`document.documentElement.dataset.graphLabelSelectCount='0';document.documentElement.dataset.graphLabelOpenCount='0'`); const openedLabel = await labelPoint('branch:b1'); await click(openedLabel, 2); const labelDoubleSelectCount = await js(`Number(document.documentElement.dataset.graphLabelSelectCount||0)`), labelDoubleOpenCount = await js(`Number(document.documentElement.dataset.graphLabelOpenCount||0)`)
-  const doubleOpened = Boolean(await until(`document.querySelector('[data-nav="memory"]')?.getAttribute('aria-current')==='page'`))
-  await js(`document.querySelector('[data-nav="graph"]').click()`); await until(`document.querySelector('[data-test="force-graph-3d"]')`); await until(`window.__graphRaf.size===0`, 7000)
+  const { labelSingleSelectCount,labelPointerSelected,labelDragSelectCount,labelPointerDragged,cancelHandled,cancelDelta,cancelCameraSame,cancelWritesSame,cancelRolledBack,cameraCancelRolledBack,labelDoubleSelectCount,labelDoubleOpenCount,doubleOpened } = await runLabelScenario({js,wait,until,mouse,click,drag,nodePoint,labelPoint,prefs,inspectorHas,farRect})
   const cameraBeforeRemount = (await prefs()).camera3d
   await wc.reload(); await until(`document.querySelector('[data-nav="graph"]')`); await js(`document.querySelector('[data-nav="graph"]').click()`); await until(`document.querySelector('[data-test="force-graph-3d"]')`); await wait(300)
   const cameraReload = (await prefs()).camera3d

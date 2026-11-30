@@ -17,6 +17,7 @@ export function useGraphState(activeRoleId: Ref<string>) {
   const nodes = ref<SemanticGraphNodeView[]>([])
   const edges = ref<SemanticGraphEdgeView[]>([])
   const positions = ref(new Map<string, { x: number; y: number; z: number; fixed: boolean }>())
+  const loadedScopeKey = ref<GraphScopeKey | null>(null)
   const layoutVersion = ref(0)
   const counts = ref({ roles: 0, branches: 0, entries: 0, references: 0, lockedEntries: 0, skippedDeletedReferences: 0 })
   const loading = ref(false)
@@ -45,18 +46,19 @@ export function useGraphState(activeRoleId: Ref<string>) {
   }
 
   async function load(): Promise<void> {
-    const serial = ++request
+    const serial = ++request, requestedScope = scopeKey.value
     loading.value = true
     error.value = ''
     try {
       const result = await window.bridge.graphQuery({
-        scopeKey: scopeKey.value, showParentEdges: ui.value.showParentEdges,
+        scopeKey: requestedScope, showParentEdges: ui.value.showParentEdges,
         showReferenceEdges: ui.value.showReferenceEdges, query: ui.value.query,
         focusNodeId: selection.value?.kind === 'node' && ui.value.hops > 0 ? selection.value.id : null,
         hops: ui.value.hops, expandedBranchIds: [...temporaryExpanded.value]
       })
       if (serial !== request) return
       if (!result.ok) { error.value = `${result.message} ${result.hint}`; return }
+      loadedScopeKey.value = requestedScope
       nodes.value = result.graph.nodes
       edges.value = result.graph.edges
       counts.value = result.graph.counts
@@ -141,5 +143,5 @@ export function useGraphState(activeRoleId: Ref<string>) {
   watch(ui, persistUi, { deep: true })
   watch(selection, () => { if (ui.value.hops > 0) scheduleLoad() })
   onBeforeUnmount(() => { mounted = false; request += 1; clearRequest += 1; pinRequests.clear(); positionRequests.clear(); clearTimeout(debounce) })
-  return { ui, nodes, edges, positions, layoutVersion, counts, loading, error, selection, scopeKey, temporaryExpanded, pinnedExpanded, load, setPinned, setTemporary, savePosition, relayout, clearPositions }
+  return { ui, nodes, edges, positions, loadedScopeKey, layoutVersion, counts, loading, error, selection, scopeKey, temporaryExpanded, pinnedExpanded, load, setPinned, setTemporary, savePosition, relayout, clearPositions }
 }
