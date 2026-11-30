@@ -1,4 +1,4 @@
-window.__calls=[]; window.__activeRaf=new Set(); window.__graphRaf=new Set(); window.__rafCalls=0; window.__observers=0; window.__pointerListeners=0; window.__contexts=0; window.__memoryInfo=()=>process.getProcessMemoryInfo()
+window.__graphInteractionProbe=true; window.__calls=[]; window.__activeRaf=new Set(); window.__graphRaf=new Set(); window.__rafCalls=0; window.__observers=0; window.__pointerListeners=0; window.__contexts=0; window.__memoryInfo=()=>process.getProcessMemoryInfo()
 window.__errors=[]; window.__graphFrameDurations=[]; window.addEventListener('error',event=>window.__errors.push(String(event.error||event.message))); window.addEventListener('unhandledrejection',event=>window.__errors.push(String(event.reason)))
 if (!sessionStorage.getItem('s17-fixture-ready')) { localStorage.clear(); sessionStorage.setItem('s17-fixture-ready','1') }
 const oldGet=HTMLCanvasElement.prototype.getContext

@@ -31,10 +31,16 @@ const selectedPositionPinned = computed(() => state.selection.value?.kind === 'n
 const selectedSessionPosition = computed(() => state.selection.value?.kind === 'node' && sessionPositions.has(state.selection.value.id))
 const settingsIntent = ref(state.ui.value.workbenchTab === 'settings')
 const maintenanceBusy = ref<'relayout' | 'clear' | null>(null)
-function select(value: GraphSelection): void { state.selection.value = value }
+function countGraphProbe(kind: 'Select' | 'Open'): void {
+  if (!(window as typeof window & { __graphInteractionProbe?: boolean }).__graphInteractionProbe) return
+  const key = `graphLabel${kind}Count` as const, root = document.documentElement
+  root.dataset[key] = String(Number(root.dataset[key] || 0) + 1)
+}
+function select(value: GraphSelection): void { if (value?.kind === 'node') countGraphProbe('Select'); state.selection.value = value }
 function selectWorkbenchTab(tab: GraphWorkbenchTab): void { state.ui.value.workbenchTab = tab; settingsIntent.value = tab === 'settings' }
 function openSettings(): void { selectWorkbenchTab('settings') }
 function openNode(node: SemanticGraphNodeView): void {
+  countGraphProbe('Open')
   if (node.kind === 'branch') emit('open-branch', node.sourceId)
   if (node.kind === 'entry' && !node.locked) emit('open-entry', node.sourceId, node.branchId)
 }
