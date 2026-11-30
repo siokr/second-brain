@@ -48,5 +48,6 @@ assert.ok(threeD.selected.changed > threeD.deselected.changed, `CHECK_3D_SELECTI
 console.log('PASS s18 graph visuals UI Electron probe', JSON.stringify({
   renderers: results.map(result => ({ renderer: result.renderer, sizes: Object.fromEntries(Object.entries(result.sizes).map(([key, value]) => [key, value.changed ?? value.area])), selectedNodeId: result.selectedNodeId })),
   webglEdges: { balanced: threeD.balanced.sampled, high: threeD.high.sampled },
+  selectionArea: { deselected: threeD.deselected.changed, selected: threeD.selected.changed },
   webglResources: { before: threeD.resourcesBefore, after: threeD.resourcesAfter, growth: threeD.growthResources, unmount: threeD.resourcesUnmount }
 }, null, 2))
