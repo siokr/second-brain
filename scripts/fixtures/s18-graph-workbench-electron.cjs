@@ -206,15 +206,15 @@ app.whenReady().then(async () => {
         opacity: disabledOpen ? parseFloat(getComputedStyle(disabledOpen).opacity) : 1,
         stayedOnGraph: navBeforeDisabledClick === 'page' && document.querySelector('[data-nav="graph"]')?.getAttribute('aria-current') === 'page'
       }
-      const selectionBeforeSettings = disabledOpen?.closest('.graph-inspector')?.textContent.includes('匿名加密条目') ? 'entry:e1' : ''
+      const selectedGraphNode = () => document.querySelector('.force-graph [role="option"][aria-selected="true"], [data-test="force-graph-3d"] [role="option"][aria-selected="true"]')?.id || document.querySelector('[data-graph-node-id].selected')?.getAttribute('data-graph-node-id') || ''
+      const selectionBeforeSettings = detailPanel.textContent.includes('匿名加密条目') ? 'entry:e1' : selectedGraphNode()
       settingsButton?.click()
       await wait(20)
-      const selectedGraphNode = () => document.querySelector('[role="option"][aria-selected="true"]')?.id || document.querySelector('[data-graph-node-id].selected')?.getAttribute('data-graph-node-id') || ''
       selectBranchFromListbox()
       await wait(30)
       const settingsIntentLocked = selected() === '显示设置'
       const selectedNodeAfterSettingsSelection = selectedGraphNode()
-      const settingsSelectionChanged = selectionBeforeSettings === 'entry:e1' && selectedNodeAfterSettingsSelection.includes('branch:b1')
+      const settingsSelectionChanged = selectionBeforeSettings.includes('entry:e1') && selectedNodeAfterSettingsSelection.includes('branch:b1')
       const workspace = document.querySelector('[data-graph-workbench]')
       const canvas = document.querySelector('canvas')
       const workspaceRect = workspace?.getBoundingClientRect()
@@ -253,6 +253,8 @@ app.whenReady().then(async () => {
         disabledOpenResult,
         settingsIntentLocked,
         settingsSelectionChanged,
+        selectionBeforeSettings,
+        selectedNodeAfterSettingsSelection,
         workbenchWidth: workspaceRect?.width || 0,
         canvasWidth: canvasRect?.width || 0,
         horizontalOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth

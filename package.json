@@ -28,6 +28,8 @@
     "verify:s18:graph-drag": "npm run verify:s18:graph-hit-test && npm run build && node scripts/verify-s17-graph-ui.mjs --renderer 3d",
     "verify:s18:graph-labels": "npm run build && node scripts/verify-s18-graph-labels.mjs",
     "mutate:s18:graph-labels": "node scripts/mutate-s18-graph-labels.mjs",
+    "mutate:s18:graph-ux": "node scripts/mutate-s18-graph-ux.mjs",
+    "capture:s18:graph": "npm run build && node scripts/capture-s18-graph.mjs",
     "verify:s17:graph-ui": "npm run build && node scripts/verify-s17-graph-performance.mjs && node scripts/verify-s17-graph-ui.mjs --renderer 2d && node scripts/verify-s17-graph-ui.mjs --renderer 3d && node scripts/verify-s17-graph-ui.mjs --renderer structures",
     "verify:s17:graph": "npm run verify:s17:graph-stack && npm run verify:s17:graph-data && npm run verify:s17:graph-ui",
     "mutate:s17:graph": "node scripts/mutate-s17-graph.mjs",

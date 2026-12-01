@@ -54,6 +54,7 @@ const actionsMenuOpen = ref(false)
 const actionsMenuWrap = ref<HTMLElement | null>(null)
 const actionsMenuButton = ref<HTMLButtonElement | null>(null)
 const actionsMenuItems = ref<HTMLElement[]>([])
+let actionsDocumentListenerAttached = false
 
 function setActionsMenuItem(element: unknown, index: number): void {
   if (element instanceof HTMLElement) actionsMenuItems.value[index] = element
@@ -116,11 +117,17 @@ function onDocumentPointerDown(event: MouseEvent): void {
 }
 
 watch(actionsMenuOpen, (open) => {
-  if (open) document.addEventListener('mousedown', onDocumentPointerDown)
-  else document.removeEventListener('mousedown', onDocumentPointerDown)
-})
+  if (open && !actionsDocumentListenerAttached) {
+    document.addEventListener('mousedown', onDocumentPointerDown)
+    actionsDocumentListenerAttached = true
+  } else if (!open && actionsDocumentListenerAttached) {
+    document.removeEventListener('mousedown', onDocumentPointerDown)
+    actionsDocumentListenerAttached = false
+  }
+}, { flush: 'sync' })
 onBeforeUnmount(() => {
-  document.removeEventListener('mousedown', onDocumentPointerDown)
+  if (actionsDocumentListenerAttached) document.removeEventListener('mousedown', onDocumentPointerDown)
+  actionsDocumentListenerAttached = false
 })
 </script>
 

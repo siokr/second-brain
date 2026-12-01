@@ -75,7 +75,7 @@ for (const result of actual) {
       assert.equal(visible3dFocus, true, 'CHECK_3D_PIN_POSITION_FOCUS: position pinning must have visible focus feedback')
     }
   }
-  assert.equal(result.settingsSelectionChanged, true, 'CHECK_SETTINGS_REAL_SELECTION: the settings-intent probe must perform a real node selection and observe aria-selected change')
+  assert.equal(result.settingsSelectionChanged, true, `CHECK_SETTINGS_REAL_SELECTION: the settings-intent probe must perform a real node selection and observe aria-selected change (${JSON.stringify({ before: result.selectionBeforeSettings, after: result.selectedNodeAfterSettingsSelection })})`)
   assert.equal(result.settingsIntentLocked, true, 'CHECK_SETTINGS_INTENT: canvas selection must not steal an explicitly opened settings tab')
   assert.ok(result.workbenchWidth > 0 && result.canvasWidth >= 360, `CHECK_LAYOUT_${result.width}: workbench must not hide the graph canvas`)
   assert.equal(result.horizontalOverflow, false, `CHECK_LAYOUT_${result.width}: page must not horizontally overflow`)
