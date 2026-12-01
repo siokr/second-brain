@@ -1,11 +1,12 @@
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { classifyMutationResult, cleanupMutationWorkspace, successfulRun } from './fixtures/s18-evidence-utils.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-const workspace = mkdtempSync(resolve(tmpdir(), 's18-graph-labels-mutate-'))
+let workspace
 const files = [
   'package.json',
   'scripts/verify-s18-graph-labels.mjs',
@@ -40,10 +41,12 @@ const mutations = [
     expected: 'CHECK_LABEL_TIMER_CLEANUP'
   }
 ]
-let linked = false, caught = 0
+let linked = false, caught = 0, infraFailed = false
 try {
+  workspace = mkdtempSync(resolve(tmpdir(), 's18-graph-labels-mutate-'))
   const added = spawnSync('git', ['worktree', 'add', '--detach', workspace, 'HEAD'], { cwd: root, encoding: 'utf8' })
-  if (added.status !== 0) throw new Error(added.stderr)
+  const addedOutcome = successfulRun({ ...added, stdout: `${added.stdout ?? ''}WORKTREE_ADDED` }, 'WORKTREE_ADDED')
+  if (!addedOutcome.ok) throw new Error(`INFRA FAIL worktree add: ${addedOutcome.detail} ${addedOutcome.output}`)
   for (const relative of files) {
     const target = resolve(workspace, relative)
     mkdirSync(dirname(target), { recursive: true })
@@ -60,17 +63,18 @@ try {
     writeFileSync(target, original.replace(mutation.from, mutation.to), 'utf8')
     rmSync(resolve(workspace, 'out'), { recursive: true, force: true })
     const result = spawnSync('npm', ['run', 'verify:s18:graph-labels'], { cwd: workspace, encoding: 'utf8', shell: true, timeout: 180000 })
-    const output = `${result.stdout ?? ''}${result.stderr ?? ''}`
-    const detected = result.status !== 0 && output.includes(mutation.expected)
-    console.log(`${detected ? '✓' : '✗'} ${mutation.name} -> ${mutation.expected}`)
-    if (detected) caught += 1
-    else console.log(output.slice(-1600))
+    const outcome = classifyMutationResult(result, mutation.expected)
+    console.log(`${outcome.caught ? '✓' : '✗'} ${mutation.name} -> ${outcome.caught ? mutation.expected : outcome.infra ? outcome.detail : `survived (${outcome.detail})`}`)
+    if (outcome.caught) caught += 1
+    else { if (outcome.infra) infraFailed = true; console.log(outcome.output.slice(-1600)) }
     writeFileSync(target, original, 'utf8')
   }
+} catch (error) {
+  infraFailed = true
+  console.error(error.stack || error)
 } finally {
-  if (linked) unlinkSync(resolve(workspace, 'node_modules'))
-  spawnSync('git', ['worktree', 'remove', '--force', workspace], { cwd: root })
-  rmSync(workspace, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 })
+  const cleanupFailures = cleanupMutationWorkspace({ root, workspace, linked })
+  if (cleanupFailures.length) { infraFailed = true; console.error(`INFRA FAIL cleanup: ${cleanupFailures.join(' | ')}`) }
 }
-if (caught !== mutations.length) process.exitCode = 1
+if (infraFailed || caught !== mutations.length) process.exitCode = 1
 else console.log(`PASS s18 graph label mutations ${caught}/${mutations.length} real Electron gates failed as expected`)

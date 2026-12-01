@@ -1,11 +1,13 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
+import { classifyMutationResult, cleanupMutationWorkspace, successfulRun } from './fixtures/s18-evidence-utils.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 let caught = 0
+let infraFailed = false
 const results = []
 function record(name, detected, detail) {
   results.push({ name, detected, detail }); if (detected) caught += 1
@@ -17,21 +19,23 @@ function run(command, args, options = {}) {
 function runFocused(script, env, names, summary) {
   const result = run(process.execPath, [script], { cwd: root, env: { ...process.env, ...env }, timeout: 900000 })
   process.stdout.write(result.stdout ?? ''); process.stderr.write(result.stderr ?? '')
-  const ok = result.status === 0 && (result.stdout ?? '').includes(summary)
-  for (const name of names) record(name, ok, ok ? 'focused real Electron gate caught mutation' : 'focused mutation suite failed')
+  const outcome = successfulRun(result, summary)
+  if (outcome.infra) infraFailed = true
+  for (const name of names) record(name, outcome.ok, outcome.ok ? 'focused real Electron gate caught mutation' : outcome.infra ? outcome.detail : 'focused mutation suite failed')
 }
 
 runFocused('scripts/mutate-s18-graph-labels.mjs', {}, [
   '2D Canvas + DOM double display', '2D DOM transition ghost repaint',
   '2D label idle timer replacement', '2D label idle timer unmount cleanup'
 ], '4/4 real Electron gates failed as expected')
-runFocused('scripts/mutate-s17-graph-ui.mjs', { S17_MUTATION_FILTER: 'cleanup-ui' }, [
-  'session pointerup listener release'
-], '1/1 real UI')
-
-const workspace = mkdtempSync(join(tmpdir(), 's18-graph-ux-mutate-'))
-let linked = false
+let workspace, linked = false
 const mutations = [
+  {
+    name: 'session pointerup listener release', file: 'renderer/src/graph/ForceGraph2D.vue',
+    from: "window.removeEventListener('pointerup', pointerUp)", to: 'void pointerUp',
+    command: [process.execPath, ['scripts/verify-s17-graph-ui.mjs', '--renderer', '2d']], expected: 'CHECK_CLEANUP', build: true,
+    env: { S17_GRAPH_UI_ONLY_ELECTRON: '1' }
+  },
   {
     name: 'visual hit radius independent from visual radius', file: 'renderer/src/graph/graphVisuals.ts',
     from: 'export function nodeHitRadiusPx(_size: GraphNodeSize): number {\n  return 20\n}',
@@ -73,8 +77,10 @@ const mutations = [
   }
 ]
 try {
+  workspace = mkdtempSync(join(tmpdir(), 's18-graph-ux-mutate-'))
   const added = run('git', ['worktree', 'add', '--detach', workspace, 'HEAD'], { cwd: root })
-  if (added.status !== 0) throw new Error(added.stderr)
+  const addedOutcome = successfulRun({ ...added, stdout: `${added.stdout ?? ''}WORKTREE_ADDED` }, 'WORKTREE_ADDED')
+  if (!addedOutcome.ok) throw new Error(`INFRA FAIL worktree add: ${addedOutcome.detail} ${addedOutcome.output}`)
   if (existsSync(resolve(root, 'node_modules'))) { symlinkSync(resolve(root, 'node_modules'), resolve(workspace, 'node_modules'), 'junction'); linked = true }
   for (const mutation of mutations) {
     const path = resolve(workspace, mutation.file), original = readFileSync(path, 'utf8')
@@ -85,19 +91,30 @@ try {
     if (extraPath && !extraOriginal.includes(mutation.extra.from)) throw new Error(`missing extra mutation point: ${mutation.name}`)
     if (extraPath) writeFileSync(extraPath, extraOriginal.replace(mutation.extra.from, mutation.extra.to), 'utf8')
     rmSync(resolve(workspace, 'out'), { recursive: true, force: true })
-    let result = mutation.build ? run('npm', ['run', 'build'], { cwd: workspace, timeout: 300000 }) : null
-    if (!result || result.status === 0) result = run(mutation.command[0], mutation.command[1], { cwd: workspace, env: { ...process.env, ...mutation.env }, timeout: 300000 })
-    const output = `${result.stdout ?? ''}${result.stderr ?? ''}`
-    const detected = result.status !== 0 && output.includes(mutation.expected)
-    record(mutation.name, detected, detected ? mutation.expected : `survived (exit ${result.status})`)
-    if (!detected) console.log(output.slice(-1800))
+    if (mutation.build) {
+      const build = run('npm', ['run', 'build'], { cwd: workspace, timeout: 300000 })
+      const buildOutcome = successfulRun({ ...build, stdout: `${build.stdout ?? ''}BUILD_OK` }, 'BUILD_OK')
+      if (!buildOutcome.ok) {
+        infraFailed = true; record(mutation.name, false, `INFRA FAIL build: ${buildOutcome.detail}`)
+        console.log(buildOutcome.output.slice(-1800)); writeFileSync(path, original, 'utf8')
+        if (extraPath) writeFileSync(extraPath, extraOriginal, 'utf8')
+        continue
+      }
+    }
+    const result = run(mutation.command[0], mutation.command[1], { cwd: workspace, env: { ...process.env, ...mutation.env }, timeout: 300000 })
+    const outcome = classifyMutationResult(result, mutation.expected)
+    if (outcome.infra) infraFailed = true
+    record(mutation.name, outcome.caught, outcome.caught ? mutation.expected : outcome.infra ? outcome.detail : `survived (${outcome.detail})`)
+    if (!outcome.caught) console.log(outcome.output.slice(-1800))
     writeFileSync(path, original, 'utf8')
     if (extraPath) writeFileSync(extraPath, extraOriginal, 'utf8')
   }
+} catch (error) {
+  infraFailed = true
+  console.error(error.stack || error)
 } finally {
-  if (linked) unlinkSync(resolve(workspace, 'node_modules'))
-  run('git', ['worktree', 'remove', '--force', workspace], { cwd: root })
-  rmSync(workspace, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 })
+  const cleanupFailures = cleanupMutationWorkspace({ root, workspace, linked })
+  if (cleanupFailures.length) { infraFailed = true; console.error(`INFRA FAIL cleanup: ${cleanupFailures.join(' | ')}`) }
 }
 console.log(`S18 graph UX mutation summary: ${caught}/${results.length} caught`)
-if (caught !== results.length) process.exitCode = 1
+if (infraFailed || caught !== results.length) process.exitCode = 1
