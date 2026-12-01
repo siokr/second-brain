@@ -31,6 +31,7 @@
 | S16 | 桌面工作台 UX 与一致性收尾 | S15 | 解耦浏览与编辑目标、紧凑编辑器、导航与控件统一、主题收敛、并发复核 |
 | S17.1 | 编辑器控件与属性检查器 | S16 | 扁平标签、模板图标、响应式工具栏、属性浮层 / 固定侧栏 |
 | S17.2–4 | 关系图升级 | S17.1 | 数据与 2D 底座、真 3D 力导向、四种确定性结构布局 |
+| S18 | 关系图 UX 收尾 | S17.2–4 | 星座微光与对比度、统一右侧工作台、会话拖动、2D 标签分相、资源回收与真实证据 |
 
 > 已完成的 tag：`s0` … `s13` 全部打完并推送（2026-11-01 → 2026-11-07）；
 > `s14b`、`s14c` 本地 tag 均存在。`s14c` 之后的设置分类、主题、图片、多标签、缩放和 de-slop 也已提交；2026-11-12 核对 HEAD 为 `6f83d2f`，没有为这些后续提交另打 tag。
@@ -252,5 +253,7 @@ S0 → S1 → S3 → S2 → S4 → S4.5 → S4.6 → S6 → S7 → S5 → S8 →
 
 - **条目版本历史界面**：补齐查看 / 恢复入口；恢复前先保存当前版本。决策见 [`decisions-m2-history.md`](decisions-m2-history.md)。
 - **S17 已完成验证**：编辑器控件收尾；真 3D 力导向探索、WebGL 失败时 2D 降级、纵向 / 横向 / 径向 / 思维导图。确定性 100/500/1000 节点覆盖初始化、收敛、交互、帧、内存和 DOM；1000 节点为初始阈值，超阈仅减少标签/效果并提示，不自动切模式。
+- **S18 已完成验证（2026-12-01）**：默认 `constellation / balanced / compact`；显示设置与节点详情统一在右侧工作台，顶栏仅保留刷新和显示设置。3D 拖动只写会话位置，用户显式“固定位置”才持久化；2D 运动期间由 Canvas 画标签，稳定后切换可交互 DOM 标签。综合变异 `11/11`；真实 Electron 截图见 `assets/s18-graph-workbench-paper.png`、`assets/s18-graph-constellation-dark.png`、`assets/s18-graph-high-contrast.png`。
+- **S18 性能实测（18/18）**：1000 节点 2D `ready 173.0ms / idle 1490.4ms / interaction 33.2ms / frame P95 11.1ms / max 16.5ms / memory 71,794,688 bytes`；1000 节点 3D `ready 215.3ms / idle 1575.4ms / interaction 16.4ms / frame P95 10.6ms / max 19.9ms / memory 101,335,040 bytes`。3D 卸载后 geometry/material/instance active 均为 `0`，glow 为 `false`。残余风险：≤1000 节点的 3D 命中仍为 O(n)，900px 以下未做专项布局验证。
 - 语义检索、统计图、手机只读（检索选型和手机形态仍未定）。
 - 后续体验边界与原报告剩余项见 `decisions-ux-s14c.md`。

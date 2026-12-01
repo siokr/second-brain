@@ -37,6 +37,7 @@
 | S15 | 条目版本历史数据层 | ✅ 完成 | 手动保存产生历史版本；敏感历史保持加密；数据层验收 16 项 |
 | S16 | 工作台 UX 与一致性收尾 | ✅ 完成 | `npm run verify` 全绿；详细验收见计划 |
 | S17 | 控件与关系视图 | ✅ 已验证 | 3D/2D、四种结构布局、1000 节点安全阈值证据 |
+| S18 | 关系图 UX收尾 | ✅ 已验证 | 默认星座微光 / 均衡对比 / 紧凑节点；右侧工作台；`npm run mutate:s18:graph-ux` → 11/11 |
 
 计划见 [`docs/m1-plan.md`](docs/m1-plan.md)；决策见 [`docs/decisions-memory-system.md`](docs/decisions-memory-system.md)。
 tag：当前已存档至 `s16`。
@@ -174,13 +175,7 @@ S14 两版被否的原因与 S14b 的结论见 [`docs/decisions-ux-s14b.md`](doc
 >
 > ![S11 锁定态：结果不完整](docs/assets/s11-1-locked-incomplete.png)
 
-> S12 关系视图（纯手写 SVG，确定性布局：同一个库每次画同一张图；点节点跳到该分支）：
->
-> ![S12 关系视图](docs/assets/s12-1-graph.png)
-
-> S13 首启建议树（真实 DeepSeek 返回，1.6 秒 10 个节点；确认前库里一条分支都不建）：
->
-> ![S13 真实 AI 建议树](docs/assets/s13-6-ai-real.png)
+> S18 真实 Electron 证据（8 节点 / 11 连线）：[纸张工作台](docs/assets/s18-graph-workbench-paper.png) / [深色均衡](docs/assets/s18-graph-constellation-dark.png) / [深色高对比](docs/assets/s18-graph-high-contrast.png)
 
 ---
 
