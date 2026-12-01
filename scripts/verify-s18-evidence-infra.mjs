@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
-import { CAPTURE_NAMES, sha256, validateCaptureManifest } from './fixtures/s18-capture-utils.mjs'
-import { classifyMutationResult } from './fixtures/s18-evidence-utils.mjs'
+import { CAPTURE_NAMES, publishCaptureSet, sha256, validateCaptureManifest } from './fixtures/s18-capture-utils.mjs'
+import { classifyMutationResult, cleanupMutationWorkspace } from './fixtures/s18-evidence-utils.mjs'
 
 const expected = 'EXPECTED_GATE'
 for (const result of [
@@ -30,7 +30,31 @@ try {
   assert.throws(() => validateCaptureManifest({ manifest: { ...valid, timestamp: startedAt - 1 }, output: temp, startedAt }), /FRESH/)
   assert.throws(() => validateCaptureManifest({ manifest: { ...valid, files: files.slice(0, 2) }, output: temp, startedAt }), /MANIFEST_EXACT/)
   assert.throws(() => validateCaptureManifest({ manifest: { ...valid, files: files.map((file, index) => index === 2 ? { ...file, sha256: 'stale' } : file) }, output: temp, startedAt }), /MANIFEST_HASH/)
+
+  const source = resolve(temp, 'source'), destination = resolve(temp, 'destination')
+  mkdirSync(source); mkdirSync(destination)
+  const originals = new Map()
+  for (const [index, name] of CAPTURE_NAMES.entries()) {
+    const oldBytes = Buffer.from(`old-${index}`), newBytes = Buffer.from(`new-${index}`)
+    writeFileSync(resolve(destination, name), oldBytes); writeFileSync(resolve(source, name), newBytes)
+    originals.set(name, oldBytes)
+  }
+  assert.throws(() => publishCaptureSet({ output: source, destination, fault: (phase, count) => { if (phase === 'published' && count === 1) throw new Error('injected rename failure') } }), /injected rename failure/)
+  for (const name of CAPTURE_NAMES) assert.deepEqual(readFileSync(resolve(destination, name)), originals.get(name), `rollback must restore ${name}`)
+  assert.equal(readdirSync(destination).some(name => name.startsWith('.s18-capture-')), false, 'transaction staging must be removed')
+
+  const workspace = mkdtempSync(resolve(temp, 'cleanup-worktree-')), calls = []
+  writeFileSync(resolve(workspace, 'sentinel'), 'x')
+  const fakeRun = (_command, args) => {
+    calls.push(args.join(' '))
+    if (args[1] === 'remove') return { status: 1, stderr: 'injected remove failure' }
+    if (args[1] === 'prune') { assert.equal(existsSync(workspace), false, 'physical directory must be gone before prune'); return { status: 0, stdout: '' } }
+    if (args[1] === 'list') return { status: 0, stdout: '' }
+    throw new Error(`unexpected command ${args.join(' ')}`)
+  }
+  assert.deepEqual(cleanupMutationWorkspace({ root: temp, workspace, linked: false, run: fakeRun }), [])
+  assert.deepEqual(calls, ['worktree remove --force ' + workspace, 'worktree remove --force ' + workspace, 'worktree prune', 'worktree list --porcelain'])
 } finally {
   rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 }
-console.log('PASS s18 evidence infrastructure negatives: null/signal/ETIMEDOUT, stale asset, partial capture')
+console.log('PASS s18 evidence infrastructure negatives: process infra, stale/partial capture, transactional rollback, remove-prune cleanup')
