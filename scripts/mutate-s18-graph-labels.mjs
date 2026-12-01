@@ -29,14 +29,14 @@ const mutations = [
   },
   {
     name: 'retain stale idle timer',
-    from: 'function clearLabelIdle(): void { if (labelIdleTimer !== null) { clearTimeout(labelIdleTimer); labelIdleTimer = null } }',
+    from: 'function clearLabelIdle(): void { if (labelIdleTimer !== null) { const probe = labelIdleProbe(); if (probe) probe.clear(labelIdleTimer); else clearTimeout(labelIdleTimer); labelIdleTimer = null } }',
     to: 'function clearLabelIdle(): void { if (labelIdleTimer !== null) labelIdleTimer = labelIdleTimer /* mutation: stale timers may publish DOM labels */ }',
     expected: 'CHECK_LABEL_TIMER'
   },
   {
     name: 'skip unmount timer cleanup',
-    from: 'frame = 0; clearLabelIdle(); canvas.value?.removeEventListener',
-    to: 'frame = 0; canvas.value?.removeEventListener',
+    from: 'frame = 0; clearLabelIdle(); host.value?.removeEventListener',
+    to: 'frame = 0; host.value?.removeEventListener',
     expected: 'CHECK_LABEL_TIMER_CLEANUP'
   }
 ]

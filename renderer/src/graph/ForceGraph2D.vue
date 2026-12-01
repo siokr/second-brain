@@ -39,11 +39,11 @@ let transform = { ...props.camera }
 let action: { mode: 'node' | 'pan'; point?: GraphPoint; x: number; y: number; moved: boolean } | null = null
 let simulation: Simulation<GraphPoint, undefined> | null = null
 let backingDpr = 0
-let lastLabels = 0
 let labelIdleTimer: ReturnType<typeof setTimeout> | null = null
 const radius = (): number => nodeRadiusPx(props.nodeSize)
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
-const handledWheelEvents = new WeakSet<Event>()
+type LabelIdleProbe = { schedule(callback: () => void, delay: number): ReturnType<typeof setTimeout>; clear(timer: ReturnType<typeof setTimeout>): void }
+const labelIdleProbe = (): LabelIdleProbe | undefined => (window as Window & { __s18LabelIdleProbe?: LabelIdleProbe }).__s18LabelIdleProbe
 
 function nodePath(ctx: CanvasRenderingContext2D, point: GraphPoint, r: number): void {
   ctx.beginPath()
@@ -137,26 +137,25 @@ function draw(): void {
   drawEdges(ctx, visualPalette); drawNodes(ctx, visualPalette); drawCanvasLabels(ctx)
   ctx.restore()
   if (labelPhase.value !== 'dom') { labelPositions.value = []; return }
-  if (performance.now() - lastLabels < 100) return
-  lastLabels = performance.now()
   labelPositions.value = points.filter(point => !props.degraded && (points.length <= 24 || transform.k > 1.25) || props.selection?.kind === 'node' && props.selection.id === point.id).map(point => ({
     id: point.id, label: point.locked && point.kind === 'entry' ? '匿名加密条目' : (point.label ?? point.kind),
     x: transform.x + point.x * transform.k, y: transform.y + point.y * transform.k, selected: props.selection?.kind === 'node' && props.selection.id === point.id, node: point
   }))
 }
-function clearLabelIdle(): void { if (labelIdleTimer !== null) { clearTimeout(labelIdleTimer); labelIdleTimer = null } }
+function clearLabelIdle(): void { if (labelIdleTimer !== null) { const probe = labelIdleProbe(); if (probe) probe.clear(labelIdleTimer); else clearTimeout(labelIdleTimer); labelIdleTimer = null } }
 function enterCanvasPhase(): void {
   clearLabelIdle()
   if (labelPhase.value === 'canvas') { labelPositions.value = []; return }
-  labelPhase.value = 'canvas'; labelPositions.value = []; draw()
+  labelPhase.value = 'canvas'; labelPositions.value = []
 }
 function scheduleDomPhase(): void {
   clearLabelIdle()
-  labelIdleTimer = setTimeout(() => {
+  const callback = (): void => {
     labelIdleTimer = null
     if (action) return
-    labelPhase.value = 'dom'; lastLabels = 0; draw()
-  }, 180)
+    labelPhase.value = 'dom'; draw()
+  }
+  labelIdleTimer = labelIdleProbe()?.schedule(callback, 180) ?? setTimeout(callback, 180)
 }
 function tick(): void { frame = 0; enterCanvasPhase(); simulate(); draw(); scheduleDomPhase(); if (alpha >= .002 || action) frame = requestAnimationFrame(tick) }
 function wake(): void { if (!frame) frame = requestAnimationFrame(tick) }
@@ -218,8 +217,6 @@ function doubleClick(event: MouseEvent): void {
   if (node) emit('open-node', node)
 }
 function wheel(event: WheelEvent): void {
-  if (handledWheelEvents.has(event)) return
-  handledWheelEvents.add(event)
   event.preventDefault(); enterCanvasPhase(); const before = graphPoint(event), factor = Math.exp(-event.deltaY * .001)
   transform.k = Math.max(.25, Math.min(4, transform.k * factor))
   const rect = canvas.value!.getBoundingClientRect(); transform.x = event.clientX - rect.left - before.x * transform.k; transform.y = event.clientY - rect.top - before.y * transform.k; draw()
@@ -234,12 +231,12 @@ function keydown(event: KeyboardEvent): void {
   else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') activeIndex.value = (activeIndex.value - 1 + points.length) % points.length
   else if (event.key === 'Enter') { emit('open-node', points[activeIndex.value]!); event.preventDefault(); return }
   else return
-  const point = points[activeIndex.value]!; emit('select', { kind: 'node', id: point.id }); event.preventDefault(); lastLabels = 0; draw()
+  const point = points[activeIndex.value]!; emit('select', { kind: 'node', id: point.id }); event.preventDefault(); draw()
 }
 function reducedMotionChanged(): void { draw() }
 
-onMounted(() => { context = canvas.value?.getContext('2d', { alpha: false }) ?? null; canvas.value?.addEventListener('wheel', wheel, { passive: false }); observer = new ResizeObserver(resize); if (host.value) observer.observe(host.value); reducedMotion.addEventListener('change', reducedMotionChanged); window.addEventListener('pointerup', pointerUp); window.addEventListener('resize', resize); resize(); rebuild() })
-onBeforeUnmount(() => { observer?.disconnect(); observer = null; cancelAnimationFrame(frame); frame = 0; clearLabelIdle(); canvas.value?.removeEventListener('wheel', wheel); simulation?.stop(); simulation = null; reducedMotion.removeEventListener('change', reducedMotionChanged); window.removeEventListener('pointerup', pointerUp); window.removeEventListener('resize', resize); context = null; action = null; points = []; pointById.clear(); labelPositions.value = [] })
+onMounted(() => { context = canvas.value?.getContext('2d', { alpha: false }) ?? null; host.value?.addEventListener('wheel', wheel, { passive: false }); observer = new ResizeObserver(resize); if (host.value) observer.observe(host.value); reducedMotion.addEventListener('change', reducedMotionChanged); window.addEventListener('pointerup', pointerUp); window.addEventListener('resize', resize); resize(); rebuild() })
+onBeforeUnmount(() => { observer?.disconnect(); observer = null; cancelAnimationFrame(frame); frame = 0; clearLabelIdle(); host.value?.removeEventListener('wheel', wheel); simulation?.stop(); simulation = null; reducedMotion.removeEventListener('change', reducedMotionChanged); window.removeEventListener('pointerup', pointerUp); window.removeEventListener('resize', resize); context = null; action = null; points = []; pointById.clear(); labelPositions.value = [] })
 watch(() => props.nodes, rebuild, { deep: false })
 watch(() => props.edges, () => { alpha = Math.max(alpha, .08); wake() }, { deep: false })
 watch(() => props.selection, draw, { deep: true })
@@ -248,5 +245,5 @@ watch(() => [props.nodeSize, props.nodeStyle, props.contrast, props.theme], draw
 watch(() => props.camera, (camera) => { transform = { ...camera }; draw() }, { deep: true })
 </script>
 
-<template><div ref="host" class="force-graph" :data-degraded="degraded" :data-label-phase="labelPhase"><div class="canvas-a11y" role="listbox" aria-label="2D 关系图，使用方向键浏览节点，回车打开" :data-node-version="nodeVersion" :aria-activedescendant="points[activeIndex]?.id ? `graph-option-${points[activeIndex].id}` : undefined" tabindex="0" @keydown="keydown"><canvas ref="canvas" aria-hidden="true" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="pointerUp" @dblclick="doubleClick" @wheel="wheel" /><div class="sr-only"><span v-for="(point,index) in points" :id="`graph-option-${point.id}`" :key="point.id" role="option" :aria-selected="index === activeIndex" :aria-posinset="index + 1" :aria-setsize="points.length">{{ point.locked && point.kind === 'entry' ? '匿名加密条目' : (point.label ?? point.kind) }}</span></div></div><button v-for="item in labelPositions" :key="item.id" type="button" class="node-label" :class="{ selected:item.selected }" :data-graph-node-id="item.id" :style="{left:item.x+'px',top:item.y+'px'}" :aria-label="`${item.label}，图节点`" @click="emit('select',{kind:'node',id:item.id})" @dblclick="emit('open-node',item.node)" @keydown.enter.prevent="emit('open-node',item.node)">{{ item.label }}</button></div></template>
+<template><div ref="host" class="force-graph" :data-degraded="degraded" :data-label-phase="labelPhase"><div class="canvas-a11y" role="listbox" aria-label="2D 关系图，使用方向键浏览节点，回车打开" :data-node-version="nodeVersion" :aria-activedescendant="points[activeIndex]?.id ? `graph-option-${points[activeIndex].id}` : undefined" tabindex="0" @keydown="keydown"><canvas ref="canvas" aria-hidden="true" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="pointerUp" @dblclick="doubleClick" /><div class="sr-only"><span v-for="(point,index) in points" :id="`graph-option-${point.id}`" :key="point.id" role="option" :aria-selected="index === activeIndex" :aria-posinset="index + 1" :aria-setsize="points.length">{{ point.locked && point.kind === 'entry' ? '匿名加密条目' : (point.label ?? point.kind) }}</span></div></div><button v-for="item in labelPositions" :key="item.id" type="button" class="node-label" :class="{ selected:item.selected }" :data-graph-node-id="item.id" :style="{left:item.x+'px',top:item.y+'px'}" :aria-label="`${item.label}，图节点`" @click="emit('select',{kind:'node',id:item.id})" @dblclick="emit('open-node',item.node)" @keydown.enter.prevent="emit('open-node',item.node)">{{ item.label }}</button></div></template>
 <style scoped>.force-graph{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;background:var(--bg);cursor:grab}.force-graph:active{cursor:grabbing}.canvas-a11y{position:absolute;inset:0;outline:none}.canvas-a11y:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}canvas{display:block;touch-action:none;outline:none}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.node-label{position:absolute;z-index:2;transform:translate(-50%,-190%);height:auto;max-width:130px;padding:1px 3px;border:0;background:color-mix(in srgb,var(--panel) 78%,transparent);color:var(--text);font-size:var(--fs-xs);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}.node-label.selected,.node-label:focus-visible{outline:1px solid var(--accent);background:var(--panel)}</style>
