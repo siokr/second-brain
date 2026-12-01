@@ -30,11 +30,12 @@ function syncFile(path) {
   try { fsyncSync(fd) } finally { closeSync(fd) }
 }
 
-export function publishCaptureSet({ output, destination, fault }) {
+export function publishCaptureSet({ output, destination, fault, rename = renameSync, remove = rmSync }) {
   mkdirSync(destination, { recursive: true })
   const token = `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`
   const stage = resolve(destination, `.s18-capture-stage-${token}`), backup = resolve(destination, `.s18-capture-backup-${token}`)
   const published = [], backedUp = []
+  let cleanupAllowed = false
   mkdirSync(stage); mkdirSync(backup)
   try {
     for (const name of CAPTURE_NAMES) {
@@ -45,25 +46,29 @@ export function publishCaptureSet({ output, destination, fault }) {
     fault?.('staged', 0)
     for (const name of CAPTURE_NAMES) {
       const target = resolve(destination, name)
-      if (existsSync(target)) { renameSync(target, resolve(backup, name)); backedUp.push(name) }
+      if (existsSync(target)) { rename(target, resolve(backup, name)); backedUp.push(name) }
     }
     for (const [index, name] of CAPTURE_NAMES.entries()) {
-      renameSync(resolve(stage, name), resolve(destination, name)); published.push(name)
+      rename(resolve(stage, name), resolve(destination, name)); published.push(name)
       fault?.('published', index + 1)
     }
     for (const name of CAPTURE_NAMES) assert.equal(sha256(resolve(destination, name)), sha256(resolve(output, name)), `CHECK_CAPTURE_PUBLISH_HASH: ${name}`)
+    cleanupAllowed = true
   } catch (error) {
     const rollback = []
     for (const name of published.reverse()) {
-      try { rmSync(resolve(destination, name), { force: true }) } catch (cause) { rollback.push(`remove ${name}: ${cause.message}`) }
+      try { remove(resolve(destination, name), { force: true }) } catch (cause) { rollback.push(`remove ${name}: ${cause.message}`) }
     }
     for (const name of backedUp) {
-      try { renameSync(resolve(backup, name), resolve(destination, name)) } catch (cause) { rollback.push(`restore ${name}: ${cause.message}`) }
+      try { rename(resolve(backup, name), resolve(destination, name)) } catch (cause) { rollback.push(`restore ${name}: ${cause.message}`) }
     }
-    if (rollback.length) throw new Error(`${error.message}; ROLLBACK FAIL: ${rollback.join(' | ')}`, { cause: error })
+    if (rollback.length) throw new Error(`${error.message}; ROLLBACK FAIL: ${rollback.join(' | ')}; recovery backup=${backup}; stage=${stage}`, { cause: error })
+    cleanupAllowed = true
     throw error
   } finally {
-    rmSync(stage, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
-    rmSync(backup, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    if (cleanupAllowed) {
+      remove(stage, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+      remove(backup, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    }
   }
 }

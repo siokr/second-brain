@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { CAPTURE_NAMES, publishCaptureSet, sha256, validateCaptureManifest } from './fixtures/s18-capture-utils.mjs'
@@ -43,6 +43,21 @@ try {
   for (const name of CAPTURE_NAMES) assert.deepEqual(readFileSync(resolve(destination, name)), originals.get(name), `rollback must restore ${name}`)
   assert.equal(readdirSync(destination).some(name => name.startsWith('.s18-capture-')), false, 'transaction staging must be removed')
 
+  const restoreDestination = resolve(temp, 'restore-failure')
+  mkdirSync(restoreDestination)
+  for (const [index, name] of CAPTURE_NAMES.entries()) writeFileSync(resolve(restoreDestination, name), Buffer.from(`restore-old-${index}`))
+  let restoreFailed = false
+  const injectedRename = (from, to) => {
+    if (from.includes('.s18-capture-backup-') && !restoreFailed) { restoreFailed = true; throw new Error('injected restore rename failure') }
+    return renameSync(from, to)
+  }
+  let restoreError
+  try { publishCaptureSet({ output: source, destination: restoreDestination, rename: injectedRename, fault: (phase, count) => { if (phase === 'published' && count === 1) throw new Error('trigger rollback') } }) } catch (error) { restoreError = error }
+  assert.match(restoreError?.message ?? '', /ROLLBACK FAIL.*recovery backup=.*stage=/)
+  const recoveryBackup = readdirSync(restoreDestination).find(name => name.startsWith('.s18-capture-backup-'))
+  assert.ok(recoveryBackup, 'failed rollback must preserve backup directory')
+  assert.ok(readdirSync(resolve(restoreDestination, recoveryBackup)).length >= 1, 'unrestored originals must remain in backup')
+
   const workspace = mkdtempSync(resolve(temp, 'cleanup-worktree-')), calls = []
   writeFileSync(resolve(workspace, 'sentinel'), 'x')
   const fakeRun = (_command, args) => {
@@ -57,4 +72,4 @@ try {
 } finally {
   rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 }
-console.log('PASS s18 evidence infrastructure negatives: process infra, stale/partial capture, transactional rollback, remove-prune cleanup')
+console.log('PASS s18 evidence infrastructure negatives: process infra, stale/partial capture, rollback and recovery preservation, remove-prune cleanup')
