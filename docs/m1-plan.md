@@ -249,11 +249,11 @@ S0 → S1 → S3 → S2 → S4 → S4.5 → S4.6 → S6 → S7 → S5 → S8 →
 - **S15 条目版本历史（数据层）**：迁移新增 `entry_history`；手动保存且内容变化时留旧版；敏感条目历史保持加密。查看 / 恢复界面尚未实现。
 - **S16 桌面工作台 UX 重整**：已完成浏览分支与编辑目标解耦、紧凑编辑器、可折叠导航、统一控件、纸白 / 中性暗色主题、跨标签草稿安全与独立 Electron UI 验收。
 
-## M2 待排期（不代表已授权实施）
+## M2 状态与后续排期
 
 - **条目版本历史界面**：补齐查看 / 恢复入口；恢复前先保存当前版本。决策见 [`decisions-m2-history.md`](decisions-m2-history.md)。
 - **S17 已完成验证**：编辑器控件收尾；真 3D 力导向探索、WebGL 失败时 2D 降级、纵向 / 横向 / 径向 / 思维导图。确定性 100/500/1000 节点覆盖初始化、收敛、交互、帧、内存和 DOM；1000 节点为初始阈值，超阈仅减少标签/效果并提示，不自动切模式。
 - **S18 已完成验证（2026-12-01）**：默认 `constellation / balanced / compact`；显示设置与节点详情统一在右侧工作台，顶栏仅保留刷新和显示设置。3D 拖动只写会话位置，用户显式“固定位置”才持久化；2D 运动期间由 Canvas 画标签，稳定后切换可交互 DOM 标签。综合变异 `11/11`；真实 Electron 截图见 `assets/s18-graph-workbench-paper.png`、`assets/s18-graph-constellation-dark.png`、`assets/s18-graph-high-contrast.png`。
-- **S18 性能实测（18/18）**：1000 节点 2D `ready 173.0ms / idle 1490.4ms / interaction 33.2ms / frame P95 11.1ms / max 16.5ms / memory 71,794,688 bytes`；1000 节点 3D `ready 215.3ms / idle 1575.4ms / interaction 16.4ms / frame P95 10.6ms / max 19.9ms / memory 101,335,040 bytes`。3D 卸载后 geometry/material/instance active 均为 `0`，glow 为 `false`。残余风险：≤1000 节点的 3D 命中仍为 O(n)，900px 以下未做专项布局验证。
+- **S18 性能实测（18/18，2026-12-01 复核）**：1000 节点 2D `ready 173.2ms / idle 1527.0ms / interaction 20.3ms / frame P95 12.7ms / max 14.8ms / memory 75,821,056 bytes`；1000 节点 3D `ready 207.2ms / idle 1515.2ms / interaction 8.4ms / frame P95 10.1ms / max 17.1ms / memory 108,347,392 bytes`。3D 卸载后 geometry/material/instance active 均为 `0`，glow 为 `false`。残余风险：≤1000 节点的 3D 命中仍为 O(n)，900px 以下未做专项布局验证。
 - 语义检索、统计图、手机只读（检索选型和手机形态仍未定）。
 - 后续体验边界与原报告剩余项见 `decisions-ux-s14c.md`。

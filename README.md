@@ -9,7 +9,7 @@
 
 ---
 
-## 状态（截至 2026-11-17）
+## 状态（截至 2026-12-01）
 
 | 切片 | 内容 | 状态 | 怎么自己验 |
 |---|---|---|---|
@@ -195,7 +195,7 @@ npm run typecheck  # 主进程 + 渲染进程双端类型检查
 npm run build      # 类型检查 + 打包到 out/
 npm run preview    # 用打包产物启动 Electron
 
-npm run verify     # 一次跑完所有切片验收 + 两条静态守卫（1114 项断言 + 18 条静态规则）
+npm run verify     # 总验收入口
 npm run verify:s1  # 数据层：建库→写数据→关库→重开→读回
 npm run verify:s3  # 条目录入：正文落库 → 附件按 sha256 落盘 → 重开读回
 npm run verify:s2  # 分支树：拖拽防环/跨角色、密级重算、删除保护、旁支引用与权重
@@ -231,7 +231,7 @@ npm run seed:demo -- "C:/temp/second-brain-demo"  # 生成演示数据到指定�
 
 ## 常见问题
 
-> 想一次看全貌就跑 `npm run verify`：23 道门（2 条静态守卫 + 21 个验收脚本）、1114 项断言 + 18 条静态规则，全绿才算这份 README 成立。
+> 总验收跑 `npm run verify`，入口以 `package.json` 为准，不再维护总门数/断言数。关键切片：静态守卫 13+12、S17 控件 38/38、图数据 354、真实性能 18/18；S18 变异 `npm run mutate:s18:graph-ux`（11/11）。
 
 **1. `npm install` 之后 `node_modules/electron/dist` 不存在 / `npm run dev` 报找不到 electron**
 
