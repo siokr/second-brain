@@ -11,7 +11,7 @@ Electron + Vue 3，本地 SQLite 真源，敏感内容字段级加密；AI 只�
 
 - 必读：`docs/decisions-memory-system.md`、`docs/collaborator-profile.md`。
 - 按需：`docs/architecture-draft.md`（架构）、`docs/m1-plan.md`（状态与验收）。
-- S17：`docs/superpowers/specs/2026-11-18-graph-and-editor-polish-design.md` 及同目录两份实施计划。
+- 关系视图：`docs/decisions-graph-experience.md` 与 S17/S18 规格。
 - 与决策冲突或未覆盖：停下来问；确认后先更新决策和相关状态文档。
 - 不用推断替代用户原话。
 
@@ -62,15 +62,14 @@ Electron + Vue 3，本地 SQLite 真源，敏感内容字段级加密；AI 只�
 
 ## 6. 当前状态
 
-- 已交付并存档至 `s16`；状态、tag 与验收数字以 `docs/m1-plan.md` 为唯一入口。
+- 已交付并验证至 S18；状态、tag 与验收口径以 `docs/m1-plan.md` 为唯一入口。
 - 当前主题为纸白默认 + 中性暗色；旧暖金方向已废止。
-- S17 设计已定稿、尚待实施：编辑器控件收尾，真 3D 力导向探索、2D 降级与四种结构布局。
-- S17 不复用 S12 的卡片树视觉；实施边界以 S17 规格和计划为准。
+- 关系视图已具备真 3D / 2D 力导向、四种结构布局、右侧工作台与会话拖动；边界以 S17/S18 规格和决策为准。
 - 本机若 Electron GPU 因 Low 完整性标签启动失败，按决策 D26 处理。
 
 ## 7. 不确定时
 
 1. 查决策记录。
-2. 查架构与 S17 规格。
+2. 查架构与当前模块规格。
 3. 仍无答案就问用户，不猜。
 4. 得到答案后先更新文档，再实现。
