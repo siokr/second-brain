@@ -17,7 +17,7 @@ app.whenReady().then(async () => {
   const until = async (source, timeout = 6000) => { const end = Date.now() + timeout; while (Date.now() < end) { const value = await js(`Boolean(${source})`); if (value) return true; await wait(40) } return false }
   const { mouse, drag, click, canvasRect, nodePoint, labelPoint, prefs, button, choose } = createDragHelpers({ wc, js, wait })
   const key = key => wc.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', key })
-  const { inspectorHas, positionCalls: pc, probeVisibleLabelKeyboard } = createProbeHelpers({ js, until, wait })
+  const { inspectorHas, positionCalls: pc, probeVisibleLabelKeyboard } = createProbeHelpers({ js, until, wait, wc, click, labelPoint, key })
 
   await wait(400); await js(`document.querySelector('[data-nav="graph"]').click()`)
   const real3d = Boolean(await until(`document.querySelector('[data-test="force-graph-3d"] canvas')&&document.querySelector('[data-test="force-graph-3d"] canvas').getContext('webgl2')`))
@@ -53,7 +53,7 @@ app.whenReady().then(async () => {
   await click({ x: rect.x + 4, y: rect.y + 4 }); await wait(80)
   const ariaCleared = await js(`!document.querySelector('[data-test="force-graph-3d"] [role="listbox"]').hasAttribute('aria-activedescendant')&&document.querySelectorAll('[id^="graph-3d-option-"][aria-selected="true"]').length===0`)
   point = await nodePoint('branch:b1'); await click(point); const ariaSynced = ariaSelected && labelAria && ariaCleared
-  const keyboardLabelOpened = await probeVisibleLabelKeyboard('branch:b1')
+  const keyboardLabel = await probeVisibleLabelKeyboard('branch:b1')
   rect = await canvasRect(); point = await nodePoint('branch:b1'); await click(point)
   const dragCamera = (await prefs()).camera3d; const writes0 = await js(`window.__calls.filter(x=>x[0]==='graphSavePosition').length`)
   await drag(point, { x: point.x + 45, y: point.y + 30 }); const point2 = await nodePoint('branch:b1')
@@ -144,7 +144,7 @@ app.whenReady().then(async () => {
   const fallbackSelected = await inspectorHas('分支甲')
   const twoDFallbackIsolated = fallbackCount === 3 && fallbackPoint && fallbackMoved && Math.hypot(fallbackMoved.x - fallbackPoint.x, fallbackMoved.y - fallbackPoint.y) > 12 && await js(`window.__calls.filter(x=>x[0]==='graphSavePosition').length===${fallbackWrites}`)
 
-  const result = { real3d, webglPixels, settled, settleState, rotated, shifted, middlePanned, zoomed, selected, ariaSynced, keyboardLabelOpened, nodeDragged, dragNoRotate, dragNoAutoPin, dragSessionVisible, dragSessionFixed, dragSessionStable, compactFarDrag, labelPointerSelected, labelPointerDragged, labelSingleSelectCount, labelDragSelectCount, labelDoubleSelectCount, labelDoubleOpenCount, cancelRolledBack, cameraCancelRolledBack, cancelHandled, cancelDelta, cancelCameraSame, cancelWritesSame, doubleOpened, cameraStored, cameraValidated, pinOnce, pinReload, relayoutPreserved, relayoutClearedSession, unpinned, clearCancelled, clearAccepted, positionQueueOrdered, positionScopeRace, positionUnmountSafe, edgeReadable, largeKeyboard, largeEnter, fallbackInteractive: fallbackInteractive && fallbackSwitched && fallbackSelected, twoDFallbackIsolated, cleanup }
+  const result = { real3d, webglPixels, settled, settleState, rotated, shifted, middlePanned, zoomed, selected, ariaSynced, ...keyboardLabel, nodeDragged, dragNoRotate, dragNoAutoPin, dragSessionVisible, dragSessionFixed, dragSessionStable, compactFarDrag, labelPointerSelected, labelPointerDragged, labelSingleSelectCount, labelDragSelectCount, labelDoubleSelectCount, labelDoubleOpenCount, cancelRolledBack, cameraCancelRolledBack, cancelHandled, cancelDelta, cancelCameraSame, cancelWritesSame, doubleOpened, cameraStored, cameraValidated, pinOnce, pinReload, relayoutPreserved, relayoutClearedSession, unpinned, clearCancelled, clearAccepted, positionQueueOrdered, positionScopeRace, positionUnmountSafe, edgeReadable, largeKeyboard, largeEnter, fallbackInteractive: fallbackInteractive && fallbackSwitched && fallbackSelected, twoDFallbackIsolated, cleanup }
   const resultArg = process.argv.find(arg => arg.startsWith('--result-file=')); if (resultArg) writeFileSync(resultArg.slice(14), JSON.stringify(result))
   wc.debugger.detach(); win.destroy(); app.exit(0)
 }).catch(error => { console.error(error); app.exit(1) })
