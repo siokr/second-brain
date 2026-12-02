@@ -511,10 +511,8 @@ title / body_md / fields），所以加密分支**画节点、标锁、照画连
 - **实现边界**：沿用仓储层的 `BEGIN IMMEDIATE`（事务开始时就申请写锁，使另一个写入者必须等待）。条目移动仍按 D36 在同一个事务中完成条目、历史和权重更新。
 - **校验范围**：条目移动确认源与目标均有效，分支编辑按当前父分支校验继承密级，条目与旁支引用删除按当前活跃记录扣减权重。
 
-### D40｜S17 关系视图与编辑器控件收尾
-
-- **结论（2026-11-18）**：关系视图采用真 3D 力导向探索（自动降级 2D）与四种结构布局；编辑器收敛控件及属性检查器。
-- **依据与边界**：见[`关系图决策`](decisions-graph-experience.md)、[`控件决策`](decisions-ui-polish-s17.md)和[`完整规格`](superpowers/specs/2026-11-18-graph-and-editor-polish-design.md)。
+- D40｜S17 关系视图与编辑器控件收尾：见[关系图决策](decisions-graph-experience.md)、[控件决策](decisions-ui-polish-s17.md)与[完整规格](superpowers/specs/2026-11-18-graph-and-editor-polish-design.md)。
+- D41｜Windows 成品采用安装版 + 免安装版双产物：见[发布打包决策](decisions-release-packaging.md)。
 
 ---
 

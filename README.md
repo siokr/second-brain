@@ -37,6 +37,8 @@ npm run dev
 ```bash
 npm run typecheck             # 主进程与渲染进程类型检查
 npm run build                 # 生产构建
+npm run package:win:dir       # 生成 Windows 解包目录，适合快速验收
+npm run package:win           # 生成 Windows 安装版与免安装版
 npm run verify                # 完整验收入口
 npm run check:layout          # UI 与布局静态守卫
 npm run check:crypto          # 加密实现静态守卫
@@ -45,6 +47,8 @@ npm run mutate:s18:graph-ux   # S18 关系图综合变异验证
 ```
 
 更细的验收和变异命令以 `package.json` 为准；测试均使用独立临时库，不接触真实记忆库。
+
+Windows 成品输出到 `release/`。安装版允许选择安装目录；免安装版适合先行试用。正式使用前仍应自行保存恢复码，并把加密备份放到第二存储位置。
 
 ## 数据与安全边界
 
