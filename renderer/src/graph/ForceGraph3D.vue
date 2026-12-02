@@ -258,7 +258,7 @@ watch(()=>[props.appearance, props.contrast], ()=>{ updatePaletteResources();if 
     <canvas ref="canvas" aria-hidden="true" @pointerdown="pointerDown" @dblclick="doubleClick" @wheel="wheel" />
     <div class="sr-only"><span v-for="(point,index) in points" :id="`graph-3d-option-${point.id}`" :key="point.id" role="option" :aria-selected="selection?.kind === 'node' && selection.id === point.id" :aria-posinset="index+1" :aria-setsize="points.length">{{ point.locked&&point.kind==='entry'?'匿名加密条目':(point.label??point.kind) }}</span></div>
   </div>
-  <button v-for="label in labels" :key="label.id" type="button" class="node-label" :class="{selected:selection?.kind==='node'&&selection.id===label.id}" :data-graph-node-id="label.id" :style="{left:label.x+'px',top:label.y+'px'}" @pointerdown="pointerDown($event,label.node)" @click="$event.detail===0&&emit('select',{kind:'node',id:label.id})">{{label.text}}</button>
+  <button v-for="label in labels" :key="label.id" type="button" class="node-label" :class="{selected:selection?.kind==='node'&&selection.id===label.id}" :data-graph-node-id="label.id" :style="{left:label.x+'px',top:label.y+'px'}" @pointerdown="pointerDown($event,label.node)" @click="$event.detail===0&&emit('select',{kind:'node',id:label.id})" @keydown.enter.prevent="emit('open-node',label.node)">{{label.text}}</button>
 </div>
 </template>
 <style scoped src="./ForceGraph3D.css"></style>

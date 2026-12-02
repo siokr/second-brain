@@ -1,21 +1,7 @@
 const { app, BrowserWindow } = require('electron')
 const { join } = require('node:path')
 const { writeFileSync } = require('node:fs')
-const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
-const bounded = (promise, timeout, check) => Promise.race([promise, wait(timeout).then(() => { throw new Error(`${check}: timed out after ${timeout}ms`) })])
-const closeWindow = async win => {
-  if (win.webContents && !win.webContents.isDestroyed() && win.webContents.debugger.isAttached()) win.webContents.debugger.detach()
-  if (win.isDestroyed()) return
-  const destroyed = new Promise(resolve => win.once('closed', resolve))
-  win.close()
-  try {
-    await bounded(destroyed, 5000, 'CHECK_WINDOW_CLOSED')
-  } catch (error) {
-    if (!win.isDestroyed()) win.destroy()
-    await bounded(destroyed, 5000, 'CHECK_WINDOW_DESTROYED')
-    throw error
-  }
-}
+const { bounded, closeWindow, wait } = require('./electron-window-utils.cjs')
 
 app.whenReady().then(async () => {
   const renderer = process.argv.find(arg => arg.startsWith('--renderer='))?.slice('--renderer='.length) || '2d'
@@ -64,6 +50,9 @@ app.whenReady().then(async () => {
       const toolbar = await mustUntil(() => { const element = document.querySelector('[data-graph-toolbar]'); return visible(element) ? element : null }, 'CHECK_TOOLBAR_VISIBLE')
       const toolbarText = toolbar?.textContent || ''
       const settingsButton = await mustUntil(() => { const element = toolbar.querySelector('[data-action="open-settings"]'); return visible(element) ? element : null }, 'CHECK_SETTINGS_ACTION_VISIBLE')
+      const refreshButton = await mustUntil(() => { const element = toolbar.querySelector('[data-action="refresh"]'); return visible(element) ? element : null }, 'CHECK_REFRESH_ACTION_VISIBLE')
+      const refreshStyle = getComputedStyle(refreshButton)
+      const refreshBorder = { style: refreshStyle.borderStyle, width: parseFloat(refreshStyle.borderWidth) }
       settingsButton.click()
       await wait(60)
       const tabs = [...document.querySelectorAll('[role="tab"]')]
@@ -79,6 +68,8 @@ app.whenReady().then(async () => {
       const maintenanceButtonStyle = button => { const style = getComputedStyle(button); return { borderStyle: style.borderStyle, borderWidth: parseFloat(style.borderWidth), outlineStyle: style.outlineStyle, outlineWidth: parseFloat(style.outlineWidth), boxShadow: style.boxShadow } }
       const relayoutAction = maintenance.querySelector('[data-action="relayout"]')
       const clearAction = maintenance.querySelector('[data-action="clear-positions"]')
+      const clearStyle = getComputedStyle(clearAction)
+      const clearBorder = { style: clearStyle.borderStyle, width: parseFloat(clearStyle.borderWidth), color: clearStyle.borderColor, textColor: clearStyle.color }
       relayoutAction.focus()
       const maintenanceFocusStyle = maintenanceButtonStyle(relayoutAction)
       const callsOf = name => window.__calls.filter(call => call[0] === name).length
@@ -149,7 +140,7 @@ app.whenReady().then(async () => {
           settingsSelected, persistedSettings,
           tabs: tabs.map(tab => ({ text: tab.textContent.trim(), tabindex: tab.tabIndex, controls: tab.getAttribute('aria-controls') })),
           panels: [...document.querySelectorAll('[role="tabpanel"]')].map(panel => panel.id),
-          groupNames, maintenanceActionNames, maintenanceBorder, maintenanceFocusStyle, maintenanceDisabled, maintenanceLoadingDisabled, clearCancelCalls, clearAcceptCalls, clearSerialized: window.__clearSerialized || null, clearRejectRecovered: window.__clearRejectRecovered || false, homeSelected, endSelected, leftSelected, rightSelected,
+          groupNames, refreshBorder, clearBorder, maintenanceActionNames, maintenanceBorder, maintenanceFocusStyle, maintenanceDisabled, maintenanceLoadingDisabled, clearCancelCalls, clearAcceptCalls, clearSerialized: window.__clearSerialized || null, clearRejectRecovered: window.__clearRejectRecovered || false, homeSelected, endSelected, leftSelected, rightSelected,
           settingsIntentLocked: selected() === '显示设置', settingsSelectionChanged,
           workbenchWidth: workspace?.getBoundingClientRect().width || 0,
           canvasWidth: canvas?.getBoundingClientRect().width || 0,
@@ -223,11 +214,13 @@ app.whenReady().then(async () => {
         renderer: '${renderer}', inspectActions: true,
         toolbarText,
         toolbarButtons: [...(toolbar?.querySelectorAll(':scope > button') || [])].map(button => button.textContent.trim()),
+        refreshBorder,
         settingsSelected,
         persistedSettings,
         tabs: tabs.map(tab => ({ text: tab.textContent.trim(), tabindex: tab.tabIndex, controls: tab.getAttribute('aria-controls') })),
         panels: [...document.querySelectorAll('[role="tabpanel"]')].map(panel => panel.id),
         groupNames,
+        clearBorder,
         maintenanceActionNames,
         maintenanceBorder,
         maintenanceFocusStyle,

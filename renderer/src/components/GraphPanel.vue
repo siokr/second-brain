@@ -15,6 +15,7 @@ const props = defineProps<{ activeRoleId: string }>()
 const emit = defineEmits<{ (event: 'open-branch', branchId: string): void; (event: 'open-entry', entryId: string, branchId: string): void }>()
 const state = useGraphState(toRef(props, 'activeRoleId'))
 const sessionPositions = useGraphSessionPositions(state.scopeKey)
+const sessionPositions2d = useGraphSessionPositions(state.scopeKey, 'force-2d')
 const webglAvailable = ref((() => { const canvas = document.createElement('canvas'); const context = canvas.getContext('webgl2') || canvas.getContext('webgl'); const available = Boolean(context); context?.getExtension('WEBGL_lose_context')?.loseContext(); return available })())
 const fallbackReason = ref(webglAvailable.value ? '' : 'WebGL 不可用，已降级到 2D')
 const structural = computed(() => state.ui.value.mode !== 'force')
@@ -28,7 +29,7 @@ const selectedBranchId = computed(() => selectedNode.value?.kind === 'branch' ? 
 const selectedExpanded = computed(() => state.temporaryExpanded.value.has(selectedBranchId.value) || state.pinnedExpanded.value.has(selectedBranchId.value))
 const selectedPinned = computed(() => state.pinnedExpanded.value.has(selectedBranchId.value))
 const selectedPositionPinned = computed(() => state.selection.value?.kind === 'node' && state.positions.value.has(state.selection.value.id))
-const selectedSessionPosition = computed(() => state.selection.value?.kind === 'node' && sessionPositions.has(state.selection.value.id))
+const selectedSessionPosition = computed(() => state.selection.value?.kind === 'node' && !structural.value && (use3d.value ? sessionPositions : sessionPositions2d).has(state.selection.value.id))
 const settingsIntent = ref(state.ui.value.workbenchTab === 'settings')
 const maintenanceBusy = ref<'relayout' | 'clear' | null>(null)
 function countGraphProbe(kind: 'Select' | 'Open'): void {
@@ -45,6 +46,7 @@ function openNode(node: SemanticGraphNodeView): void {
 }
 function unavailable(reason: string): void { fallbackReason.value = reason; webglAvailable.value = false }
 function rememberPosition(nodeId: string, point: { x: number; y: number; z: number }): void { sessionPositions.remember(nodeId, point) }
+function rememberPosition2d(nodeId: string, point: { x: number; y: number; z: number }): void { sessionPositions2d.remember(nodeId, point) }
 async function pinPosition(nodeId: string, pinned: boolean): Promise<void> {
   const saved = state.positions.value.get(nodeId)
   const point = sessionPositions.get(nodeId) ?? (saved ? { x: saved.x, y: saved.y, z: saved.z } : null)
@@ -54,7 +56,7 @@ async function pinPosition(nodeId: string, pinned: boolean): Promise<void> {
 async function relayout(): Promise<void> {
   if (maintenanceBusy.value) return
   maintenanceBusy.value = 'relayout'
-  try { sessionPositions.resetLayout(); await state.relayout() } finally { maintenanceBusy.value = null }
+  try { sessionPositions.resetLayout(); sessionPositions2d.resetLayout(); await state.relayout() } finally { maintenanceBusy.value = null }
 }
 async function clearPositions(): Promise<void> {
   if (maintenanceBusy.value || !window.confirm('清除当前范围内全部固定位置？此操作不可撤销。')) return
@@ -68,7 +70,7 @@ function searchKey(event: KeyboardEvent): void {
 }
 watch([() => state.ui.value.query, searchResults], () => { searchIndex.value = searchResults.value.length ? Math.min(Math.max(searchIndex.value, 0), searchResults.value.length - 1) : -1 })
 watch(() => state.selection.value, selection => { if (selection && !settingsIntent.value) state.ui.value.workbenchTab = 'details' })
-watch([() => state.nodes.value, () => state.loadedScopeKey.value], ([nodes, scope]) => { if (scope) sessionPositions.clearMissingNodes(scope, nodes.map(node => node.id)) }, { flush: 'post' })
+watch([() => state.nodes.value, () => state.loadedScopeKey.value], ([nodes, scope]) => { if (scope) { const ids = nodes.map(node => node.id); sessionPositions.clearMissingNodes(scope, ids); sessionPositions2d.clearMissingNodes(scope, ids) } }, { flush: 'post' })
 const scopeOptions = [{ value: 'current', label: '当前角色' }, { value: 'all', label: '全部角色' }]
 const hopOptions = [{ value: '0', label: '全部' }, { value: '1', label: '1 跳' }, { value: '2', label: '2 跳' }]
 const sizeOptions = [{ value: 'compact', label: '紧凑' }, { value: 'normal', label: '标准' }, { value: 'large', label: '大' }]
@@ -85,7 +87,7 @@ const modeOptions = [{ value: 'force', label: '力导向' }, { value: 'tree-vert
     <header class="toolbar" data-graph-toolbar>
       <div class="title"><h3>关系视图</h3><span>{{ state.nodes.value.length }} 点 · {{ state.edges.value.length }} 线</span></div>
       <label class="search">搜索<span><input v-model="state.ui.value.query" type="search" placeholder="标题或分支…" @keydown="searchKey" /><ul v-if="searchResults.length"><li v-for="(node,index) in searchResults" :key="node.id"><button type="button" class="btn-ghost" :class="{ on:index===searchIndex }" @click="state.selection.value={kind:'node',id:node.id}">{{ node.locked && node.kind === 'entry' ? '匿名加密条目' : node.label }}</button></li></ul></span></label>
-      <button type="button" class="btn-ghost" data-action="refresh" :disabled="state.loading.value" @click="state.load">{{ state.loading.value ? '加载中…' : '刷新' }}</button>
+      <button type="button" class="btn-secondary" data-action="refresh" :disabled="state.loading.value" @click="state.load">{{ state.loading.value ? '加载中…' : '刷新' }}</button>
       <button type="button" class="btn-secondary" data-action="open-settings" @click="openSettings">显示设置</button>
     </header>
     <p v-if="state.error.value" class="banner danger">{{ state.error.value }}</p>
@@ -98,9 +100,9 @@ const modeOptions = [{ value: 'force', label: '力导向' }, { value: 'tree-vert
       <ForceGraph3D v-else-if="use3d" :nodes="state.nodes.value" :edges="state.edges.value" :positions="state.positions.value" :session-positions="sessionPositions.positions.value" :layout-version="state.layoutVersion.value"
         :selection="state.selection.value" :degraded="degraded" :node-size="state.ui.value.nodeSize" :node-style="state.ui.value.nodeStyle" :contrast="state.ui.value.contrast" :theme="state.ui.value.theme" :camera="state.ui.value.camera3d" :appearance="state.ui.value.appearance"
         @select="select" @open-node="openNode" @session-position="rememberPosition" @unavailable="unavailable" @update:camera="state.ui.value.camera3d=$event" />
-      <ForceGraph2D v-else :nodes="state.nodes.value" :edges="state.edges.value"
+      <ForceGraph2D v-else :nodes="state.nodes.value" :edges="state.edges.value" :session-positions="sessionPositions2d.positions.value"
         :selection="state.selection.value" :degraded="degraded" :node-size="state.ui.value.nodeSize" :node-style="state.ui.value.nodeStyle" :contrast="state.ui.value.contrast" :theme="state.ui.value.theme" :camera="state.ui.value.camera" :appearance="state.ui.value.appearance"
-        @select="select" @open-node="openNode" @update:camera="state.ui.value.camera=$event" />
+        @select="select" @open-node="openNode" @session-position="rememberPosition2d" @update:camera="state.ui.value.camera=$event" />
       <GraphWorkbench v-model="state.ui.value.workbenchTab" @user-select="selectWorkbenchTab">
         <template #details><GraphInspector :selection="state.selection.value" :nodes="state.nodes.value" :edges="state.edges.value" :expanded="selectedExpanded" :pinned="selectedPinned" :position-pinned="selectedPositionPinned" :session-position="selectedSessionPosition" :mode="structural ? 'structure' : use3d ? '3d' : '2d'" @open-branch="emit('open-branch', $event)"
           @open-entry="(entryId, branchId) => emit('open-entry', entryId, branchId)" @expand="state.setTemporary($event,true)" @collapse="state.setTemporary($event,false)" @pin="state.setPinned" @pin-position="pinPosition" /></template>
@@ -110,7 +112,7 @@ const modeOptions = [{ value: 'force', label: '力导向' }, { value: 'tree-vert
           <div class="settings-group" data-settings-group="nodes"><h4>节点</h4><label>外观<SelectField v-model="state.ui.value.nodeStyle" :options="nodeStyleOptions" aria-label="节点外观" /></label><label>大小<SelectField v-model="state.ui.value.nodeSize" :options="sizeOptions" aria-label="节点大小" /></label><label>配色<SelectField v-model="state.ui.value.theme" :options="themeOptions" aria-label="图配色" /></label></div>
           <div class="settings-group" data-settings-group="edges"><h4>连线</h4><label><input v-model="state.ui.value.showParentEdges" data-test="show-parent" type="checkbox" />父子</label><label><input v-model="state.ui.value.showReferenceEdges" data-test="show-reference" type="checkbox" />引用</label></div>
           <div class="settings-group" data-settings-group="canvas"><h4>画布</h4><label>底色<SelectField v-model="state.ui.value.appearance" :options="appearanceOptions" aria-label="画布底色" /></label><label>对比<SelectField v-model="state.ui.value.contrast" :options="contrastOptions" aria-label="画布对比度" /></label></div>
-          <div class="settings-group maintenance-actions" data-settings-group="maintenance"><h4>维护操作</h4><button type="button" class="btn-secondary" data-action="relayout" :disabled="!use3d || state.loading.value || maintenanceBusy !== null" @click="relayout">{{ maintenanceBusy === 'relayout' ? '布局中…' : '重新布局' }}</button><button type="button" class="btn-danger" data-action="clear-positions" :disabled="!use3d || state.loading.value || maintenanceBusy !== null" @click="clearPositions">{{ maintenanceBusy === 'clear' ? '清除中…' : '清除固定位置' }}</button></div>
+          <div class="settings-group maintenance-actions" data-settings-group="maintenance"><h4>维护操作</h4><button type="button" class="btn-secondary" data-action="relayout" :disabled="structural || state.loading.value || maintenanceBusy !== null" @click="relayout">{{ maintenanceBusy === 'relayout' ? '布局中…' : '重新布局' }}</button><button type="button" class="btn-danger maintenance-danger" data-action="clear-positions" :disabled="!use3d || state.loading.value || maintenanceBusy !== null" @click="clearPositions">{{ maintenanceBusy === 'clear' ? '清除中…' : '清除固定位置' }}</button></div>
         </template>
       </GraphWorkbench>
     </div>
@@ -120,5 +122,6 @@ const modeOptions = [{ value: 'force', label: '力导向' }, { value: 'tree-vert
 <style scoped>
 .graph-panel{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--bg)}.toolbar{min-height:48px;display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel);font-size:var(--fs-xs)}.title{margin-right:auto;display:flex;align-items:baseline;gap:8px;white-space:nowrap}.title h3{margin:0;font-size:var(--fs-lg)}.title span{color:var(--muted)}label{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--muted);white-space:nowrap}.search>span{position:relative}.search input{width:clamp(120px,18vw,220px)}.search ul{position:absolute;z-index:4;top:27px;right:0;width:190px;margin:0;padding:4px;list-style:none;background:var(--panel);border:1px solid var(--line)}.search li button{width:100%;text-align:left}.search li button.on{background:var(--ctl-bg-hover)}input,button{height:26px;font-size:var(--fs-xs)}.workspace{flex:1;display:flex;min-width:0;min-height:0;overflow:hidden}.empty{flex:1;display:grid;place-items:center;color:var(--muted)}.banner{margin:0;padding:7px 12px;font-size:var(--fs-sm)}.info{color:var(--muted);border-bottom:1px solid var(--line)}.warn{background:var(--warn-bg);color:var(--warn-fg);border-bottom:1px solid var(--line)}.danger{background:var(--danger-bg);color:var(--danger-fg);border-bottom:1px solid var(--line)}.settings-group{padding:12px 0;border-bottom:1px solid var(--line)}.settings-group:first-child{padding-top:0}.settings-group h4{margin:0 0 9px;font-size:var(--fs-sm);color:var(--text)}.settings-group label+label,.settings-group button+button{margin-top:8px}.settings-group button{width:100%}
 .maintenance-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px;border:1px solid var(--line)}.maintenance-actions h4{grid-column:1/-1}.maintenance-actions button+button{margin-top:0}
+.maintenance-danger{border:1px solid currentColor}
 @media(max-width:960px){.toolbar{gap:6px}.title span{display:none}.search input{width:120px}}
 </style>

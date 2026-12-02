@@ -16,11 +16,13 @@ const props = defineProps<{
   camera: GraphCamera
   appearance: GraphAppearance
   degraded: boolean
+  sessionPositions: Map<string, { x: number; y: number; z: number }>
 }>()
 const emit = defineEmits<{
   (event: 'select', value: GraphSelection): void
   (event: 'open-node', node: SemanticGraphNodeView): void
   (event: 'update:camera', camera: GraphCamera): void
+  (event: 'session-position', nodeId: string, point: { x: number; y: number; z: number }): void
 }>()
 
 const host = ref<HTMLDivElement | null>(null)
@@ -56,11 +58,11 @@ function rebuild(): void {
   const old = new Map(points.map((point) => [point.id, point]))
   const width = host.value?.clientWidth ?? 600, height = host.value?.clientHeight ?? 400
   points = props.nodes.map((node, index) => {
-    const previous = old.get(node.id)
+    const previous = old.get(node.id), session = props.sessionPositions.get(node.id)
     const angle = index * 2.39996, spread = 24 * Math.sqrt(index + 1)
-    const fixed = previous?.fixed ?? false
-    const x = previous?.x ?? width / 2 + Math.cos(angle) * spread
-    const y = previous?.y ?? height / 2 + Math.sin(angle) * spread
+    const fixed = Boolean(session) || (previous?.fixed ?? false)
+    const x = session?.x ?? previous?.x ?? width / 2 + Math.cos(angle) * spread
+    const y = session?.y ?? previous?.y ?? height / 2 + Math.sin(angle) * spread
     return { ...node, x, y, vx: previous?.vx ?? 0, vy: previous?.vy ?? 0, fixed,
       fx: fixed ? x : null, fy: fixed ? y : null }
   })
@@ -207,6 +209,7 @@ function pointerUp(event: PointerEvent): void {
   if (action.point) {
     action.point.fixed = action.moved
     if (!action.moved) { action.point.fx = null; action.point.fy = null }
+    else emit('session-position', action.point.id, { x: action.point.x, y: action.point.y, z: 0 })
   }
   action = null; try { canvas.value?.releasePointerCapture(event.pointerId) } catch { /* already released */ }
   if (panned) emit('update:camera', { ...transform })
@@ -238,6 +241,7 @@ function reducedMotionChanged(): void { draw() }
 onMounted(() => { context = canvas.value?.getContext('2d', { alpha: false }) ?? null; host.value?.addEventListener('wheel', wheel, { passive: false }); observer = new ResizeObserver(resize); if (host.value) observer.observe(host.value); reducedMotion.addEventListener('change', reducedMotionChanged); window.addEventListener('pointerup', pointerUp); window.addEventListener('resize', resize); resize(); rebuild() })
 onBeforeUnmount(() => { observer?.disconnect(); observer = null; cancelAnimationFrame(frame); frame = 0; clearLabelIdle(); host.value?.removeEventListener('wheel', wheel); simulation?.stop(); simulation = null; reducedMotion.removeEventListener('change', reducedMotionChanged); window.removeEventListener('pointerup', pointerUp); window.removeEventListener('resize', resize); context = null; action = null; points = []; pointById.clear(); labelPositions.value = [] })
 watch(() => props.nodes, rebuild, { deep: false })
+watch(() => props.sessionPositions, rebuild, { deep: false })
 watch(() => props.edges, () => { alpha = Math.max(alpha, .08); wake() }, { deep: false })
 watch(() => props.selection, draw, { deep: true })
 watch(() => props.appearance, draw, { flush: 'post' })
