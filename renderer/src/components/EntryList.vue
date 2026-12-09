@@ -139,6 +139,7 @@ onBeforeUnmount(() => {
       <span class="count status-text">{{ entries.length }} 条</span>
       <SelectField
         class="sort-key"
+        data-test="memory-sort-key"
         :model-value="sortKey"
         :options="[...sortOptions]"
         variant="pill"
@@ -148,10 +149,12 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="btn-ghost sort-btn"
-        aria-label="降序排列"
+        data-test="memory-sort-direction"
+        :aria-label="sortDir === 'desc' ? '当前降序，切换为升序' : '当前升序，切换为降序'"
         :aria-pressed="sortDir === 'desc'"
         @click="emit('sort', sortKey)"
       >
+        <span aria-hidden="true">{{ sortDir === 'desc' ? '↓' : '↑' }}</span>
         {{ sortDir === 'desc' ? '降序' : '升序' }}
       </button>
     </div>
@@ -343,14 +346,20 @@ onBeforeUnmount(() => {
 }
 
 .sort-key :deep(.trigger) {
-  padding: 0 5px;
-  gap: 4px;
+  min-width: 82px;
+  padding: 0 9px;
+  gap: 7px;
   font-size: var(--fs-sm);
 }
 
 .sort-btn {
   flex: none;
-  padding-inline: 3px;
+  min-width: 52px;
+  padding-inline: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--ctl-bg);
+  color: var(--muted);
 }
 
 /*

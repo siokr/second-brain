@@ -77,9 +77,16 @@ const sizeOptions = [{ value: 'compact', label: '紧凑' }, { value: 'normal', l
 const nodeStyleOptions = [{ value: 'constellation', label: '星座微光' }, { value: 'outline', label: '清晰轮廓' }, { value: 'shape', label: '类型形状' }]
 const contrastOptions = [{ value: 'balanced', label: '均衡' }, { value: 'high', label: '高对比' }]
 const themeOptions = [{ value: 'role', label: '角色' }, { value: 'kind', label: '类型' }]
-const rendererOptions = [{ value: 'auto', label: '自动' }, { value: '3d', label: '3D' }, { value: '2d', label: '2D' }]
+const rendererOptions = computed(() => [
+  { value: 'auto', label: '自动' },
+  { value: '3d', label: '3D', hint: structural.value ? '仅力导向' : undefined, disabled: structural.value },
+  { value: '2d', label: '2D' }
+])
 const appearanceOptions = [{ value: 'dark', label: '深色' }, { value: 'paper', label: '纸张' }]
 const modeOptions = [{ value: 'force', label: '力导向' }, { value: 'tree-vertical', label: '纵向树' }, { value: 'tree-horizontal', label: '横向树' }, { value: 'radial', label: '径向树' }, { value: 'mind-map', label: '思维导图' }]
+watch(structural, value => {
+  if (value && state.ui.value.rendererPreference === '3d') state.ui.value.rendererPreference = 'auto'
+})
 </script>
 
 <template>
@@ -121,7 +128,8 @@ const modeOptions = [{ value: 'force', label: '力导向' }, { value: 'tree-vert
 
 <style scoped>
 .graph-panel{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--bg)}.toolbar{min-height:48px;display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel);font-size:var(--fs-xs)}.title{margin-right:auto;display:flex;align-items:baseline;gap:8px;white-space:nowrap}.title h3{margin:0;font-size:var(--fs-lg)}.title span{color:var(--muted)}label{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--muted);white-space:nowrap}.search>span{position:relative}.search input{width:clamp(120px,18vw,220px)}.search ul{position:absolute;z-index:4;top:27px;right:0;width:190px;margin:0;padding:4px;list-style:none;background:var(--panel);border:1px solid var(--line)}.search li button{width:100%;text-align:left}.search li button.on{background:var(--ctl-bg-hover)}input,button{height:26px;font-size:var(--fs-xs)}.workspace{flex:1;display:flex;min-width:0;min-height:0;overflow:hidden}.empty{flex:1;display:grid;place-items:center;color:var(--muted)}.banner{margin:0;padding:7px 12px;font-size:var(--fs-sm)}.info{color:var(--muted);border-bottom:1px solid var(--line)}.warn{background:var(--warn-bg);color:var(--warn-fg);border-bottom:1px solid var(--line)}.danger{background:var(--danger-bg);color:var(--danger-fg);border-bottom:1px solid var(--line)}.settings-group{padding:12px 0;border-bottom:1px solid var(--line)}.settings-group:first-child{padding-top:0}.settings-group h4{margin:0 0 9px;font-size:var(--fs-sm);color:var(--text)}.settings-group label+label,.settings-group button+button{margin-top:8px}.settings-group button{width:100%}
-.maintenance-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px;border:1px solid var(--line)}.maintenance-actions h4{grid-column:1/-1}.maintenance-actions button+button{margin-top:0}
-.maintenance-danger{border:1px solid currentColor}
+.settings-group label :deep(.select-wrap){width:132px}
+.maintenance-actions{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--line);border-radius:var(--ctl-radius)}.maintenance-actions h4{margin-bottom:1px}.maintenance-actions button+button{margin-top:0}.maintenance-actions button{min-height:30px;text-align:left;padding-inline:10px}
+.maintenance-danger{border:1px solid currentColor;background:transparent}
 @media(max-width:960px){.toolbar{gap:6px}.title span{display:none}.search input{width:120px}}
 </style>

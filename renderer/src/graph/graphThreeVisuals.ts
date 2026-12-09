@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { SemanticGraphNodeView } from '@shared/graph-semantic'
-import type { GraphTheme } from './types'
+import type { GraphAppearance, GraphTheme } from './types'
+import { graphNodeColorCss } from './graphVisuals'
 
 export interface Graph3DResourceCache {
   sphere: THREE.SphereGeometry
@@ -28,8 +29,11 @@ export function createResourceCache(counter: Graph3DResourceCounter): Graph3DRes
     sphere: trackGeometry(() => new THREE.SphereGeometry(1, 12, 8), counter),
     degradedSphere: trackGeometry(() => new THREE.SphereGeometry(1, 6, 4), counter),
     shape: trackGeometry(() => new THREE.BoxGeometry(1.55, 1.55, 1.55), counter),
-    solid: trackMaterial(() => new THREE.MeshBasicMaterial({ vertexColors: true }), counter),
-    outline: trackMaterial(() => new THREE.MeshBasicMaterial({ vertexColors: true, wireframe: true }), counter),
+    // InstancedMesh injects instanceColor independently. Enabling vertexColors here
+    // also asks the geometry for a missing per-vertex color attribute, multiplying
+    // every instance by black in Chromium's WebGL renderer.
+    solid: trackMaterial(() => new THREE.MeshBasicMaterial(), counter),
+    outline: trackMaterial(() => new THREE.MeshBasicMaterial({ wireframe: true }), counter),
     glow: trackMaterial(() => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }), counter)
   }; return cache
 }
@@ -57,10 +61,6 @@ export function disposeSceneResources(cache: Graph3DResourceCache | null, geomet
   disposeInstancedMesh(mesh, counter); disposeInstancedMesh(glow, counter); disposeResourceCache(cache, counter); disposeGeometry(geometry, counter); disposeMaterial(material, counter)
 }
 
-export function graphNodeColor(node: SemanticGraphNodeView, theme: GraphTheme): THREE.Color {
-  if (node.locked) return new THREE.Color('#737782')
-  if (theme === 'kind') return new THREE.Color(node.kind === 'role' ? '#e8b44c' : node.kind === 'branch' ? '#67a7f5' : '#65c997')
-  if (node.kind === 'role' && node.color) return new THREE.Color(node.color)
-  const hue = [...node.roleId].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 360
-  return new THREE.Color().setHSL(hue / 360, .58, .58)
+export function graphNodeColor(node: SemanticGraphNodeView, theme: GraphTheme, appearance: GraphAppearance, roleColor?: string | null): THREE.Color {
+  return new THREE.Color(graphNodeColorCss(node, theme, appearance, roleColor))
 }

@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict'
 import {
   graphPalette,
+  graphNodeColorCss,
   nodeHitRadiusPx,
   nodeRadiusPx,
   normalizeGraphUiPreferences,
   normalizeGraphVisuals
 } from '../renderer/src/graph/graphVisuals'
+
+const branchNode = { id: 'branch:b1', sourceId: 'b1', kind: 'branch', label: '分支', roleId: 'r1', locked: false, referenceCount: 0, parentId: null, security: 'public', entryCount: 0, sort: 0 } as const
+assert.notEqual(graphNodeColorCss(branchNode, 'role', 'dark', '#050505'), '#050505')
+assert.notEqual(graphNodeColorCss(branchNode, 'kind', 'dark'), graphNodeColorCss(branchNode, 'kind', 'paper'))
+assert.equal(graphPalette('dark', 'balanced').label, '#e8edf5')
 
 assert.deepEqual(normalizeGraphVisuals({}), {
   nodeStyle: 'constellation',

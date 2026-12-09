@@ -46,20 +46,26 @@ export function usePopover(options: PopoverOptions = {}): Popover {
     const el = triggerEl.value
     if (!el) return
     const rect = el.getBoundingClientRect()
-    const gap = 4
-    const below = window.innerHeight - rect.bottom - gap
-    const above = rect.top - gap
-    /* 下方放不下、上方更宽裕时向上弹 —— 否则靠近窗口底部的下拉会跑到屏幕外 */
-    const flip = below < Math.min(maxHeight, 180) && above > below
+    const gap = 4, margin = 8
+    const viewportHeight = Math.max(1, window.innerHeight)
+    const viewportWidth = Math.max(1, window.innerWidth)
+    const measuredHeight = options.popoverEl?.value?.scrollHeight ?? maxHeight
+    const measuredWidth = options.popoverEl?.value?.scrollWidth ?? rect.width
+    const height = Math.min(maxHeight, measuredHeight, Math.max(32, viewportHeight - margin * 2))
+    const width = Math.min(measuredWidth, Math.max(48, viewportWidth - margin * 2))
+    const below = viewportHeight - rect.bottom - gap - margin
+    const above = rect.top - gap - margin
+    const flip = below < height && above > below
+    const desiredTop = flip ? rect.top - gap - height : rect.bottom + gap
+    const top = Math.min(Math.max(margin, desiredTop), Math.max(margin, viewportHeight - margin - height))
+    const desiredLeft = options.align === 'end' ? rect.right - width : rect.left
+    const left = Math.min(Math.max(margin, desiredLeft), Math.max(margin, viewportWidth - margin - width))
     style.value = {
-      ...(options.align === 'end'
-        ? { right: `${Math.round(Math.max(4, window.innerWidth - rect.right))}px` }
-        : { left: `${Math.round(rect.left)}px` }),
+      left: `${Math.round(left)}px`,
+      top: `${Math.round(top)}px`,
       minWidth: `${Math.round(rect.width)}px`,
-      maxHeight: `${Math.min(maxHeight, Math.max(120, flip ? above : below))}px`,
-      ...(flip
-        ? { bottom: `${Math.round(window.innerHeight - rect.top + gap)}px` }
-        : { top: `${Math.round(rect.bottom + gap)}px` })
+      maxWidth: `${Math.round(viewportWidth - margin * 2)}px`,
+      maxHeight: `${Math.round(height)}px`
     }
   }
 
@@ -105,7 +111,10 @@ export function usePopover(options: PopoverOptions = {}): Popover {
     open.value = true
     reposition()
     attach()
-    requestAnimationFrame(() => options.onOpened?.())
+    requestAnimationFrame(() => {
+      reposition()
+      options.onOpened?.()
+    })
   }
 
   function closePopover(focusBack = true): void {

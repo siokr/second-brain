@@ -27,6 +27,8 @@ export interface SelectOption {
   label: string
   /** 选项右侧的补充说明（如「默认」） */
   hint?: string
+  /** 当前上下文不可用时保留说明，但禁止选择。 */
+  disabled?: boolean
 }
 
 const props = withDefaults(
@@ -54,9 +56,11 @@ const scrollActiveIntoView = (): void => {
   })
 }
 
+const menuEl = ref<HTMLElement | null>(null)
 const { open, triggerEl, style: menuStyle, openPopover, closePopover, toggle, reposition } = usePopover({
   maxHeight: props.maxHeight,
-  onOpened: scrollActiveIntoView
+  onOpened: scrollActiveIntoView,
+  popoverEl: menuEl
 })
 
 const activeIndex = ref(-1)
@@ -70,13 +74,19 @@ function openMenu(): void {
 }
 
 function pick(option: SelectOption): void {
+  if (option.disabled) return
   emit('update:modelValue', option.value)
   closePopover()
 }
 
 function move(delta: number): void {
   if (!props.options.length) return
-  activeIndex.value = (activeIndex.value + delta + props.options.length) % props.options.length
+  let next = activeIndex.value
+  for (let step = 0; step < props.options.length; step += 1) {
+    next = (next + delta + props.options.length) % props.options.length
+    if (!props.options[next]?.disabled) break
+  }
+  activeIndex.value = next
   scrollActiveIntoView()
 }
 
@@ -145,7 +155,7 @@ defineExpose({ reposition, triggerEl })
     </button>
 
     <Teleport to="body">
-      <div v-if="open" class="ctl-menu menu" data-popover :style="menuStyle" role="listbox">
+      <div v-if="open" ref="menuEl" class="ctl-menu menu" data-popover :style="menuStyle" role="listbox">
         <button
           v-for="(option, index) in options"
           :key="option.value"
@@ -154,6 +164,8 @@ defineExpose({ reposition, triggerEl })
           :class="{ 'is-on': option.value === modelValue, 'is-active': index === activeIndex }"
           role="option"
           :aria-selected="option.value === modelValue"
+          :aria-disabled="option.disabled || undefined"
+          :disabled="option.disabled"
           @click="pick(option)"
           @mouseenter="activeIndex = index"
         >
@@ -291,5 +303,10 @@ defineExpose({ reposition, triggerEl })
 .option.is-on .hint {
   color: var(--accent);
   opacity: 0.75;
+}
+
+.option:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 </style>

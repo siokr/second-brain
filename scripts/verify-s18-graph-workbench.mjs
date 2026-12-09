@@ -10,11 +10,11 @@ const resultDir = mkdtempSync(join(tmpdir(), 's18-graph-workbench-'))
 const electronEnv = { ...process.env }
 delete electronEnv.ELECTRON_RUN_AS_NODE
 const actual = []
-const scenarios = [{ renderer: '2d', width: 1200 }, { renderer: '2d', width: 900 }, { renderer: '3d', width: 1200 }]
+const scenarios = [{ renderer: '2d', width: 1200, height: 760 }, { renderer: '2d', width: 900, height: 320 }, { renderer: '2d', width: 900, height: 240 }, { renderer: '3d', width: 1200, height: 760 }]
 try {
-  for (const { renderer, width } of scenarios) {
-    const resultFile = join(resultDir, `${renderer}-${width}.json`)
-    const probe = spawnSync(electron, ['scripts/fixtures/s18-graph-workbench-app', '--no-sandbox', `--renderer=${renderer}`, `--width=${width}`, `--result-file=${resultFile}`], {
+  for (const { renderer, width, height } of scenarios) {
+    const resultFile = join(resultDir, `${renderer}-${width}-${height}.json`)
+    const probe = spawnSync(electron, ['scripts/fixtures/s18-graph-workbench-app', '--no-sandbox', `--renderer=${renderer}`, `--width=${width}`, `--height=${height}`, `--result-file=${resultFile}`], {
       encoding: 'utf8', timeout: 90000, env: electronEnv
     })
     assert.equal(probe.status, 0, `CHECK_ELECTRON_${renderer.toUpperCase()}_${width}: ${probe.stderr || probe.stdout}`)
@@ -39,6 +39,17 @@ for (const result of actual) {
   assert.equal(result.tabs.filter(tab => tab.tabindex === 0).length, 1, 'CHECK_ROVING_TABINDEX: exactly one tab must be tabbable')
   assert.equal(result.panels.length, 2, 'CHECK_TABPANELS: both tabs need real tabpanels')
   assert.deepEqual(result.groupNames, ['scope', 'layout', 'nodes', 'edges', 'canvas', 'maintenance'], 'CHECK_SETTINGS_GROUPS: settings must have six explicit groups')
+  assert.deepEqual(result.canvasAppearanceOptions, ['深色', '纸张'], 'CHECK_CANVAS_APPEARANCE_OPTIONS: canvas background popover must show every option')
+  assert.deepEqual(result.canvasContrastOptions, ['均衡', '高对比'], 'CHECK_CANVAS_CONTRAST_OPTIONS: canvas contrast popover must show every option')
+  for (const [name, evidence] of Object.entries(result.canvasSelectVisibility)) {
+    assert.equal(evidence.fullyVisible, true, `CHECK_POPOVER_VIEWPORT_${name.toUpperCase()}_${result.height}: popover must stay inside the viewport`)
+    assert.equal(evidence.visibleOptions, evidence.values.length, `CHECK_POPOVER_OPTIONS_VISIBLE_${name.toUpperCase()}_${result.height}: every option must be visibly reachable without clipping`)
+    assert.equal(evidence.clicked, true, `CHECK_POPOVER_OPTION_CLICK_${name.toUpperCase()}_${result.height}: the last visible option must be clickable`)
+  }
+  for (const [name, evidence] of Object.entries(result.selectVisibility)) {
+    assert.equal(evidence.fullyVisible, true, `CHECK_ALL_SELECT_VIEWPORT_${name}_${result.height}: every SelectField popover must stay inside the viewport`)
+    assert.equal(evidence.visibleOptions, evidence.values.length, `CHECK_ALL_SELECT_OPTIONS_VISIBLE_${name}_${result.height}: every option must be visible in the short-window matrix`)
+  }
   assert.deepEqual(result.maintenanceActionNames, ['relayout', 'clear-positions'], 'CHECK_MAINTENANCE_ACTIONS: maintenance actions need stable data-action names')
   assert.equal(result.maintenanceBorder.style, 'solid', 'CHECK_MAINTENANCE_BORDER: maintenance group must have a solid boundary')
   assert.ok(result.maintenanceBorder.width > 0, 'CHECK_MAINTENANCE_BORDER: maintenance group boundary must be visible')

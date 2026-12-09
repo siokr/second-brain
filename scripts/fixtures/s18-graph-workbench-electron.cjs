@@ -2,18 +2,17 @@ const { app, BrowserWindow } = require('electron')
 const { join } = require('node:path')
 const { writeFileSync } = require('node:fs')
 const { bounded, closeWindow, wait } = require('./electron-window-utils.cjs')
+const browserHelpersSource = require('./s18-graph-workbench-browser-source.cjs')
+const { readWorkbenchOptions } = require('./s18-graph-workbench-options.cjs')
 
 app.whenReady().then(async () => {
-  const renderer = process.argv.find(arg => arg.startsWith('--renderer='))?.slice('--renderer='.length) || '2d'
-  const width = Number(process.argv.find(arg => arg.startsWith('--width='))?.slice('--width='.length) || 1200)
-  const resultArg = process.argv.find(arg => arg.startsWith('--result-file='))
-  const resultFile = resultArg?.slice('--result-file='.length)
+  const { renderer, width, height, resultFile, screenshotFile } = readWorkbenchOptions(process.argv)
   const results = []
   for (const scenarioWidth of [width]) {
     const win = new BrowserWindow({
       show: false,
       width: scenarioWidth,
-      height: 760,
+      height,
       webPreferences: {
         contextIsolation: false,
         backgroundThrottling: false,
@@ -28,11 +27,7 @@ app.whenReady().then(async () => {
       win.show()
       win.focus()
       const result = await win.webContents.executeJavaScript(`(async () => {
-      const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
-      const until = async (fn, timeout = 5000) => { const end = performance.now() + timeout; while (performance.now() < end) { const value = fn(); if (value) return value; await wait(25) } return null }
-      const mustUntil = async (fn, check, timeout = 5000) => { const value = await until(fn, timeout); if (!value) throw new Error(check + ': timed out waiting for required visible UI; graphLabels=' + document.querySelectorAll('[data-graph-node-id]').length + '; errors=' + JSON.stringify(window.__errors || []) + '; body=' + document.body.textContent.slice(0, 240)); return value }
-      const visible = element => Boolean(element && element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden' && getComputedStyle(element).display !== 'none')
-      const selectBranchFromListbox = () => { const option = document.getElementById('graph-option-branch:b1') || document.getElementById('graph-3d-option-branch:b1'); const listbox = option?.closest('[role="listbox"]'); listbox?.focus(); listbox?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Home' })); for (let index = 1; index < Number(option?.getAttribute('aria-posinset')); index += 1) listbox?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowDown' })) }
+      ${browserHelpersSource}
       await mustUntil(() => document.readyState === 'complete', 'CHECK_DOCUMENT_COMPLETE')
       await mustUntil(() => { const root = document.querySelector('#app'); return visible(root) ? root : null }, 'CHECK_APP_ROOT_VISIBLE')
       const graphNav = await mustUntil(() => { const nav = document.querySelector('[data-nav="graph"]'); return visible(nav) ? nav : null }, 'CHECK_GRAPH_NAV_VISIBLE', 10000)
@@ -60,6 +55,13 @@ app.whenReady().then(async () => {
       const settingsSelected = selected() === '显示设置'
       const persistedSettings = JSON.parse(localStorage.getItem('second-brain:graph-ui:v1') || '{}').workbenchTab === 'settings'
       const groupNames = [...document.querySelectorAll('[data-settings-group]')].map(item => item.getAttribute('data-settings-group'))
+      const selectVisibility = {}
+      for (const label of ['图范围','邻接跳数','渲染器','图布局','节点外观','节点大小','图配色','画布底色','画布对比度']) selectVisibility[label] = await readSelectOptions(label)
+      const canvasAppearance = await readSelectOptions('画布底色', true)
+      const canvasContrast = await readSelectOptions('画布对比度', true)
+      const canvasAppearanceOptions = canvasAppearance.values
+      const canvasContrastOptions = canvasContrast.values
+      const canvasSelectVisibility = { appearance: canvasAppearance, contrast: canvasContrast }
       const maintenance = await mustUntil(() => { const element = document.querySelector('[data-settings-group="maintenance"]'); return visible(element) ? element : null }, 'CHECK_MAINTENANCE_VISIBLE')
       const maintenanceActions = [...maintenance.querySelectorAll(':scope > button')]
       const maintenanceActionNames = maintenanceActions.map(button => button.getAttribute('data-action'))
@@ -140,7 +142,7 @@ app.whenReady().then(async () => {
           settingsSelected, persistedSettings,
           tabs: tabs.map(tab => ({ text: tab.textContent.trim(), tabindex: tab.tabIndex, controls: tab.getAttribute('aria-controls') })),
           panels: [...document.querySelectorAll('[role="tabpanel"]')].map(panel => panel.id),
-          groupNames, refreshBorder, clearBorder, maintenanceActionNames, maintenanceBorder, maintenanceFocusStyle, maintenanceDisabled, maintenanceLoadingDisabled, clearCancelCalls, clearAcceptCalls, clearSerialized: window.__clearSerialized || null, clearRejectRecovered: window.__clearRejectRecovered || false, homeSelected, endSelected, leftSelected, rightSelected,
+          groupNames, canvasAppearanceOptions, canvasContrastOptions, canvasSelectVisibility, selectVisibility, refreshBorder, clearBorder, maintenanceActionNames, maintenanceBorder, maintenanceFocusStyle, maintenanceDisabled, maintenanceLoadingDisabled, clearCancelCalls, clearAcceptCalls, clearSerialized: window.__clearSerialized || null, clearRejectRecovered: window.__clearRejectRecovered || false, homeSelected, endSelected, leftSelected, rightSelected,
           settingsIntentLocked: selected() === '显示设置', settingsSelectionChanged,
           workbenchWidth: workspace?.getBoundingClientRect().width || 0,
           canvasWidth: canvas?.getBoundingClientRect().width || 0,
@@ -220,6 +222,10 @@ app.whenReady().then(async () => {
         tabs: tabs.map(tab => ({ text: tab.textContent.trim(), tabindex: tab.tabIndex, controls: tab.getAttribute('aria-controls') })),
         panels: [...document.querySelectorAll('[role="tabpanel"]')].map(panel => panel.id),
         groupNames,
+        canvasAppearanceOptions,
+        canvasContrastOptions,
+        canvasSelectVisibility,
+        selectVisibility,
         clearBorder,
         maintenanceActionNames,
         maintenanceBorder,
@@ -253,7 +259,11 @@ app.whenReady().then(async () => {
         horizontalOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth
       }
       })()`)
-      results.push({ width: scenarioWidth, ...result })
+      results.push({ width: scenarioWidth, height, ...result })
+      if (screenshotFile) {
+        await win.webContents.executeJavaScript(`(async()=>{const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));const trigger=document.querySelector('[role="combobox"][aria-label="画布对比度"]');trigger.scrollIntoView({block:'center'});await wait(50);trigger.click();await wait(100)})()`)
+        writeFileSync(screenshotFile, (await win.webContents.capturePage()).toPNG())
+      }
     } finally {
       await closeWindow(win)
     }

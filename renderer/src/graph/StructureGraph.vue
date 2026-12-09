@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { SemanticGraphEdgeView, SemanticGraphNodeView } from '@shared/graph-semantic'
 import { layoutStructure, type StructureLayout } from '../../../main/graph/structure-layouts'
 import type { GraphAppearance, GraphCamera, GraphContrast, GraphNodeSize, GraphNodeStyle, GraphSelection, GraphTheme } from './types'
-import { graphPalette, nodeRadiusPx } from './graphVisuals'
+import { graphNodeColorCss, graphPalette, nodeRadiusPx } from './graphVisuals'
 import { useGraphA11y } from './useGraphA11y'
 
 const props = defineProps<{ nodes: SemanticGraphNodeView[]; edges: SemanticGraphEdgeView[]; degraded: boolean; layout: StructureLayout; selection: GraphSelection; nodeSize: GraphNodeSize; nodeStyle: GraphNodeStyle; contrast: GraphContrast; theme: GraphTheme; camera: GraphCamera; appearance: GraphAppearance }>()
@@ -19,15 +19,13 @@ const hoveredNode = ref<string | null>(null)
 const hoveredEdge = ref<string | null>(null)
 const palette = computed(() => {
   const shared = graphPalette(props.appearance, props.contrast)
-  return { background: shared.canvas, line: shared.parentEdge, reference: shared.referenceEdge, selection: shared.selectionRing, mix: props.appearance === 'paper' ? '#111827' : '#f8fafc' }
+  return { background: shared.canvas, line: shared.parentEdge, reference: shared.referenceEdge, selection: shared.selectionRing, label: shared.label }
 })
 let action: { x: number; y: number; cameraX: number; cameraY: number } | null = null
 let observer: ResizeObserver | null = null
 
 function color(node: SemanticGraphNodeView): string {
-  const base = props.theme === 'role' ? roleColors.value.get(node.roleId) || '#506780'
-    : node.kind === 'role' ? '#506780' : node.kind === 'branch' ? '#77808c' : '#9aa1aa'
-  return `color-mix(in srgb, ${base} 76%, ${palette.value.mix})`
+  return graphNodeColorCss(node, props.theme, props.appearance, roleColors.value.get(node.roleId))
 }
 function label(node: SemanticGraphNodeView): string { return node.locked && node.kind === 'entry' ? '匿名加密条目' : (node.label ?? node.kind) }
 function displayLabel(node: SemanticGraphNodeView): string { const value = label(node); return value.length > 13 ? `${value.slice(0, 12)}…` : value }
@@ -70,7 +68,7 @@ onBeforeUnmount(() => observer?.disconnect())
 </script>
 
 <template>
-  <div ref="host" class="structure-host" :class="[appearance,nodeStyle,{degraded}]" :style="{ background: palette.background, '--selection':palette.selection, '--graph-canvas':palette.background }" data-test="structure-graph">
+  <div ref="host" class="structure-host" :class="[appearance,nodeStyle,{degraded}]" :style="{ background: palette.background, '--selection':palette.selection, '--graph-canvas':palette.background, '--graph-label':palette.label }" data-test="structure-graph">
     <button class="fit" type="button" @click="fit">适应全部</button>
     <div class="a11y" role="listbox" aria-label="结构关系图，使用方向键浏览节点，回车打开" :aria-activedescendant="positioned.nodes[graphA11y.activeIndex.value]?.id ? `structure-option-${positioned.nodes[graphA11y.activeIndex.value]!.id}` : undefined" tabindex="0" @keydown="keydown">
       <span v-for="(node,index) in positioned.nodes" :id="`structure-option-${node.id}`" :key="node.id" class="sr-only" role="option" :aria-selected="selection?.kind==='node'&&selection.id===node.id" :aria-posinset="index+1" :aria-setsize="positioned.nodes.length">{{ label(node) }}</span>
@@ -91,6 +89,6 @@ onBeforeUnmount(() => observer?.disconnect())
 </template>
 
 <style scoped>
-.structure-host{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden}.structure-host svg{display:block;width:100%;height:100%;touch-action:none;cursor:grab}.a11y{position:absolute;inset:0;outline:none;pointer-events:none}.a11y:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}.fit{position:absolute;z-index:3;top:8px;left:8px;height:26px}.edge{fill:none;stroke-width:1.2;vector-effect:non-scaling-stroke;pointer-events:stroke}.edge.reference{stroke-dasharray:5 4}.edge.selected,.edge.hovered{stroke:var(--selection)!important;stroke-width:3}.node{cursor:pointer}.node-mark{stroke-width:1;vector-effect:non-scaling-stroke}.outline .node-mark{stroke-width:2;fill:var(--graph-canvas)}.constellation:not(.degraded) .node-mark{filter:drop-shadow(0 0 3px currentColor)}.node.hovered .node-mark{stroke:var(--selection);stroke-width:3}.selection-ring{stroke-width:2;vector-effect:non-scaling-stroke}.node text{fill:var(--text);font-size:var(--fs-xs);paint-order:stroke;stroke-width:3px;stroke-linejoin:round}.sr-only{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0,0,0,0)}
+.structure-host{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden}.structure-host svg{display:block;width:100%;height:100%;touch-action:none;cursor:grab}.a11y{position:absolute;inset:0;outline:none;pointer-events:none}.a11y:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}.fit{position:absolute;z-index:3;top:8px;left:8px;height:26px}.edge{fill:none;stroke-width:1.2;vector-effect:non-scaling-stroke;pointer-events:stroke}.edge.reference{stroke-dasharray:5 4}.edge.selected,.edge.hovered{stroke:var(--selection)!important;stroke-width:3}.node{cursor:pointer}.node-mark{stroke-width:1;vector-effect:non-scaling-stroke}.outline .node-mark{stroke-width:2;fill:var(--graph-canvas)}.constellation:not(.degraded) .node-mark{filter:drop-shadow(0 0 3px currentColor)}.node.hovered .node-mark{stroke:var(--selection);stroke-width:3}.selection-ring{stroke-width:2;vector-effect:non-scaling-stroke}.node text{fill:var(--graph-label);font-size:var(--fs-xs);paint-order:stroke;stroke-width:3px;stroke-linejoin:round}.sr-only{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0,0,0,0)}
 @media(prefers-reduced-motion:reduce){.constellation .node-mark{filter:none}}
 </style>

@@ -35,9 +35,11 @@ const props = withDefaults(
 
 const emit = defineEmits<{ (event: 'update:modelValue', value: number): void }>()
 
+const menuEl = ref<HTMLElement | null>(null)
 const { open, triggerEl, style: menuStyle, openPopover, closePopover, toggle } = usePopover({
   maxHeight: 220,
-  onOpened: () => nextTick(() => document.querySelector<HTMLElement>('[data-popover] .is-on')?.scrollIntoView({ block: 'nearest' }))
+  onOpened: () => nextTick(() => document.querySelector<HTMLElement>('[data-popover] .is-on')?.scrollIntoView({ block: 'nearest' })),
+  popoverEl: menuEl
 })
 
 /** 显示值单独存：用户敲到一半（比如 "1"）时不能把输入框改写成夹取后的值 */
@@ -147,7 +149,7 @@ defineExpose({ triggerEl })
     </button>
 
     <Teleport to="body">
-      <div v-if="open" class="ctl-menu presets" data-popover :style="menuStyle" role="listbox">
+      <div v-if="open" ref="menuEl" class="ctl-menu presets" data-popover :style="menuStyle" role="listbox">
         <button
           v-for="(value, index) in presets"
           :key="value"
