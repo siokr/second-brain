@@ -69,6 +69,6 @@ nav { min-width: 0; flex: 1; height: 100%; display: flex; }
 nav button { flex: 1; min-width: 0; color: var(--dim); font-size: var(--fs-xs); border-bottom: 2px solid transparent; }
 nav button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
 .close { width: 30px; height: 30px; display: grid; place-items: center; color: var(--dim); }
-.inspector-body { flex: 1; min-height: 0; overflow: auto; }
+.inspector-body { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; }
 .unpin { margin: 8px 8px 0 auto; height: 26px; display: block; font-size: var(--fs-xs); }
 </style>

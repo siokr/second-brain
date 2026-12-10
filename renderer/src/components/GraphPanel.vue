@@ -6,10 +6,12 @@ import ForceGraph3D from '../graph/ForceGraph3D.vue'
 import StructureGraph from '../graph/StructureGraph.vue'
 import GraphInspector from '../graph/GraphInspector.vue'
 import GraphWorkbench from './GraphWorkbench.vue'
+import PanelResizeHandle from './PanelResizeHandle.vue'
 import SelectField from './SelectField.vue'
 import { useGraphState } from '../graph/useGraphState'
 import { useGraphSessionPositions } from '../graph/useGraphSessionPositions'
 import type { GraphSelection, GraphWorkbenchTab } from '../graph/types'
+import { PANEL_WIDTHS, usePanelWidth } from '../composables/usePanelWidth'
 
 const props = defineProps<{ activeRoleId: string }>()
 const emit = defineEmits<{ (event: 'open-branch', branchId: string): void; (event: 'open-entry', entryId: string, branchId: string): void }>()
@@ -32,6 +34,8 @@ const selectedPositionPinned = computed(() => state.selection.value?.kind === 'n
 const selectedSessionPosition = computed(() => state.selection.value?.kind === 'node' && !structural.value && (use3d.value ? sessionPositions : sessionPositions2d).has(state.selection.value.id))
 const settingsIntent = ref(state.ui.value.workbenchTab === 'settings')
 const maintenanceBusy = ref<'relayout' | 'clear' | null>(null)
+const { width: workbenchWidth, narrow: narrowWorkbench, setWidth: setWorkbenchWidth, commit: commitWorkbenchWidth, reset: resetWorkbenchWidth } = usePanelWidth(PANEL_WIDTHS.graph)
+const renderedWorkbenchWidth = computed(() => narrowWorkbench.value ? PANEL_WIDTHS.graph.min : workbenchWidth.value)
 function countGraphProbe(kind: 'Select' | 'Open'): void {
   const probe = (window as typeof window & { __graphInteractionProbe?: { record(kind:'Select'|'Open'):void } }).__graphInteractionProbe
   probe?.record(kind)
@@ -101,7 +105,7 @@ watch(structural, value => {
     <p v-if="state.counts.value.lockedEntries" class="banner warn">已隐藏 {{ state.counts.value.lockedEntries }} 个加密条目的标题与内容；图中仅显示匿名节点。</p>
     <p v-if="degraded" data-test="graph-degradation" class="banner warn">节点超过 {{ GRAPH_DEGRADE_THRESHOLD }}：已减少远景标签与视觉效果。当前布局保持不变，可自行切换渲染器。</p>
     <p class="banner info">{{ structural ? '结构布局自动排版；拖动空白平移，滚轮缩放，可适应全部' : use3d ? '使用 3D 力导向探索；拖动空白旋转，Shift 拖动平移，滚轮缩放' : fallbackReason || '使用 2D Canvas 渲染' }}</p>
-    <div class="workspace">
+    <div class="workspace" :style="{ '--graph-workbench-w': renderedWorkbenchWidth + 'px' }">
       <div v-if="!state.loading.value && !state.nodes.value.length" class="empty">没有符合条件的节点</div>
       <StructureGraph v-else-if="structural" :nodes="state.nodes.value" :edges="state.edges.value" :degraded="degraded" :layout="state.ui.value.mode as Exclude<typeof state.ui.value.mode,'force'>" :selection="state.selection.value" :node-size="state.ui.value.nodeSize" :node-style="state.ui.value.nodeStyle" :contrast="state.ui.value.contrast" :theme="state.ui.value.theme" :camera="state.ui.value.camera" :appearance="state.ui.value.appearance" @select="select" @open-node="openNode" @update:camera="state.ui.value.camera=$event" />
       <ForceGraph3D v-else-if="use3d" :nodes="state.nodes.value" :edges="state.edges.value" :positions="state.positions.value" :session-positions="sessionPositions.positions.value" :layout-version="state.layoutVersion.value"
@@ -110,6 +114,19 @@ watch(structural, value => {
       <ForceGraph2D v-else :nodes="state.nodes.value" :edges="state.edges.value" :session-positions="sessionPositions2d.positions.value"
         :selection="state.selection.value" :degraded="degraded" :node-size="state.ui.value.nodeSize" :node-style="state.ui.value.nodeStyle" :contrast="state.ui.value.contrast" :theme="state.ui.value.theme" :camera="state.ui.value.camera" :appearance="state.ui.value.appearance"
         @select="select" @open-node="openNode" @session-position="rememberPosition2d" @update:camera="state.ui.value.camera=$event" />
+      <PanelResizeHandle
+        :model-value="workbenchWidth"
+        :min="PANEL_WIDTHS.graph.min"
+        :max="PANEL_WIDTHS.graph.max"
+        :default-value="PANEL_WIDTHS.graph.defaultWidth"
+        :direction="-1"
+        :disabled="narrowWorkbench"
+        label="调整关系工作栏宽度"
+        data-test="graph-width-split"
+        @update:model-value="setWorkbenchWidth"
+        @commit="commitWorkbenchWidth"
+        @reset="resetWorkbenchWidth"
+      />
       <GraphWorkbench v-model="state.ui.value.workbenchTab" @user-select="selectWorkbenchTab">
         <template #details><GraphInspector :selection="state.selection.value" :nodes="state.nodes.value" :edges="state.edges.value" :expanded="selectedExpanded" :pinned="selectedPinned" :position-pinned="selectedPositionPinned" :session-position="selectedSessionPosition" :mode="structural ? 'structure' : use3d ? '3d' : '2d'" @open-branch="emit('open-branch', $event)"
           @open-entry="(entryId, branchId) => emit('open-entry', entryId, branchId)" @expand="state.setTemporary($event,true)" @collapse="state.setTemporary($event,false)" @pin="state.setPinned" @pin-position="pinPosition" /></template>

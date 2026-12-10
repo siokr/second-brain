@@ -3,8 +3,10 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { type SecurityLevel } from '@shared/domain'
 import { renderMarkdown } from '../lib/markdown'
+import { collectEditableImages, IMAGE_WIDTHS, setMarkdownImageWidth, type ImageWidth } from '../lib/markdown-images'
 import { attachmentCacheVersion, imageFilesFrom } from '../lib/clipboard-images'
 import { useEditorZoom } from '../composables/useEditorZoom'
+import { useEditorFileDrop } from '../composables/useEditorFileDrop'
 import type { SaveFeedback } from '../composables/useEditorSave'
 import NavIcon from './NavIcon.vue'
 
@@ -31,6 +33,7 @@ const emit = defineEmits<{
   (event: 'title-change', value: string): void
   (event: 'body-change', value: string): void
   (event: 'paste-images', payload: { files: File[]; at: number }): void
+  (event: 'drop-files', files: File[]): void
   (event: 'save'): void
   (event: 'cancel'): void
   (event: 'delete'): void
@@ -61,6 +64,23 @@ const rendered = computed(() => {
   void attachmentCacheVersion.value
   return renderMarkdown(props.bodyMd, (sha) => props.resolveAttachment?.(sha) ?? null)
 })
+const editableImages = computed(() => collectEditableImages(props.bodyMd))
+const selectedImageKey = ref<string | null>(null)
+const selectedImage = computed(() => editableImages.value.find(image => image.key === selectedImageKey.value) ?? null)
+
+watch(editableImages, images => {
+  if (selectedImageKey.value && !images.some(image => image.key === selectedImageKey.value)) selectedImageKey.value = null
+})
+
+function imageSource(sha256: string): string | null {
+  void attachmentCacheVersion.value
+  return props.resolveAttachment?.(sha256) ?? null
+}
+
+function setImageWidth(width: ImageWidth): void {
+  if (!selectedImageKey.value) return
+  emit('body-change', setMarkdownImageWidth(props.bodyMd, selectedImageKey.value, width))
+}
 
 function onTitle(event: Event): void {
   emit('title-change', (event.target as HTMLInputElement).value)
@@ -87,6 +107,12 @@ function onPaste(event: ClipboardEvent): void {
   const at = el?.selectionStart ?? props.bodyMd.length
   emit('paste-images', { files: images, at })
 }
+
+const { dragActive, onDragEnter, onDragOver, onDragLeave, onDrop } = useEditorFileDrop({
+  insertionPoint: () => bodyEl.value?.selectionStart ?? props.bodyMd.length,
+  insertImages: payload => emit('paste-images', payload),
+  attachFiles: files => emit('drop-files', files)
+})
 
 function onDelete(): void {
   if (props.busy) return
@@ -266,15 +292,57 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-      <textarea
+      <div
         v-if="!preview"
-        ref="bodyEl"
-        class="body-input"
-        :value="bodyMd"
-        placeholder="正文（Markdown）：写了什么、当时什么感觉、为什么重要"
-        @input="onBody"
-        @paste="onPaste"
-      />
+        class="edit-workspace"
+        :class="{ 'drag-active': dragActive }"
+        data-test="editor-drop-zone"
+        @dragenter="onDragEnter"
+        @dragover="onDragOver"
+        @dragleave="onDragLeave"
+        @drop="onDrop"
+      >
+        <textarea
+          ref="bodyEl"
+          class="body-input"
+          :value="bodyMd"
+          placeholder="正文（Markdown）：写了什么、当时什么感觉、为什么重要"
+          aria-describedby="editor-drop-hint"
+          @input="onBody"
+          @paste="onPaste"
+        />
+        <p id="editor-drop-hint" class="drop-hint">可拖入图片插入正文，其他文件将作为附件</p>
+        <div v-if="dragActive" class="drop-feedback" role="status" aria-live="polite">松开以导入文件</div>
+        <section v-if="editableImages.length" class="image-strip" aria-label="正文图片" data-test="editor-image-strip">
+          <div class="image-strip-head">
+            <span>正文图片 · {{ editableImages.length }}</span>
+            <span class="status-text">选择图片调整显示宽度</span>
+          </div>
+          <div class="image-list" role="list">
+            <button
+              v-for="image in editableImages"
+              :key="image.key"
+              type="button"
+              role="listitem"
+              class="image-card"
+              :class="{ selected: selectedImageKey === image.key }"
+              :aria-pressed="selectedImageKey === image.key"
+              :aria-label="`选择图片 ${image.alt || image.sha256.slice(0, 8)}`"
+              :data-image-key="image.key"
+              @click="selectedImageKey = image.key"
+              @keydown.enter.space.prevent="selectedImageKey = image.key"
+            >
+              <img v-if="imageSource(image.sha256)" :src="imageSource(image.sha256)!" :alt="image.alt" />
+              <span v-else class="image-unavailable">图片读取中</span>
+              <span>{{ image.width ? `${image.width}%` : '原始' }}</span>
+            </button>
+          </div>
+          <div v-if="selectedImage" class="image-size-controls" role="group" aria-label="图片显示宽度" data-test="editor-image-size-controls">
+            <button type="button" :aria-pressed="selectedImage.width === null" @click="setImageWidth(null)" @keydown.enter.space.prevent="setImageWidth(null)">原始</button>
+            <button v-for="width in IMAGE_WIDTHS" :key="width" type="button" :aria-pressed="selectedImage.width === width" @click="setImageWidth(width)" @keydown.enter.space.prevent="setImageWidth(width)">{{ width }}%</button>
+          </div>
+        </section>
+      </div>
       <div v-else class="preview" v-html="rendered" />
 
   </section>
@@ -410,6 +478,28 @@ onBeforeUnmount(() => {
   user-select: text;
 }
 
+.edit-workspace { flex:1;min-height:120px;display:flex;flex-direction:column;gap:8px;overflow:hidden }
+.edit-workspace.drag-active { position:relative;outline:2px solid var(--accent);outline-offset:-2px;background:var(--accent-faint) }
+.edit-workspace .body-input { min-height:90px }
+.drop-hint { margin:-4px 2px 0;color:var(--dim);font-size:var(--fs-xs) }
+.drop-feedback { position:absolute;z-index:3;inset:8px;display:grid;place-items:center;border:1px dashed var(--accent);border-radius:var(--ctl-radius);background:color-mix(in srgb,var(--panel) 88%,transparent);color:var(--accent);font-size:var(--fs-sm);pointer-events:none }
+.image-strip { flex:none;max-height:210px;overflow:auto;padding:8px;border:1px solid var(--line);border-radius:var(--ctl-radius);background:var(--panel) }
+.image-strip-head { display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;font-size:var(--fs-sm) }
+.image-list { display:flex;gap:8px;overflow-x:auto;padding:1px 1px 6px }
+.image-card { flex:0 0 112px;height:82px;display:grid;grid-template-rows:minmax(0,1fr) auto;gap:3px;padding:5px;border:1px solid var(--line);border-radius:var(--ctl-radius);background:var(--ctl-bg);color:var(--muted);font-size:var(--fs-xs) }
+.image-card img { width:100%;height:54px;object-fit:contain;min-width:0 }
+.image-card.selected { border-color:var(--accent);box-shadow:0 0 0 1px var(--accent-line);color:var(--text) }
+.image-unavailable { display:grid;place-items:center;color:var(--dim) }
+.image-size-controls { display:flex;flex-wrap:wrap;gap:5px;padding-top:2px }
+.image-size-controls button { min-width:46px;height:26px;padding:0 8px;border-radius:999px }
+.image-size-controls button[aria-pressed="true"] { border-color:var(--accent);background:var(--accent-faint);color:var(--accent) }
+
+@media (max-height: 520px) {
+  .image-strip { max-height:154px }
+  .image-card { height:66px }
+  .image-card img { height:38px }
+}
+
 .preview {
   flex: 1;
   min-height: 120px;
@@ -451,5 +541,7 @@ onBeforeUnmount(() => {
 .preview :deep(a) {
   color: var(--accent);
 }
+
+.preview :deep(img) { display:block;max-width:100%;height:auto;margin:8px auto }
 
 </style>

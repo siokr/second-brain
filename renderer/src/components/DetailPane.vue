@@ -145,12 +145,16 @@ function pct(weight: number): string {
  * 改宽度只改 base.css 一处，不会出现「正文被盖住 20px」这种静默错位。
  */
 .detail {
-  width: var(--inspector-w);
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   flex: 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
   background: var(--bg);
   border-left: 1px solid var(--line);
 }

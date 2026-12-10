@@ -7,7 +7,7 @@ import { isSensitiveLevel } from '@shared/domain'
 import type { MirrorStatus, RefDetail, RoleStats, SideEntry, TemplateFieldPayload } from '@shared/ipc'
 import { roleColor } from './lib/colors'
 import { buildTreeNodes } from './lib/tree'
-import { NAV_WIDTH, type NavKey } from './lib/nav'
+import type { NavKey } from './lib/nav'
 import { lookupAttachment } from './lib/clipboard-images'
 import { usePasteImages } from './composables/usePasteImages'
 import { useEditorTabs } from './composables/useEditorTabs'
@@ -16,6 +16,8 @@ import { useTabActions } from './composables/useTabActions'
 import { useEditorSave } from './composables/useEditorSave'
 import { useEntrySession } from './composables/useEntrySession'
 import { useEditorInspectorState } from './composables/useEditorInspectorState'
+import ResizableSidebar from './components/ResizableSidebar.vue'
+import ResizableEditorShell from './components/ResizableEditorShell.vue'
 import EditorTabs from './components/EditorTabs.vue'
 import { useVaultStatus } from './composables/useVaultStatus'
 import AiExtractModal from './components/AiExtractModal.vue'
@@ -119,8 +121,6 @@ const paletteError = ref<string | null>(null)
 
 const paletteTrigger = ref<HTMLElement | null>(null)
 
-/** 侧栏宽度（U14） */
-const sidebarWidth = computed(() => NAV_WIDTH[activeNav.value])
 const isVaultNav = computed(() => activeNav.value === 'vault')
 const isExportNav = computed(() => activeNav.value === 'export')
 const isSearchNav = computed(() => activeNav.value === 'search')
@@ -731,7 +731,7 @@ onBeforeUnmount(() => {
       />
 
       <!-- 切换式侧栏：同时只显示一个面板（U14）。关系视图例外：它占满整行（S12） -->
-      <aside v-if="!isGraphNav" class="side" :style="{ width: sidebarWidth + 'px' }">
+      <ResizableSidebar v-if="!isGraphNav" :active-nav="activeNav">
         <!-- 搜索 / 导出 / 保险库：三个单一面板（拆到 OtherPanels.vue） -->
         <OtherPanels
           v-if="isSearchNav || isExportNav || isVaultNav"
@@ -775,9 +775,9 @@ onBeforeUnmount(() => {
             @create-branch="startCreateBranch()"
           />
         </MemorySidebar>
-      </aside>
+      </ResizableSidebar>
 
-      <main class="center" :class="{ 'insp-open': inspectorVisible && !isGraphNav }">
+      <ResizableEditorShell :inspector-visible="inspectorVisible" :graph="isGraphNav">
         <GraphPanel v-if="isGraphNav" :active-role-id="activeRoleId" @open-branch="openFromGraph" @open-entry="openFromSearch" />
 
         <template v-else>
@@ -813,6 +813,7 @@ onBeforeUnmount(() => {
           @title-change="onEditorText('title', $event)"
           @body-change="onEditorText('bodyMd', $event)"
           @paste-images="pasteImages"
+          @drop-files="attach"
           @save="saveWithFeedback"
           @cancel="cancelEdit"
           @delete="deleteEntry"
@@ -851,7 +852,7 @@ onBeforeUnmount(() => {
           @create="(name, parentId) => createBranch(name, parentId, true)"
         />
         </template>
-      </main>
+      </ResizableEditorShell>
     </div>
 
     <RolePalette
@@ -997,25 +998,6 @@ font-size: var(--fs-sm);
   min-height: 0;
 }
 
-/* 切换式侧栏：宽度由 activeNav 决定（记忆 280 / 树 240） */
-.side {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  border-right: 1px solid var(--line);
-  background: var(--bg);
-  overflow: hidden;
-}
-
-.center {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  min-height: 0;
-  position: relative;
-}
-
 /* 标签栏 + 编辑器同列（#8）：`.center` 是横向 flex，这里再竖一层 */
 .editor-col {
   flex: 1;
@@ -1025,11 +1007,6 @@ font-size: var(--fs-sm);
   flex-direction: column;
   /* 左边不给 padding：`.editor` 自己已经有 14px，再加会翻倍 */
   padding-top: 8px;
-}
-
-/* inspector 打开时让出同源的 --inspector-w，避免覆盖正文 */
-.center.insp-open {
-  padding-right: var(--inspector-w);
 }
 
 .inspector {
