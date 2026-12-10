@@ -197,7 +197,7 @@
 ## 切片之外的纪律
 
 1. **每个切片结束必须能 `npm run dev` 跑起来**，不允许"半成品堆着"
-2. **每个切片结束打一个 git tag**（当前已存档至 `s16`），答辩时可讲"迭代过程"
+2. **每个切片结束打一个 git tag**（当前已存档至 `s18`；S19.1 收尾提交后打 `s19.1`），答辩时可讲"迭代过程"
 3. **数据迁移脚本从 S1 就有**，任何改表都必须走迁移
 4. **M1 期间新增需求一律进 M2 清单**，不插队
 5. **S6 / S7 是价值核心**，若时间紧张，优先保 S6 而非 S12
@@ -255,5 +255,6 @@ S0 → S1 → S3 → S2 → S4 → S4.5 → S4.6 → S6 → S7 → S5 → S8 →
 - **S17 已完成验证**：编辑器控件收尾；真 3D 力导向探索、WebGL 失败时 2D 降级、纵向 / 横向 / 径向 / 思维导图。确定性 100/500/1000 节点覆盖初始化、收敛、交互、帧、内存和 DOM；1000 节点为初始阈值，超阈仅减少标签/效果并提示，不自动切模式。
 - **S18 已完成验证（2026-12-01）**：默认 `constellation / balanced / normal`；显示设置与节点详情统一在右侧工作台，顶栏仅保留刷新和显示设置。3D 拖动只写会话位置，用户显式“固定位置”才持久化；2D 运动期间由 Canvas 画标签，稳定后切换可交互 DOM 标签。综合变异 `11/11`；真实 Electron 截图见 `assets/s18-graph-workbench-paper.png`、`assets/s18-graph-constellation-dark.png`、`assets/s18-graph-high-contrast.png`。
 - **S18 性能实测（18/18，2026-12-01 复核）**：1000 节点 2D `ready 173.2ms / idle 1527.0ms / interaction 20.3ms / frame P95 12.7ms / max 14.8ms / memory 75,821,056 bytes`；1000 节点 3D `ready 207.2ms / idle 1515.2ms / interaction 8.4ms / frame P95 10.1ms / max 17.1ms / memory 108,347,392 bytes`。3D 卸载后 geometry/material/instance active 均为 `0`，glow 为 `false`。残余风险：≤1000 节点的 3D 命中仍为 O(n)，900px 以下未做专项布局验证。
+- **S19.1 体验优化已完成验证（2026-12-10）**：短窗口与图谱视觉、编辑器图片和外部拖入、工作模块宽度调整均已交付；总验收 `npm run verify` 完整通过。详细范围、专项验收、变异证据与截图索引见 [`s19-1-experience.md`](s19-1-experience.md)。
 - 语义检索、统计图、手机只读（检索选型和手机形态仍未定）。
 - 后续体验边界与原报告剩余项见 `decisions-ux-s14c.md`。
