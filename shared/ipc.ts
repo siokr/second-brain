@@ -11,6 +11,7 @@ import type {
   Attachment,
   Branch,
   Entry,
+  EntryHistory,
   FieldValue,
   Role,
   SecurityLevel,
@@ -55,6 +56,8 @@ export const IPC = {
   ENTRIES_LIST: 'data:entries:list',
   ENTRIES_UPDATE: 'data:entries:update',
   ENTRIES_REMOVE: 'data:entries:remove',
+  ENTRIES_HISTORY_LIST: 'data:entries:history:list',
+  ENTRIES_HISTORY_RESTORE: 'data:entries:history:restore',
   TEMPLATES_LIST: 'data:templates:list',
   TEMPLATES_CREATE: 'data:templates:create',
   TEMPLATES_UPDATE: 'data:templates:update',
@@ -285,6 +288,8 @@ export interface BridgeApi {
   updateEntry(input: UpdateEntryPayload): Promise<Entry>
   removeEntry(entryId: string): Promise<void>
   listEntries(branchId: string): Promise<Entry[]>
+  listEntryHistory(entryId: string): Promise<EntryHistory[]>
+  restoreEntryHistory(entryId: string, historyId: string): Promise<Entry>
 
   listTemplates(): Promise<Template[]>
   createTemplate(input: CreateTemplatePayload): Promise<Template>

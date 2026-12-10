@@ -2,7 +2,7 @@
 import { nextTick } from 'vue'
 import NavIcon from './NavIcon.vue'
 
-export type InspectorTab = 'properties' | 'attachments' | 'references'
+export type InspectorTab = 'properties' | 'attachments' | 'references' | 'history'
 
 defineProps<{ activeTab: InspectorTab }>()
 const emit = defineEmits<{
@@ -14,7 +14,8 @@ const emit = defineEmits<{
 const tabs: { id: InspectorTab; label: string }[] = [
   { id: 'properties', label: '属性' },
   { id: 'attachments', label: '附件' },
-  { id: 'references', label: '引用' }
+  { id: 'references', label: '引用' },
+  { id: 'history', label: '历史' }
 ]
 
 function onTabKeydown(event: KeyboardEvent, current: InspectorTab): void {

@@ -24,6 +24,8 @@ const bridge: BridgeApi = {
   updateEntry: (input) => ipcRenderer.invoke(IPC.ENTRIES_UPDATE, input),
   removeEntry: (entryId) => ipcRenderer.invoke(IPC.ENTRIES_REMOVE, entryId),
   listEntries: (branchId) => ipcRenderer.invoke(IPC.ENTRIES_LIST, branchId),
+  listEntryHistory: (entryId) => ipcRenderer.invoke(IPC.ENTRIES_HISTORY_LIST, entryId),
+  restoreEntryHistory: (entryId, historyId) => ipcRenderer.invoke(IPC.ENTRIES_HISTORY_RESTORE, entryId, historyId),
 
   listTemplates: () => ipcRenderer.invoke(IPC.TEMPLATES_LIST),
   createTemplate: (input) => ipcRenderer.invoke(IPC.TEMPLATES_CREATE, input),

@@ -73,6 +73,7 @@ const {
   ensureDraftTab,
   close: closeTab,
   markSaved,
+  replaceSaved,
   reset: resetTabs
 } = useEditorTabs(activeRoleId, activeBranchId)
 
@@ -539,6 +540,13 @@ async function deleteEntry(): Promise<void> {
   })
 }
 
+async function onHistoryRestored(entry: Entry): Promise<void> {
+  const tabId = activeTabId.value
+  if (!tabId || editingEntryId.value !== entry.id || isTabDirty(editorTabs.value.find(tab => tab.id === tabId)!)) return
+  replaceSaved(tabId, entry)
+  await Promise.all([loadEntries(), loadEntryDetails(entry.id), loadSide()])
+}
+
 async function removeRef(refId: string): Promise<void> {
   const entryId = currentEntryId.value
   await run(async () => {
@@ -829,11 +837,13 @@ onBeforeUnmount(() => {
           :role-ids="draft.roleIds" :template-id="draftTemplateId" :fields="draftFields" :templates :roles
           :active-template :branch-name="editorBranch?.name ?? ''" :entry-id="currentEntryId"
           :primary-branch-id="currentPrimaryBranchId" :attachments :refs :side-entries :branches :busy
+          :dirty="activeTabId !== null && dirtyTabIds.includes(activeTabId)"
           @close-popover="closePopover" @pin="pinProperties" @select-tab="inspectorTab = $event"
           @close-inspector="closeInspector" @unpin="unpinProperties" @security-change="onSecurityChange"
           @template-change="onTemplateChange" @role-toggle="onRoleToggle" @field-update="onFieldUpdate"
           @open-branch-picker="openBranchPicker" @add-files="attach" @add-ref="addRef" @remove-ref="removeRef"
           @set-weight="setRefWeight" @select-entry="selectSideEntry"
+          @history-restored="onHistoryRestored"
         />
 
         <!-- 浮层树（U16）-->

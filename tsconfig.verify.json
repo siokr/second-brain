@@ -14,6 +14,7 @@
     "main/db/**/*.ts",
     "main/repos/**/*.ts",
     "main/crypto/**/*.ts",
+    "main/vault/**/*.ts",
     "main/storage/**/*.ts",
     "shared/**/*.ts",
     "scripts/**/*.ts",

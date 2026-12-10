@@ -125,6 +125,17 @@ export function registerDataIpc(options: DataIpcOptions): void {
     return repos().entries.listByBranch(text(branchId, 'branchId', 64), { limit: 100 })
   })
 
+  ipcMain.handle(IPC.ENTRIES_HISTORY_LIST, (_event, entryId: string) => {
+    return repos().entries.listHistory(text(entryId, 'entryId', 64))
+  })
+
+  ipcMain.handle(IPC.ENTRIES_HISTORY_RESTORE, (_event, entryId: string, historyId: string) => {
+    return repos().entries.restoreHistory(
+      text(entryId, 'entryId', 64),
+      text(historyId, 'historyId', 64)
+    )
+  })
+
   ipcMain.handle(IPC.ATTACHMENTS_LIST, (_event, entryId: string) => {
     return repos().attachments.listByEntry(text(entryId, 'entryId', 64))
   })
