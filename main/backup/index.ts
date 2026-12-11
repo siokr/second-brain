@@ -125,7 +125,7 @@ export function backupDatabase(options: {
   // 同一毫秒内重复备份时加序号，避免撞目录
   let dir = join(backupsRoot, stampDir(now))
   let attempt = 1
-  while (existsSync(join(dir, 'second-brain.db'))) {
+  while (existsSync(dir)) {
     attempt += 1
     dir = join(backupsRoot, `${stampDir(now)}-${attempt}`)
   }

@@ -21,9 +21,10 @@
  * **不去动原来的库**：验证失败时原库必须完好——
  * 否则「备份坏了」和「库被验证过程弄坏了」就分不清了。
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { createHash } from 'node:crypto'
 import { openAppDatabase } from '../db/index'
 import { backupDatabase, countAll, type TableCount } from './index'
 import {
@@ -112,6 +113,8 @@ export async function createEncryptedBackup(options: EncryptedBackupOptions): Pr
    * 另建目录会留下两个目录：一个装明文快照、一个装包，
    * 而明文那个没人清理——正是要避免的东西。 */
   const packagePath = join(snapshotDir, PACKAGE_FILENAME)
+  /* 防御旧版本或异常中断留下的 proof：新包落盘前先让旧证明失效。 */
+  rmSync(join(snapshotDir, VERIFIED_MARKER_FILENAME), { force: true })
   writeFileSync(packagePath, packageText, 'utf8')
 
   /* 中间产物必须整个删掉：快照是**明文**的 .db，
@@ -137,6 +140,20 @@ export async function createEncryptedBackup(options: EncryptedBackupOptions): Pr
   }
 
   const header = inspectBackupPackage(packageText).header
+  try {
+    const sha256 = createHash('sha256').update(packageText, 'utf8').digest('hex')
+    writeFileSync(join(snapshotDir, VERIFIED_MARKER_FILENAME), `${JSON.stringify({ version: 1, at: header.at, sha256 })}\n`, 'utf8')
+  } catch (err) {
+    const problem = `无法写入验证标记：${err instanceof Error ? err.message : String(err)}`
+    return {
+      ok: false,
+      file: packagePath,
+      header,
+      bytes: Buffer.byteLength(packageText, 'utf8'),
+      verify: { ok: false, problem },
+      message: `备份已验证但${problem}。包文件已保留，不会参与自动清理。`
+    }
+  }
 
   return {
     ok: true,
@@ -262,12 +279,12 @@ function fail(message: string): EncryptedBackupResult {
 export type { BackupKey }
 
 /**
- * 滚动保留：只留最近 N 份加密包。
+ * 滚动保留：最近 N 份与最近 12 个成功月份的月末包取并集。
  *
  * ## 三条纪律（每一条都对应一次可能的灾难）
  *
- * 1. **只删 `.sbbak`**：目录里可能还有别的东西（用户手动放的文件、
- *    调试产物）。按「看起来像备份」去删太危险，按扩展名精确匹配。
+ * 1. **只删验证成功的 `.sbbak`**：没有验证标记的旧包或失败包一律不碰；
+ *    同目录里的用户文件也不删除。
  * 2. **至少留 1 份**：`keep` 传 0 或负数时兜底成 1。
  *    把全部备份删光比多占几个 MB 危险得多。
  * 3. **删之前确认新包存在且能打开**：调用方只在成功后才调它，
@@ -280,26 +297,48 @@ export function pruneEncryptedBackups(backupsRoot: string, keep: number): string
   const entries = readdirSync(backupsRoot, { withFileTypes: true })
     .filter((d) => d.isDirectory())
     .map((d) => d.name)
-    .sort() // 目录名是时间戳，字典序即时间序
-    .reverse() // 新的在前
 
-  const packages: { dir: string; file: string }[] = []
+  const packages: { dir: string; file: string; marker: string; at: number }[] = []
   for (const name of entries) {
     const dir = join(backupsRoot, name)
     const file = join(dir, PACKAGE_FILENAME)
-    if (existsSync(file)) packages.push({ dir, file })
+    const marker = join(dir, VERIFIED_MARKER_FILENAME)
+    if (!existsSync(file) || !existsSync(marker)) continue
+    try {
+      const proof = JSON.parse(readFileSync(marker, 'utf8')) as { version?: unknown; at?: unknown; sha256?: unknown }
+      const actualSha256 = createHash('sha256').update(readFileSync(file)).digest('hex')
+      if (proof.version === 1 && typeof proof.at === 'number' && Number.isFinite(proof.at) &&
+          typeof proof.sha256 === 'string' && proof.sha256 === actualSha256) {
+        packages.push({ dir, file, marker, at: proof.at })
+      }
+    } catch {
+      /* 标记损坏等同于无法证明验证成功：保留，不清理。 */
+    }
   }
+
+  packages.sort((a, b) => b.at - a.at)
 
   if (packages.length <= actualKeep) return []
 
+  const keepDirs = new Set(packages.slice(0, actualKeep).map((item) => item.dir))
+  const monthly = new Map<string, (typeof packages)[number]>()
+  for (const item of packages) {
+    const date = new Date(item.at)
+    const key = `${date.getFullYear()}-${date.getMonth()}`
+    if (!monthly.has(key)) monthly.set(key, item)
+  }
+  for (const item of [...monthly.values()].slice(0, MONTHLY_ARCHIVE_LIMIT)) keepDirs.add(item.dir)
+
   const removed: string[] = []
-  for (const old of packages.slice(actualKeep)) {
+  for (const old of packages.filter((item) => !keepDirs.has(item.dir))) {
     /* 自检：确认最新那一份确实在（否则不删任何东西） */
     const newest = packages[0]!
-    if (!existsSync(newest.file)) return []
+    if (!existsSync(newest.file) || !existsSync(newest.marker)) return []
 
     try {
-      rmSync(old.dir, { recursive: true, force: true })
+      rmSync(old.file, { force: true })
+      rmSync(old.marker, { force: true })
+      if (readdirSync(old.dir).length === 0) rmdirSync(old.dir)
       removed.push(old.dir)
     } catch {
       /* 删不掉就跳过；下次再试，不因为一个目录失败而中断 */
@@ -310,6 +349,8 @@ export function pruneEncryptedBackups(backupsRoot: string, keep: number): string
 
 /** 包在目录里的固定文件名 */
 export const PACKAGE_FILENAME = 'second-brain.sbbak'
+export const VERIFIED_MARKER_FILENAME = 'verified.json'
+export const MONTHLY_ARCHIVE_LIMIT = 12
 
 /**
  * 列出已有的加密备份（新的在前）。
