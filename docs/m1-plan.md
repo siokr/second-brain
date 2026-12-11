@@ -253,6 +253,7 @@ S0 → S1 → S3 → S2 → S4 → S4.5 → S4.6 → S6 → S7 → S5 → S8 →
 ## M2 状态与后续排期
 
 - **条目版本历史界面已完成验证（2026-12-10）**：查看 / 恢复入口、恢复前保留当前版本、锁定态不泄漏均由 `verify:s20:history-ui` 覆盖；脏草稿恢复守卫有对应变异证明。决策见 [`decisions-m2-history.md`](decisions-m2-history.md)。
+- **S21 月度备份归档已完成验证（2026-12-11）**：专项验收与变异通过；规则及清理边界见 [`decisions-backup.md`](decisions-backup.md)。
 - **S17 已完成验证**：编辑器控件收尾；真 3D 力导向探索、WebGL 失败时 2D 降级、纵向 / 横向 / 径向 / 思维导图。确定性 100/500/1000 节点覆盖初始化、收敛、交互、帧、内存和 DOM；1000 节点为初始阈值，超阈仅减少标签/效果并提示，不自动切模式。
 - **S18 已完成验证（2026-12-01）**：默认 `constellation / balanced / normal`；显示设置与节点详情统一在右侧工作台，顶栏仅保留刷新和显示设置。3D 拖动只写会话位置，用户显式“固定位置”才持久化；2D 运动期间由 Canvas 画标签，稳定后切换可交互 DOM 标签。综合变异 `11/11`；真实 Electron 截图见 `assets/s18-graph-workbench-paper.png`、`assets/s18-graph-constellation-dark.png`、`assets/s18-graph-high-contrast.png`。
 - **S18 性能实测（18/18，2026-12-01 复核）**：1000 节点 2D `ready 173.2ms / idle 1527.0ms / interaction 20.3ms / frame P95 12.7ms / max 14.8ms / memory 75,821,056 bytes`；1000 节点 3D `ready 207.2ms / idle 1515.2ms / interaction 8.4ms / frame P95 10.1ms / max 17.1ms / memory 108,347,392 bytes`。3D 卸载后 geometry/material/instance active 均为 `0`，glow 为 `false`。残余风险：≤1000 节点的 3D 命中仍为 O(n)，900px 以下未做专项布局验证。
