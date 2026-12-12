@@ -13,6 +13,7 @@
 
 - **条目版本历史界面已完成验证（2026-12-10）**：查看 / 恢复入口、恢复前保留当前版本、锁定态不泄漏均由 `verify:s20:history-ui` 覆盖；脏草稿恢复守卫有对应变异证明。决策见 [`decisions-m2-history.md`](decisions-m2-history.md)。
 - **S21 / S22A 备份已完成验证（2026-12-11）**：月度归档与隔离灾难恢复演练均已验收；演练覆盖源库不可用、全新目录恢复、逐表计数、普通内容、`vault.json`、解锁后敏感内容及源包字节不变。专项入口为 `verify:s22a:restore-drill`，变异入口为 `mutate:s22a:restore-drill`；规则见 [`decisions-backup.md`](decisions-backup.md)。
+- **S22B 恢复入口已完成验证（2026-12-12）**：设置的数据页提供备份包、全新隔离目录、执行前摘要与完成标记结果；不覆盖或切换当前库，不包含附件。专项入口为 `verify:s22b:restore-entry`、`verify:s22b:restore-ui`，变异入口为 `mutate:s22b:restore-entry`；证据图为 [`assets/s22b-restore-entry.png`](assets/s22b-restore-entry.png)。
 - **S17 已完成验证**：编辑器控件收尾；真 3D 力导向探索、WebGL 失败时 2D 降级、纵向 / 横向 / 径向 / 思维导图。确定性 100/500/1000 节点覆盖初始化、收敛、交互、帧、内存和 DOM；1000 节点为初始阈值，超阈仅减少标签/效果并提示，不自动切模式。
 - **S18 已完成验证（2026-12-01）**：默认 `constellation / balanced / normal`；显示设置与节点详情统一在右侧工作台，顶栏仅保留刷新和显示设置。3D 拖动只写会话位置，用户显式“固定位置”才持久化；2D 运动期间由 Canvas 画标签，稳定后切换可交互 DOM 标签。综合变异 `11/11`；真实 Electron 截图见 `assets/s18-graph-workbench-paper.png`、`assets/s18-graph-constellation-dark.png`、`assets/s18-graph-high-contrast.png`。
 - **S18 性能实测（18/18，2026-12-01 复核）**：1000 节点 2D `ready 173.2ms / idle 1527.0ms / interaction 20.3ms / frame P95 12.7ms / max 14.8ms / memory 75,821,056 bytes`；1000 节点 3D `ready 207.2ms / idle 1515.2ms / interaction 8.4ms / frame P95 10.1ms / max 17.1ms / memory 108,347,392 bytes`。3D 卸载后 geometry/material/instance active 均为 `0`，glow 为 `false`。残余风险：≤1000 节点的 3D 命中仍为 O(n)，900px 以下未做专项布局验证。

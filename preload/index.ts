@@ -80,6 +80,9 @@ const bridge: BridgeApi = {
   backupClearPassword: () => ipcRenderer.invoke(IPC.BACKUP_CLEAR_PASSWORD),
   backupUpdate: (patch) => ipcRenderer.invoke(IPC.BACKUP_UPDATE, patch),
   backupRun: () => ipcRenderer.invoke(IPC.BACKUP_RUN),
+  backupRestorePickPackage: () => ipcRenderer.invoke(IPC.BACKUP_RESTORE_PICK_PACKAGE),
+  backupRestorePickParent: (selectionToken) => ipcRenderer.invoke(IPC.BACKUP_RESTORE_PICK_PARENT, selectionToken),
+  backupRestoreRun: (input) => ipcRenderer.invoke(IPC.BACKUP_RESTORE_RUN, input),
 
   searchRun: (payload) => ipcRenderer.invoke(IPC.SEARCH_RUN, payload),
 

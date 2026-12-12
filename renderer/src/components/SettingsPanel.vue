@@ -19,6 +19,7 @@ import {
 } from '../composables/useUiScale'
 import { useTheme } from '../composables/useTheme'
 import { VISIBLE_THEMES } from '../lib/themes'
+import RestoreBackupPanel from './RestoreBackupPanel.vue'
 
 const props = defineProps<{
   open: boolean
@@ -263,6 +264,7 @@ function submit(): void {
                 }}
               </span>
             </div>
+            <RestoreBackupPanel />
           </template>
 
           <!-- 关于 -->

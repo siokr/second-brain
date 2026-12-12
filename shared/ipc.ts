@@ -39,6 +39,7 @@ import type {
   ProcessImportPayload
 } from './import'
 import type { GraphPositionInput, GraphQuery, GraphQueryOutcome, GraphWriteOutcome } from './graph-ipc'
+import type { RestorePackagePreview, RestoreParentSelection, RestoreRunInput, RestoreRunOutcome } from './backup-restore'
 
 export const IPC = {
   APP_INFO: 'app:get-info',
@@ -112,6 +113,9 @@ export const IPC = {
   BACKUP_CLEAR_PASSWORD: 'backup:clear-password',
   BACKUP_UPDATE: 'backup:update',
   BACKUP_RUN: 'backup:run',
+  BACKUP_RESTORE_PICK_PACKAGE: 'backup:restore:pick-package',
+  BACKUP_RESTORE_PICK_PARENT: 'backup:restore:pick-parent',
+  BACKUP_RESTORE_RUN: 'backup:restore:run',
 
   SEARCH_RUN: 'search:run',
 
@@ -315,7 +319,6 @@ export interface BridgeApi {
   aiExtract(payload: ExtractPayload): Promise<ExtractResult>
   aiApply(payload: ApplyPayload): Promise<Entry>
 
-  /* 建议分支树（S13）：先出草稿，用户改完再 apply */
   aiSuggestTree(payload: SuggestTreePayload): Promise<SuggestTreeResult>
   applyTree(payload: ApplyTreePayload): Promise<ApplyTreeResult>
 
@@ -330,7 +333,6 @@ export interface BridgeApi {
   mirrorSync(): Promise<MirrorSyncResult | null>
   chooseMirrorRoot(): Promise<string | null>
 
-  /* 保险库（S8.3）。主密钥永不过桥，只拿状态与结果。 */
   vaultStatus(): Promise<VaultStatus>
   vaultInitialize(password: string): Promise<InitializeOutcome>
   vaultUnlock(password: string): Promise<UnlockResult>
@@ -338,11 +340,8 @@ export interface BridgeApi {
   vaultLock(): Promise<VaultSimpleOk>
   vaultChangePassword(payload: { oldPassword: string; newPassword: string }): Promise<VaultSimpleOk>
   vaultResetPassword(payload: { recovery: string; newPassword: string }): Promise<UnlockResult>
-  /** 只校验恢复码格式与校验位，不改任何东西（用于「请再输一遍」） */
   vaultVerifyRecovery(code: string): Promise<{ ok: true } | VaultFailure>
-  /** 还有多少条存量明文没加密（0 = 不需要迁移） */
   vaultPendingMigration(): Promise<{ count: number }>
-  /** 执行存量迁移：先备份、逐条加密、全量校验、通过即删明文备份 */
   vaultMigrate(): Promise<VaultMigrateResult>
 
   /* 导出（S9） */
@@ -354,6 +353,9 @@ export interface BridgeApi {
   backupClearPassword(): Promise<{ ok: true } | VaultFailure>
   backupUpdate(patch: { enabled?: boolean; hour?: number; keep?: number }): Promise<BackupUpdateOutcome>
   backupRun(): Promise<BackupRunResult>
+  backupRestorePickPackage(): Promise<RestorePackagePreview | null>
+  backupRestorePickParent(selectionToken: string): Promise<RestoreParentSelection | null>
+  backupRestoreRun(input: RestoreRunInput): Promise<RestoreRunOutcome>
 
   /* 检索（S11） */
   searchRun(payload: SearchPayload): Promise<SearchOutcome>
