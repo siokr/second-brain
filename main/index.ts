@@ -128,6 +128,7 @@ function openDatabase(): void {
       /* vault.json 必须一起备份，否则加密分支永远解不开（D31 记录的缺口） */
       getVaultMetaPath: () => join(base, 'vault.json'),
       getBackupsRoot: () => join(base, 'backups'),
+      getAttachmentsRoot: () => attachmentsRoot,
       store: backupStore,
       getSchemaVersion: () => database?.migration.to ?? 0,
       appVersion: app.getVersion()

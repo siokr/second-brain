@@ -105,7 +105,7 @@ async function main(): Promise<void> {
   assert(result.vaultMetaPath !== null && existsSync(result.vaultMetaPath), 'vault.json 一起恢复')
   assert(existsSync(result.completionMarkerPath), '数据库与 vault 移入后最后写入恢复完成标记')
   const completion = JSON.parse(readFileSync(result.completionMarkerPath, 'utf8')) as { version?: number; backupAt?: number }
-  equal(completion, { version: 1, backupAt: result.header.at, schemaVersion: result.header.schemaVersion }, '完成标记绑定备份头')
+  equal(completion, { version: 1, backupAt: result.header.at, schemaVersion: result.header.schemaVersion, attachmentCount: 0, attachmentBytes: 0 }, '完成标记绑定备份头')
   equal(result.header.counts, expectedCounts, '恢复使用包内逐表计数')
   equal(createHash('sha256').update(readFileSync(backup.file)).digest('hex'), backupHashBefore, '源 .sbbak 字节不变')
   equal(readFileSync(backup.file), backupBytesBefore, '源 .sbbak 内容逐字节不变')

@@ -6,6 +6,8 @@ export interface RestoreHeaderView {
   hasVaultMeta: boolean
   keySlots: ('password' | 'recovery')[]
   databaseBytes: number
+  attachmentCount: number
+  attachmentBytes: number
 }
 
 export interface RestorePackagePreview {
@@ -31,6 +33,9 @@ export type RestoreRunOutcome =
       databasePath: string
       vaultMetaPath: string | null
       completionMarkerPath: string
+      attachmentsRootPath: string | null
+      attachmentCount: number
+      attachmentBytes: number
       header: RestoreHeaderView
     }
   | {

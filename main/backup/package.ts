@@ -40,12 +40,18 @@ import { createCipheriv, createDecipheriv, randomBytes, scrypt } from 'node:cryp
 import { KDF, newSalt } from '../crypto/kdf'
 import { VaultError } from '../crypto/errors'
 import { parseRecoveryCode, recoveryKeyFromEntropy } from '../crypto/recovery'
+import { attachmentStats, encodeBackupAttachmentSources, validateBackupAttachments, type BackupAttachmentPayload, type BackupAttachmentSource } from './attachments'
 
 export const BACKUP_MAGIC = 'sbbak:1'
 
 const IV_BYTES = 12
 const TAG_BYTES = 16
 const DEK_BYTES = 32
+export const MAX_BACKUP_PLAINTEXT_BYTES = 512 * 1024 * 1024
+export const MAX_BACKUP_PACKAGE_BYTES = 512 * 1024 * 1024
+export const MAX_BACKUP_DATABASE_BYTES = 192 * 1024 * 1024
+export const MAX_BACKUP_VAULT_BYTES = 8 * 1024 * 1024
+export const MAX_BACKUP_SOURCE_BYTES = 192 * 1024 * 1024
 
 export interface BackupPackageHeader {
   /** 备份时刻 */
@@ -61,6 +67,9 @@ export interface BackupPackageHeader {
   keySlots: ('password' | 'recovery')[]
   /** 数据库文件的字节数 */
   databaseBytes: number
+  /** S22D1 added these fields; undefined means a legacy package without bodies. */
+  attachmentCount?: number
+  attachmentBytes?: number
 }
 
 /** 被加密的完整载荷 */
@@ -70,8 +79,7 @@ interface PackagePayload {
   databaseBytes: string
   /** vault.json 原文。null = 备份时不带保险库（加密分支将无法恢复） */
   vaultMeta: string | null
-  /** 附件清单；S10 不打包附件本体（见本文件末尾「已知未覆盖」） */
-  attachments: { sha256: string; size: number }[]
+  attachments: BackupAttachmentPayload[] | { sha256: string; size: number }[]
 }
 
 /** 两份被包裹的 DEK：一把用密码，一把用恢复码 */
@@ -105,13 +113,22 @@ export interface CreateBackupOptions {
   databaseBytes: Buffer
   /** vault.json 原文；null = 不带（用户没设过主密码） */
   vaultMeta: string | null
-  attachments?: { sha256: string; size: number }[]
+  attachments?: BackupAttachmentSource[]
 }
 
 /**
  * 生成加密备份包。返回可直接写进 `.sbbak` 文件的文本。
  */
 export async function createBackupPackage(options: CreateBackupOptions): Promise<string> {
+  if (options.databaseBytes.length < 1 || options.databaseBytes.length > MAX_BACKUP_DATABASE_BYTES) throw new VaultError('BAD_FORMAT', '数据库快照大小超过安全上限。')
+  const vaultBytes = options.vaultMeta === null ? 0 : Buffer.byteLength(options.vaultMeta, 'utf8')
+  if (vaultBytes > MAX_BACKUP_VAULT_BYTES) throw new VaultError('BAD_FORMAT', 'vault.json 大小超过安全上限。')
+  const proposedAttachments = options.attachments ?? []
+  const proposedStats = attachmentStats(proposedAttachments)
+  if (options.databaseBytes.length + vaultBytes + proposedStats.bytes > MAX_BACKUP_SOURCE_BYTES) throw new VaultError('BAD_FORMAT', '数据库、保险库与附件的源数据总量超过 192 MB 上限。')
+  assertEstimatedPackageSize(options, vaultBytes)
+  const attachments = encodeBackupAttachmentSources(proposedAttachments)
+  const stats = attachmentStats(attachments)
   const dek = randomBytes(DEK_BYTES)
   const salt = newSalt()
 
@@ -122,21 +139,25 @@ export async function createBackupPackage(options: CreateBackupOptions): Promise
     counts: options.counts,
     hasVaultMeta: options.vaultMeta !== null,
     keySlots: options.recoveryText ? ['password', 'recovery'] : ['password'],
-    databaseBytes: options.databaseBytes.length
+    databaseBytes: options.databaseBytes.length,
+    attachmentCount: stats.count,
+    attachmentBytes: stats.bytes
   }
 
   const payload: PackagePayload = {
     header,
     databaseBytes: options.databaseBytes.toString('base64'),
     vaultMeta: options.vaultMeta,
-    attachments: options.attachments ?? []
+    attachments
   }
 
   /* ── 1. 用 DEK 加密载荷 ─────────────────────────── */
   const iv = randomBytes(IV_BYTES)
   const cipher = createCipheriv('aes-256-gcm', dek, iv)
   cipher.setAAD(Buffer.from(BACKUP_MAGIC, 'utf8'))
-  const body = Buffer.concat([cipher.update(JSON.stringify(payload), 'utf8'), cipher.final()])
+  const payloadText = JSON.stringify(payload)
+  if (Buffer.byteLength(payloadText, 'utf8') > MAX_BACKUP_PLAINTEXT_BYTES) throw new VaultError('BAD_FORMAT', '备份载荷超过 512 MB 安全上限。')
+  const body = Buffer.concat([cipher.update(payloadText, 'utf8'), cipher.final()])
   const tag = cipher.getAuthTag()
 
   /* ── 2. 用两把 KEK 包裹 DEK ─────────────────────── */
@@ -167,6 +188,20 @@ export async function createBackupPackage(options: CreateBackupOptions): Promise
   return `${BACKUP_MAGIC}\n${Buffer.from(JSON.stringify(container), 'utf8').toString('base64')}\n`
 }
 
+function assertEstimatedPackageSize(options: CreateBackupOptions, vaultBytes: number): void {
+  const attachments = options.attachments ?? []
+  const countBytes = options.counts.reduce((sum, item) => sum + Buffer.byteLength(item.table, 'utf8') * 6 + 64, 0)
+  const attachmentJsonBytes = attachments.reduce((sum, item) => sum + base64Length(item.size) + Buffer.byteLength(item.mime ?? '', 'utf8') * 6 + 256, 0)
+  const payloadBytes = 128 * 1024 + base64Length(options.databaseBytes.length) + vaultBytes * 6 + countBytes + attachmentJsonBytes
+  const containerBytes = 64 * 1024 + base64Length(payloadBytes)
+  const finalBytes = Buffer.byteLength(`${BACKUP_MAGIC}\n`, 'utf8') + base64Length(containerBytes) + 1
+  if (payloadBytes > MAX_BACKUP_PLAINTEXT_BYTES || finalBytes > MAX_BACKUP_PACKAGE_BYTES) throw new VaultError('BAD_FORMAT', '预计备份包超过 512 MB 安全上限。')
+}
+
+function base64Length(bytes: number): number {
+  return 4 * Math.ceil(bytes / 3)
+}
+
 /** 用哪把钥匙打开 */
 export type BackupKey =
   | { kind: 'password'; password: string }
@@ -182,7 +217,7 @@ export type BackupKey =
 export async function openBackupPackage(
   text: string,
   key: BackupKey
-): Promise<{ header: BackupPackageHeader; databaseBytes: Buffer; vaultMeta: string | null; attachments: { sha256: string; size: number }[] }> {
+): Promise<{ header: BackupPackageHeader; databaseBytes: Buffer; vaultMeta: string | null; attachments: BackupAttachmentPayload[] }> {
   const container = readContainer(text)
 
   const kek =
@@ -213,16 +248,20 @@ export async function openBackupPackage(
   kek.fill(0)
 
   try {
+    if (Buffer.byteLength(container.cipher, 'base64') > MAX_BACKUP_PLAINTEXT_BYTES) throw new VaultError('BAD_FORMAT', '备份载荷超过 512 MB 安全上限。')
     const decipher = createDecipheriv('aes-256-gcm', dek, Buffer.from(container.iv, 'base64'))
     decipher.setAAD(Buffer.from(BACKUP_MAGIC, 'utf8'))
     decipher.setAuthTag(Buffer.from(container.tag, 'base64'))
     const plain = Buffer.concat([decipher.update(Buffer.from(container.cipher, 'base64')), decipher.final()])
     const payload = JSON.parse(plain.toString('utf8')) as PackagePayload
+    if (typeof payload.databaseBytes !== 'string' || Buffer.byteLength(payload.databaseBytes, 'base64') !== payload.header.databaseBytes || payload.header.databaseBytes < 1 || payload.header.databaseBytes > MAX_BACKUP_DATABASE_BYTES) throw new Error('备份数据库字节与包头不一致')
+    if (payload.vaultMeta !== null && (typeof payload.vaultMeta !== 'string' || Buffer.byteLength(payload.vaultMeta, 'utf8') > MAX_BACKUP_VAULT_BYTES)) throw new Error('备份 vault.json 大小不正确')
+    const attachments = validateBackupAttachments(payload.attachments, payload.header.attachmentCount, payload.header.attachmentBytes)
     return {
       header: payload.header,
       databaseBytes: Buffer.from(payload.databaseBytes, 'base64'),
       vaultMeta: payload.vaultMeta,
-      attachments: payload.attachments
+      attachments
     }
   } catch (err) {
     if (err instanceof VaultError) throw err

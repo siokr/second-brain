@@ -1,15 +1,16 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import type { RestoreHeaderView, RestorePackagePreview, RestoreRunInput, RestoreRunOutcome } from '../../shared/backup-restore'
 import { inspectBackupPackage } from './package'
+import { MAX_BACKUP_DATABASE_BYTES, MAX_BACKUP_PACKAGE_BYTES } from './package'
 import { restoreEncryptedBackupToDirectory } from './restore'
 import { parseRecoveryCode } from '../crypto/recovery'
+import { readRegularFileLimited } from './safe-file'
 
-export const MAX_RESTORE_PACKAGE_BYTES = 512 * 1024 * 1024
+export const MAX_RESTORE_PACKAGE_BYTES = MAX_BACKUP_PACKAGE_BYTES
 export const MAX_RESTORE_TABLES = 64
 export const RESTORE_SELECTION_TTL_MS = 15 * 60 * 1000
-const MAX_DATABASE_BYTES = 384 * 1024 * 1024
 const MIN_BACKUP_AT = Date.UTC(2000, 0, 1)
 
 interface RestoreSelection {
@@ -84,7 +85,7 @@ export function previewRestorePackage(packagePath: string): Omit<RestorePackageP
   if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_RESTORE_PACKAGE_BYTES) throw new Error('备份包大小异常或超过 512 MB，拒绝读取。')
   let inspected: unknown
   try {
-    inspected = inspectBackupPackage(readFileSync(resolved, 'utf8')) as unknown
+    inspected = inspectBackupPackage(readRegularFileLimited(resolved, { maxBytes: MAX_RESTORE_PACKAGE_BYTES, label: '备份包' }).toString('utf8')) as unknown
   } catch {
     throw new Error('备份包格式不正确，无法读取摘要。')
   }
@@ -98,7 +99,12 @@ export function validateRestoreHeader(inspected: unknown, now = Date.now()): Res
   if (!Number.isSafeInteger(header.at) || Number(header.at) < MIN_BACKUP_AT || Number(header.at) > now + 86_400_000) throw new Error('备份包头的时间不合理。')
   if (typeof header.appVersion !== 'string' || header.appVersion.length < 1 || header.appVersion.length > 64) throw new Error('备份包头的应用版本不正确。')
   if (!Number.isSafeInteger(header.schemaVersion) || Number(header.schemaVersion) < 1 || Number(header.schemaVersion) > 10_000) throw new Error('备份包头的 schema 版本不正确。')
-  if (!Number.isSafeInteger(header.databaseBytes) || Number(header.databaseBytes) < 1 || Number(header.databaseBytes) > MAX_DATABASE_BYTES) throw new Error('备份包头的数据库大小不合理。')
+  if (!Number.isSafeInteger(header.databaseBytes) || Number(header.databaseBytes) < 1 || Number(header.databaseBytes) > MAX_BACKUP_DATABASE_BYTES) throw new Error('备份包头的数据库大小不合理。')
+  const attachmentCount = header.attachmentCount === undefined ? 0 : Number(header.attachmentCount)
+  const attachmentBytes = header.attachmentBytes === undefined ? 0 : Number(header.attachmentBytes)
+  if (!Number.isSafeInteger(attachmentCount) || attachmentCount < 0 || attachmentCount > 4096) throw new Error('备份包头的附件数量不合理。')
+  if (!Number.isSafeInteger(attachmentBytes) || attachmentBytes < 0 || attachmentBytes > 96 * 1024 * 1024) throw new Error('备份包头的附件大小不合理。')
+  if ((attachmentCount === 0) !== (attachmentBytes === 0)) throw new Error('备份包头的附件统计不一致。')
   if (typeof header.hasVaultMeta !== 'boolean') throw new Error('备份包头的保险库标记不正确。')
   if (!Array.isArray(header.counts) || header.counts.length < 1 || header.counts.length > MAX_RESTORE_TABLES) throw new Error('备份包头的逐表计数数量不正确。')
   const names = new Set<string>()
@@ -115,7 +121,7 @@ export function validateRestoreHeader(inspected: unknown, now = Date.now()): Res
     return slot
   })
   if (new Set(keySlots).size !== keySlots.length) throw new Error('备份包头包含重复钥匙类型。')
-  return { at: Number(header.at), appVersion: header.appVersion, schemaVersion: Number(header.schemaVersion), counts, hasVaultMeta: header.hasVaultMeta, keySlots, databaseBytes: Number(header.databaseBytes) }
+  return { at: Number(header.at), appVersion: header.appVersion, schemaVersion: Number(header.schemaVersion), counts, hasVaultMeta: header.hasVaultMeta, keySlots, databaseBytes: Number(header.databaseBytes), attachmentCount, attachmentBytes }
 }
 
 export function resolveNewRestoreTarget(parentDir: string, targetName: string): string {
@@ -140,7 +146,7 @@ export async function runRestoreSelection(store: RestoreSelectionStore, ownerId:
     const result = await restoreEncryptedBackupToDirectory({ packagePath: claimed.packagePath, targetDir, key })
     if (!existsSync(result.completionMarkerPath)) throw new Error('恢复没有生成完成标记，不能视为成功。')
     succeeded = true
-    return { ok: true, ...result }
+    return { ok: true, ...result, header: validateRestoreHeader({ header: result.header, needsRecovery: false }) }
   } catch (error) {
     const message = error instanceof Error ? error.message : '隔离恢复失败。'
     const invalid = /格式不正确|不能为空|分隔符|父目录不存在|至少 8 位|已失效|已过期|请先通过|不支持所选|恢复码格式/.test(message)

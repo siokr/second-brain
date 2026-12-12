@@ -21,8 +21,8 @@
  * **不去动原来的库**：验证失败时原库必须完好——
  * 否则「备份坏了」和「库被验证过程弄坏了」就分不清了。
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createHash } from 'node:crypto'
 import { openAppDatabase } from '../db/index'
@@ -32,10 +32,15 @@ import {
   openBackupPackage,
   inspectBackupPackage,
   type BackupKey,
-  type BackupPackageHeader
+  type BackupPackageHeader,
+  MAX_BACKUP_DATABASE_BYTES,
+  MAX_BACKUP_PACKAGE_BYTES,
+  MAX_BACKUP_VAULT_BYTES
 } from './package'
 import { VaultError } from '../crypto/errors'
 import type { Database } from '../db/database'
+import { collectBackupAttachments, materializeBackupAttachments, validateDatabaseAttachmentManifest } from './attachments'
+import { readRegularFileLimited } from './safe-file'
 
 export interface EncryptedBackupOptions {
   db: Database
@@ -48,6 +53,8 @@ export interface EncryptedBackupOptions {
   recoveryText?: string
   appVersion: string
   schemaVersion: number
+  /** Content-addressed attachment root; required when live attachment rows exist. */
+  attachmentsRoot?: string | null
   now?: number
 }
 
@@ -86,11 +93,23 @@ export async function createEncryptedBackup(options: EncryptedBackupOptions): Pr
 
   /* ── 2. 读字节 + vault.json ──────────────────────── */
   let vaultMeta: string | null = null
-  if (vaultMetaPath && existsSync(vaultMetaPath)) {
-    vaultMeta = readFileSync(vaultMetaPath, 'utf8')
+  let databaseBytes: Buffer
+  try {
+    if (vaultMetaPath && existsSync(vaultMetaPath)) {
+      vaultMeta = readRegularFileLimited(vaultMetaPath, { root: dirname(vaultMetaPath), maxBytes: MAX_BACKUP_VAULT_BYTES, label: 'vault.json' }).toString('utf8')
+    }
+    databaseBytes = readRegularFileLimited(snapshotPath, { root: snapshotDir, maxBytes: MAX_BACKUP_DATABASE_BYTES, label: '数据库快照' })
+  } catch (err) {
+    rmSync(snapshotDir, { recursive: true, force: true })
+    return fail(`读取备份源文件失败：${err instanceof Error ? err.message : String(err)}`)
   }
-
-  const databaseBytes = readFileSync(snapshotPath)
+  let attachments
+  try {
+    attachments = collectBackupAttachments(db, options.attachmentsRoot)
+  } catch (err) {
+    rmSync(snapshotDir, { recursive: true, force: true })
+    return fail(`收集附件失败：${err instanceof Error ? err.message : String(err)}`)
+  }
 
   /* ── 3. 打包 ─────────────────────────────────────── */
   let packageText: string
@@ -102,10 +121,16 @@ export async function createEncryptedBackup(options: EncryptedBackupOptions): Pr
       schemaVersion,
       counts: expectedCounts,
       databaseBytes,
-      vaultMeta
+      vaultMeta,
+      attachments
     })
   } catch (err) {
+    rmSync(snapshotDir, { recursive: true, force: true })
     return fail(err instanceof VaultError ? err.message : `打包失败：${String(err)}`)
+  }
+  if (Buffer.byteLength(packageText, 'utf8') > MAX_BACKUP_PACKAGE_BYTES) {
+    rmSync(snapshotDir, { recursive: true, force: true })
+    return fail('打包失败：备份包超过 512 MB 安全上限')
   }
 
   /* 包文件放在快照目录里，与快照同名但扩展名不同 */
@@ -178,7 +203,7 @@ export async function verifyPackage(
   const tempDir = join(tmpdir(), `sb-verify-${Date.now()}-${Math.random().toString(16).slice(2)}`)
 
   try {
-    const text = readFileSync(packagePath, 'utf8')
+    const text = readBackupPackageText(packagePath)
     let opened
     try {
       opened = await openBackupPackage(text, { kind: 'password', password })
@@ -192,6 +217,7 @@ export async function verifyPackage(
     mkdirSync(tempDir, { recursive: true })
     const restoredPath = join(tempDir, 'second-brain.db')
     writeFileSync(restoredPath, opened.databaseBytes)
+    if (opened.attachments.length > 0) materializeBackupAttachments(join(tempDir, 'attachments'), opened.attachments)
 
     /* 还原出来的库能不能打开、行数对不对——这是「可还原」的全部含义 */
     let restored
@@ -226,6 +252,13 @@ export async function verifyPackage(
         return { ok: false, problem: '包声明包含 vault.json，但实际没有' }
       }
 
+      const attachmentBytes = opened.attachments.reduce((sum, item) => sum + item.size, 0)
+      if (opened.header.attachmentCount !== undefined &&
+          (opened.header.attachmentCount !== opened.attachments.length || opened.header.attachmentBytes !== attachmentBytes)) {
+        return { ok: false, problem: '附件统计与包头不一致' }
+      }
+      if (opened.header.attachmentCount !== undefined) validateDatabaseAttachmentManifest(restored.db, opened.attachments)
+
       return { ok: true, problem: null }
     } finally {
       restored.close()
@@ -252,7 +285,7 @@ export async function openBackupWithRecovery(packagePath: string, recoveryText: 
   problem: string | null
 }> {
   try {
-    const text = readFileSync(packagePath, 'utf8')
+    const text = readBackupPackageText(packagePath)
     const opened = await openBackupPackage(text, { kind: 'recovery', recoveryText })
     return {
       ok: true,
@@ -305,8 +338,8 @@ export function pruneEncryptedBackups(backupsRoot: string, keep: number): string
     const marker = join(dir, VERIFIED_MARKER_FILENAME)
     if (!existsSync(file) || !existsSync(marker)) continue
     try {
-      const proof = JSON.parse(readFileSync(marker, 'utf8')) as { version?: unknown; at?: unknown; sha256?: unknown }
-      const actualSha256 = createHash('sha256').update(readFileSync(file)).digest('hex')
+      const proof = JSON.parse(readVerifiedMarkerText(marker)) as { version?: unknown; at?: unknown; sha256?: unknown }
+      const actualSha256 = createHash('sha256').update(readBackupPackageText(file)).digest('hex')
       if (proof.version === 1 && typeof proof.at === 'number' && Number.isFinite(proof.at) &&
           typeof proof.sha256 === 'string' && proof.sha256 === actualSha256) {
         packages.push({ dir, file, marker, at: proof.at })
@@ -390,11 +423,20 @@ export function listEncryptedBackups(backupsRoot: string): {
       const stat = statSync(file)
       if (stat.size === 0) continue // 空文件不算备份
       /* 头部可以不解密就读出来：用它显示「这包是哪天的、含不含 vault.json」 */
-      const header = inspectBackupPackage(readFileSync(file, 'utf8')).header
+      const header = inspectBackupPackage(readBackupPackageText(file)).header
       out.push({ dir, file, bytes: stat.size, at: header.at, header })
     } catch {
       /* 读不懂的包跳过，不让一个坏文件炸掉整个列表 */
     }
   }
   return out
+}
+
+/** All backup consumers share one bounded read, including listing and pruning. */
+export function readBackupPackageText(file: string, maxBytes = MAX_BACKUP_PACKAGE_BYTES): string {
+  return readRegularFileLimited(file, { root: dirname(file), maxBytes, label: '备份包' }).toString('utf8')
+}
+
+export function readVerifiedMarkerText(file: string, maxBytes = 4096): string {
+  return readRegularFileLimited(file, { root: dirname(file), maxBytes, label: '备份验证标记' }).toString('utf8')
 }

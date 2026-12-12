@@ -37,7 +37,7 @@ const mutations = [
   },
   {
     name: '省略最终完成标记',
-    old: 'writeFileSync(completionMarkerPath, `${JSON.stringify({ version: 1, backupAt: opened.header.at, schemaVersion: opened.header.schemaVersion })}\\n`, \'utf8\')',
+    old: 'writeFileSync(completionMarkerPath, `${JSON.stringify({ version: 1, backupAt: opened.header.at, schemaVersion: opened.header.schemaVersion, attachmentCount: stats.count, attachmentBytes: stats.bytes })}\\n`, \'utf8\')',
     next: 'void completionMarkerPath',
     expect: '数据库与 vault 移入后最后写入恢复完成标记'
   }
