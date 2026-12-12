@@ -9,7 +9,7 @@ const cases = [
   ['读取超大备份包', 'size > MAX_RESTORE_PACKAGE_BYTES', 'false'],
   ['允许覆盖现有目标', 'if (existsSync(target)) throw new Error', 'if (false && existsSync(target)) throw new Error'],
   ['允许路径分隔符', "name.includes('/') || name.includes('\\\\')", 'false'],
-  ['密码不统一去空格', 'const password = input.password.trim()', 'const password = input.password'],
+  ['密码不统一去空格', 'const value = input.value.trim()', 'const value = input.value'],
   ['无完成标记也报成功', 'if (!existsSync(result.completionMarkerPath))', 'if (false && !existsSync(result.completionMarkerPath))'],
   ['目录选择拒绝未处理', "error.value = cause instanceof Error ? cause.message : '无法选择恢复位置。'", 'throw cause'],
   ['界面不声明不覆盖', '不会覆盖当前记忆库', '不会影响当前内容']

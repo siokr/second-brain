@@ -4,6 +4,7 @@ import { basename, join, resolve } from 'node:path'
 import type { RestoreHeaderView, RestorePackagePreview, RestoreRunInput, RestoreRunOutcome } from '../../shared/backup-restore'
 import { inspectBackupPackage } from './package'
 import { restoreEncryptedBackupToDirectory } from './restore'
+import { parseRecoveryCode } from '../crypto/recovery'
 
 export const MAX_RESTORE_PACKAGE_BYTES = 512 * 1024 * 1024
 export const MAX_RESTORE_TABLES = 64
@@ -131,21 +132,34 @@ export async function runRestoreSelection(store: RestoreSelectionStore, ownerId:
   let claimed: RestoreSelection | null = null
   let succeeded = false
   try {
-    if (!input || typeof input.selectionToken !== 'string' || typeof input.targetName !== 'string' || typeof input.password !== 'string') throw new Error('恢复请求格式不正确。')
+    if (!input || typeof input.selectionToken !== 'string' || typeof input.targetName !== 'string' || !isRecord(input.key) || (input.key.kind !== 'password' && input.key.kind !== 'recovery') || typeof input.key.value !== 'string') throw new Error('恢复请求格式不正确。')
     claimed = store.claim(ownerId, input.selectionToken)
-    const password = input.password.trim()
-    if (password.length < 8) throw new Error('备份密码至少 8 位。')
+    if (!claimed.preview.header.keySlots.includes(input.key.kind)) throw new Error('这个备份包不支持所选恢复方式。')
+    const key = normalizeRestoreKey(input.key)
     const targetDir = resolveNewRestoreTarget(claimed.parentDir!, input.targetName)
-    const result = await restoreEncryptedBackupToDirectory({ packagePath: claimed.packagePath, targetDir, key: { kind: 'password', password } })
+    const result = await restoreEncryptedBackupToDirectory({ packagePath: claimed.packagePath, targetDir, key })
     if (!existsSync(result.completionMarkerPath)) throw new Error('恢复没有生成完成标记，不能视为成功。')
     succeeded = true
     return { ok: true, ...result }
   } catch (error) {
     const message = error instanceof Error ? error.message : '隔离恢复失败。'
-    const invalid = /格式不正确|不能为空|分隔符|父目录不存在|至少 8 位|已失效|已过期|请先通过/.test(message)
-    return { ok: false, code: invalid ? 'INVALID_INPUT' : 'RESTORE_FAILED', message, hint: '当前记忆库没有被替换；请核对备份密码、包文件和全新目标目录后重试。' }
+    const invalid = /格式不正确|不能为空|分隔符|父目录不存在|至少 8 位|已失效|已过期|请先通过|不支持所选|恢复码格式/.test(message)
+    return { ok: false, code: invalid ? 'INVALID_INPUT' : 'RESTORE_FAILED', message, hint: '当前记忆库没有被替换；请核对恢复凭据、包文件和全新目标目录后重试。' }
   } finally {
     if (claimed) succeeded ? store.complete(ownerId, claimed.token) : store.release(ownerId, claimed.token)
+  }
+}
+
+function normalizeRestoreKey(input: RestoreRunInput['key']): { kind: 'password'; password: string } | { kind: 'recovery'; recoveryText: string } {
+  const value = input.value.trim()
+  if (input.kind === 'password') {
+    if (value.length < 8) throw new Error('备份密码至少 8 位。')
+    return { kind: 'password', password: value }
+  }
+  try {
+    return { kind: 'recovery', recoveryText: parseRecoveryCode(value).words.join(' ') }
+  } catch {
+    throw new Error('恢复码格式或校验不正确，请逐词核对原稿。')
   }
 }
 

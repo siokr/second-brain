@@ -17,7 +17,7 @@ export interface RestorePackagePreview {
 export interface RestoreRunInput {
   selectionToken: string
   targetName: string
-  password: string
+  key: { kind: 'password' | 'recovery'; value: string }
 }
 
 export interface RestoreParentSelection {

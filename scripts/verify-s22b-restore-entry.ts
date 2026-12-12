@@ -87,14 +87,14 @@ async function main(): Promise<void> {
     const stale = selections.create(9, backup.file, 1)
     rejectsSync(() => selections.claim(9, stale.selectionToken, 1 + RESTORE_SELECTION_TTL_MS + 1), /过期/, '陈旧 token 到期失效')
 
-    const short = await runRestoreSelection(selections, 7, { selectionToken: second.selectionToken, targetName: 'short-password', password: 'short' })
+    const short = await runRestoreSelection(selections, 7, { selectionToken: second.selectionToken, targetName: 'short-password', key: { kind: 'password', value: 'short' } })
     assert(!short.ok && short.code === 'INVALID_INPUT' && !existsSync(join(targets, 'short-password')), '短密码不创建目录')
-    const wrong = await runRestoreSelection(selections, 7, { selectionToken: second.selectionToken, targetName: 'wrong-password', password: '错误入口密码 2026' })
+    const wrong = await runRestoreSelection(selections, 7, { selectionToken: second.selectionToken, targetName: 'wrong-password', key: { kind: 'password', value: '错误入口密码 2026' } })
     assert(!wrong.ok && /密码/.test(wrong.message) && !existsSync(join(targets, 'wrong-password')), '错误密码可重试且无残留')
-    const restored = await runRestoreSelection(selections, 7, { selectionToken: second.selectionToken, targetName: 'restored-copy', password: '  入口验收密码 2026  ' })
+    const restored = await runRestoreSelection(selections, 7, { selectionToken: second.selectionToken, targetName: 'restored-copy', key: { kind: 'password', value: '  入口验收密码 2026  ' } })
     assert(restored.ok, '前后空格密码按 trim 后的同一值解密成功')
     assert(existsSync(restored.databasePath) && existsSync(restored.completionMarkerPath), '成功返回数据库与完成标记')
-    const reused = await runRestoreSelection(selections, 7, { selectionToken: second.selectionToken, targetName: 'again', password: '入口验收密码 2026' })
+    const reused = await runRestoreSelection(selections, 7, { selectionToken: second.selectionToken, targetName: 'again', key: { kind: 'password', value: '入口验收密码 2026' } })
     assert(!reused.ok && /失效/.test(reused.message), '成功后 token 被消费，不能重复执行')
 
     const ui = readFileSync(join(process.cwd(), 'renderer/src/components/RestoreBackupPanel.vue'), 'utf8')
@@ -102,7 +102,7 @@ async function main(): Promise<void> {
     assert(ui.includes('确认隔离恢复') && ui.includes('completionMarkerPath'), '界面确认并展示完成标记')
     assert(ui.includes("error.value = cause instanceof Error ? cause.message : '无法选择恢复位置。'"), '目录选择 IPC 拒绝会转成清晰界面错误')
     const orchestration = readFileSync(join(process.cwd(), 'main/backup/restore-ui.ts'), 'utf8')
-    assert(orchestration.split('input.password.trim()').length === 2 && orchestration.includes('const password = input.password.trim()') && orchestration.includes("password }"), '密码只规范化一次并用规范值解密')
+    assert(orchestration.includes('const value = input.value.trim()') && orchestration.includes("password: value"), '密码只规范化一次并用规范值解密')
     assert(orchestration.includes('if (!existsSync(result.completionMarkerPath))'), '主进程只在完成标记存在时报告成功')
     console.log(`✅ S22B 恢复入口验收通过：${checks} 项断言`)
   } finally { rmSync(root, { recursive: true, force: true }) }
