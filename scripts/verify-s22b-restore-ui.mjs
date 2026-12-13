@@ -21,7 +21,7 @@ await withElectronFixture({ root: ROOT, label: 's22b-restore-ui' }, async (cdp) 
   assert.equal(state.credentialDeferred, true, 'CHECK_RESTORE_CREDENTIAL_WAITS_FOR_PACKAGE')
   assert.match(state.text, /不会覆盖当前记忆库/, 'CHECK_RESTORE_NO_OVERWRITE_COPY')
   assert.match(state.text, /不会自动切换/, 'CHECK_RESTORE_NO_SWITCH_COPY')
-  assert.match(state.text, /附件不在本备份内/, 'CHECK_RESTORE_ATTACHMENT_BOUNDARY')
+  assert.match(state.text, /验证通过的附件会恢复到隔离目录/, 'CHECK_RESTORE_ATTACHMENT_BOUNDARY')
   assert.equal(state.contained, true, 'CHECK_RESTORE_SHEET_CONTAINED')
   assert.equal(state.pageOverflow, false, 'CHECK_RESTORE_NO_PAGE_OVERFLOW')
 

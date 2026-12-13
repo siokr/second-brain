@@ -117,9 +117,11 @@ async function restore(): Promise<void> {
         <div><dt>备份时间</dt><dd>{{ formatWhen(preview.header.at) }}</dd></div>
         <div><dt>版本</dt><dd>App {{ preview.header.appVersion }} · Schema v{{ preview.header.schemaVersion }}</dd></div>
         <div><dt>数据库</dt><dd>{{ formatBytes(preview.header.databaseBytes) }}</dd></div>
+        <div data-test="restore-attachment-preview"><dt>附件（未认证）</dt><dd>{{ preview.header.attachmentCount }} 个 · {{ formatBytes(preview.header.attachmentBytes) }}</dd></div>
         <div><dt>保险库</dt><dd>{{ preview.header.hasVaultMeta ? '包含 vault.json' : '不包含' }}</dd></div>
         <div><dt>恢复钥匙</dt><dd>{{ preview.header.keySlots.map(slot => slot === 'password' ? '备份密码' : '恢复码').join(' / ') }}</dd></div>
       </dl>
+      <p class="preview-note" data-test="restore-preview-warning">附件摘要来自尚未认证的外层包头，以恢复时解密校验的结果为准。{{ preview.header.attachmentCount === 0 ? '旧包或无附件的包显示 0 个。' : '' }}</p>
       <div class="counts" aria-label="备份逐表记录数">
         <span v-for="item in preview.header.counts" :key="item.table"><b>{{ item.table }}</b> {{ item.count }}</span>
       </div>
@@ -150,7 +152,7 @@ async function restore(): Promise<void> {
     <div class="confirm" data-test="restore-confirmation">
       <strong>恢复目标</strong>
       <span class="mono">{{ targetPreview }}</span>
-      <span>只会新建此目录；不会覆盖、合并或切换当前记忆库。附件不在本备份内。</span>
+      <span>只会新建此目录；不会覆盖、合并或切换当前记忆库。验证通过的附件会恢复到隔离目录。</span>
     </div>
     <button type="button" class="btn-primary mini run" :disabled="!canRun" data-test="restore-run" @click="restore">
       {{ busy ? '正在验证并恢复…' : '确认隔离恢复' }}
@@ -161,6 +163,9 @@ async function restore(): Promise<void> {
       <strong>恢复完成并通过验证</strong>
       <span class="mono">数据库：{{ result.databasePath }}</span>
       <span v-if="result.vaultMetaPath" class="mono">保险库：{{ result.vaultMetaPath }}</span>
+      <span data-test="restore-attachment-result">附件：{{ result.attachmentCount }} 个 · {{ formatBytes(result.attachmentBytes) }}（已认证）</span>
+      <span v-if="result.attachmentsRootPath" class="mono" data-test="restore-attachment-root">隔离附件目录：{{ result.attachmentsRootPath }}</span>
+      <span v-else data-test="restore-attachment-root">0 个附件，无附件目录。</span>
       <span class="mono">完成标记：{{ result.completionMarkerPath }}</span>
       <span>应用仍在使用原来的记忆库。</span>
     </div>
@@ -175,11 +180,13 @@ async function restore(): Promise<void> {
 .picker-row{display:flex;align-items:center;gap:10px}.picker-row button{flex:0 0 auto}
 .summary{padding:10px;border:1px solid var(--line);background:var(--panel-2)}
 .summary dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0}.summary dl div{min-width:0}.summary dt{font-size:var(--fs-xs);color:var(--dim)}.summary dd{margin:2px 0 0;font-size:var(--fs-sm);color:var(--text)}
+.preview-note{margin:8px 0 0;font-size:var(--fs-xs);line-height:1.5;color:var(--dim)}
 .counts{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px}.counts span{padding:3px 6px;border:1px solid var(--line);font-size:var(--fs-xs);color:var(--muted)}.counts b{font-weight:500;color:var(--text)}
 .field{display:flex;flex-direction:column;gap:3px;font-size:var(--fs-xs);color:var(--dim)}.field input{width:100%}
 .field textarea{width:100%;min-height:64px;resize:vertical}.field small{line-height:1.45;color:var(--dim)}
 .key-switch{display:flex;gap:6px}.key-switch [aria-pressed="true"]{border-color:var(--accent);color:var(--text);background:var(--panel-2)}
 .confirm,.success{display:flex;flex-direction:column;gap:4px;padding:9px 10px;border:1px solid var(--line);background:var(--panel-2);font-size:var(--fs-xs);line-height:1.55;color:var(--muted)}
 .confirm strong,.success strong{font-size:var(--fs-sm);color:var(--text)}.success{border-color:var(--ok);background:var(--ok-bg)}.success strong{color:var(--ok)}
+.confirm .mono,.success .mono{overflow-wrap:anywhere}
 .run{align-self:flex-start}.mini{height:30px;padding:0 12px;font-size:var(--fs-sm)}.error{margin:0;color:var(--danger);font-size:var(--fs-sm)}
 </style>

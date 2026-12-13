@@ -6,6 +6,7 @@ import { openAppDatabase } from '../main/db/index'
 import { createEncryptedBackup, readBackupPackageText, readVerifiedMarkerText } from '../main/backup/encrypted'
 import { BACKUP_MAGIC, createBackupPackage, MAX_BACKUP_PACKAGE_BYTES, MAX_BACKUP_SOURCE_BYTES, openBackupPackage, type BackupPackageHeader } from '../main/backup/package'
 import { restoreEncryptedBackupToDirectory } from '../main/backup/restore'
+import { RestoreSelectionStore, runRestoreSelection } from '../main/backup/restore-ui'
 import { assertBackupAttachmentTotals, collectBackupAttachments, MAX_BACKUP_ATTACHMENT_BYTES, MAX_BACKUP_ATTACHMENT_COUNT, MAX_BACKUP_ATTACHMENTS_BYTES, validateBackupAttachments } from '../main/backup/attachments'
 import { contentPath, saveContent, sha256Of } from '../main/storage/content-store'
 import { KDF, newSalt } from '../main/crypto/kdf'
@@ -102,6 +103,12 @@ async function main(): Promise<void> {
   const missingTarget = join(targets, 'missing-bodies')
   await rejects(() => restoreEncryptedBackupToDirectory({ packagePath: missingBodiesPath, targetDir: missingTarget, key: { kind: 'password', password: '附件备份密码 2026' } }), /附件记录与备份附件体不一致/, '新包不能遗漏数据库引用的附件体')
   assert(!existsSync(missingTarget), '附件不完整时不发布正式目标或完成标记')
+  const missingSelections = new RestoreSelectionStore()
+  const missingPreview = missingSelections.create(22, missingBodiesPath)
+  missingSelections.selectParent(22, missingPreview.selectionToken, targets)
+  const missingOutcome = await runRestoreSelection(missingSelections, 22, { selectionToken: missingPreview.selectionToken, targetName: 'missing-from-ui', key: { kind: 'password', value: '附件备份密码 2026' } })
+  assert(!missingOutcome.ok && /修复缺失、损坏或超限的附件后重新备份/.test(missingOutcome.hint), '附件缺失经主进程返回可行动失败提示')
+  assert(!existsSync(join(targets, 'missing-from-ui')), '主进程附件失败不发布半成品')
 
   renameSync(source, join(root, 'source-offline'))
   const restored = await restoreEncryptedBackupToDirectory({ packagePath: backup.file, targetDir: join(targets, 'restored'), key: { kind: 'password', password: '附件备份密码 2026' } })

@@ -150,7 +150,11 @@ export async function runRestoreSelection(store: RestoreSelectionStore, ownerId:
   } catch (error) {
     const message = error instanceof Error ? error.message : '隔离恢复失败。'
     const invalid = /格式不正确|不能为空|分隔符|父目录不存在|至少 8 位|已失效|已过期|请先通过|不支持所选|恢复码格式/.test(message)
-    return { ok: false, code: invalid ? 'INVALID_INPUT' : 'RESTORE_FAILED', message, hint: '当前记忆库没有被替换；请核对恢复凭据、包文件和全新目标目录后重试。' }
+    const attachmentFailure = /附件|指纹|哈希|大小异常|超过.*上限|超过.*MB/.test(message)
+    const hint = attachmentFailure
+      ? '当前记忆库没有被替换；请检查原备份包是否完整，或在源设备修复缺失、损坏或超限的附件后重新备份，再选全新目录重试。'
+      : '当前记忆库没有被替换；请核对恢复凭据、包文件和全新目标目录后重试。'
+    return { ok: false, code: invalid ? 'INVALID_INPUT' : 'RESTORE_FAILED', message, hint }
   } finally {
     if (claimed) succeeded ? store.complete(ownerId, claimed.token) : store.release(ownerId, claimed.token)
   }

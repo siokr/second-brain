@@ -43,6 +43,7 @@ async function main(): Promise<void> {
     assert(rawPreview.header.schemaVersion > 0, '预览展示 schema 版本')
     assert(JSON.stringify(rawPreview.header.counts) === JSON.stringify(counts), '预览展示逐表记录数')
     assert(rawPreview.header.databaseBytes > 0 && rawPreview.header.hasVaultMeta === false, '预览展示大小与 vault 状态')
+    assert(rawPreview.header.attachmentCount === 0 && rawPreview.header.attachmentBytes === 0, '无附件包预览明确显示 0 个、0 B')
 
     const validInspected = { header: rawPreview.header, needsRecovery: false }
     assert(validateRestoreHeader(validInspected).counts.length === counts.length, '合法外层包头通过运行时校验')
@@ -98,7 +99,7 @@ async function main(): Promise<void> {
     assert(!reused.ok && /失效/.test(reused.message), '成功后 token 被消费，不能重复执行')
 
     const ui = readFileSync(join(process.cwd(), 'renderer/src/components/RestoreBackupPanel.vue'), 'utf8')
-    assert(ui.includes('不会覆盖当前记忆库') && ui.includes('不会自动切换') && ui.includes('附件不在本备份内'), '界面写明安全边界')
+    assert(ui.includes('不会覆盖当前记忆库') && ui.includes('不会自动切换') && ui.includes('验证通过的附件会恢复到隔离目录'), '界面写明安全边界')
     assert(ui.includes('确认隔离恢复') && ui.includes('completionMarkerPath'), '界面确认并展示完成标记')
     assert(ui.includes("error.value = cause instanceof Error ? cause.message : '无法选择恢复位置。'"), '目录选择 IPC 拒绝会转成清晰界面错误')
     const orchestration = readFileSync(join(process.cwd(), 'main/backup/restore-ui.ts'), 'utf8')
