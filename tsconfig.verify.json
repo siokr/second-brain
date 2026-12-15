@@ -21,6 +21,7 @@
     "main/ai/**/*.ts",
     "main/import/**/*.ts",
     "main/mirror/**/*.ts"
+    ,"main/ipc/data.ts"
     ,"main/graph/**/*.ts"
     ,"renderer/src/graph/graphVisuals.ts"
     ,"renderer/src/graph/types.ts"

@@ -51,7 +51,7 @@ export interface EntryRepo {
   listByBranch(branchId: string, options?: { limit?: number; offset?: number }): Entry[]
   listByBranches(branchIds: readonly string[]): Entry[]
   /** 某个角色下的条目数（U20，必须走 COUNT(*)）。 */
-  countByRole(roleId: string): number
+  countByRole(roleId: string, visibleOnly?: boolean): number
   /** 某个分支下的条目总数（S12 图节点标注，必须走 COUNT(*)）。 */
   countByBranch(branchId: string): number
   countByBranches(branchIds: readonly string[]): Map<string, number>
@@ -401,15 +401,16 @@ export function createEntryRepo(
       return hydrateMany(camelizeAll<EntryRow>(entryRowsByBranches(db, branchIds)))
     },
 
-    countByRole(roleId) {
+    countByRole(roleId, visibleOnly = false) {
       const row = db
         .prepare(
           `SELECT COUNT(*) AS n
              FROM entry_role er
              JOIN entry e ON e.id = er.entry_id
-            WHERE er.role_id = :roleId AND e.deleted_at IS NULL`
+            WHERE er.role_id = :roleId AND e.deleted_at IS NULL
+              AND (:visibleOnly = 0 OR e.security IN ('public', 'shared'))`
         )
-        .get<{ n: number }>({ roleId })
+        .get<{ n: number }>({ roleId, visibleOnly: visibleOnly ? 1 : 0 })
       return row ? Number(row.n) : 0
     },
 

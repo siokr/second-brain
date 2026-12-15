@@ -138,6 +138,8 @@ export interface RoleStats {
   roleId: string
   branchCount: number
   entryCount: number
+  /** 锁定时只计公开及 shared 条目，不代表该角色的全部条目。 */
+  visibleOnly: boolean
 }
 
 export interface CreateBranchPayload {

@@ -66,12 +66,13 @@ function normalizeFields(fields: TemplateFieldPayload[] | undefined): TemplateFi
 
 export interface DataIpcOptions {  /** 数据库可能还没就绪（迁移失败时就是 null），所以用 getter 而不是直接传仓储 */
   getRepos: () => Repositories | null
+  isVaultLocked: () => boolean
   /** 附件根目录：<userData>/attachments */
   attachmentsRoot: string
 }
 
 export function registerDataIpc(options: DataIpcOptions): void {
-  const { getRepos, attachmentsRoot } = options
+  const { getRepos, attachmentsRoot, isVaultLocked } = options
 
   const repos = (): Repositories => {
     const current = getRepos()
@@ -88,10 +89,12 @@ export function registerDataIpc(options: DataIpcOptions): void {
   // 命令面板的「N 分支 · M 条」：一次往返拿全，纯读（U20）
   ipcMain.handle(IPC.ROLES_STATS, (): RoleStats[] => {
     const r = repos()
+    const visibleOnly = isVaultLocked()
     return r.roles.list().map((role) => ({
       roleId: role.id,
       branchCount: r.branches.listByRole(role.id).length,
-      entryCount: r.entries.countByRole(role.id)
+      entryCount: r.entries.countByRole(role.id, visibleOnly),
+      visibleOnly
     }))
   })
 
@@ -202,8 +205,10 @@ export function registerDataIpc(options: DataIpcOptions): void {
 
   ipcMain.handle(IPC.BRANCH_WEIGHTS, (_event, roleId: string) => {
     const r = repos()
+    const requestedRoleId = text(roleId, 'roleId', 64)
+    if (isVaultLocked()) return {}
     const weights: Record<string, number> = {}
-    for (const branch of r.branches.listByRole(text(roleId, 'roleId', 64))) {
+    for (const branch of r.branches.listByRole(requestedRoleId)) {
       weights[branch.id] = r.weights.autoWeight('branch', branch.id)
     }
     return weights

@@ -52,11 +52,7 @@ const collapsedIds = ref<string[]>([])
 const sortKey = ref<'title' | 'updated' | 'fields'>('updated')
 const sortDir = ref<'asc' | 'desc'>('desc')
 
-/*
- * draft / draftTemplateId / draftFields / editingEntryId 都由 useEditorTabs 持有（#8）。
- * 它内部仍是一个**单例**，切标签时交换内容 —— 所以编辑器、保存、粘贴这几处
- * 的读写代码一行都不用改。
- */
+/** 编辑草稿由 useEditorTabs 持有，切换标签时交换内容。 */
 const {
   draft,
   draftTemplateId,
@@ -118,6 +114,7 @@ const { vaultStatus, refreshVault, vaultLabel, vaultLocked, vaultLockTitle } = u
 
 /** 每个角色的 分支数 / 条目数，命令面板用；一次往返拿全（U20） */
 const roleStats = ref<RoleStats[]>([])
+let privacyEpoch = 0
 const paletteError = ref<string | null>(null)
 
 const paletteTrigger = ref<HTMLElement | null>(null)
@@ -187,26 +184,38 @@ async function loadRoles(): Promise<void> {
 
 /** 角色统计（U20）：一次往返拿全，不逐角色循环 */
 async function loadRoleStats(): Promise<void> {
+  const epoch = privacyEpoch
   try {
-    roleStats.value = await window.bridge.roleStats()
+    const next = await window.bridge.roleStats()
+    if (epoch === privacyEpoch) roleStats.value = next
   } catch {
     // 统计失败不该拦住切角色，面板里显示 "—" 就够
-    roleStats.value = []
+    if (epoch === privacyEpoch) roleStats.value = []
   }
 }
 
 async function loadBranches(): Promise<void> {
+  const epoch = privacyEpoch
   if (!activeRoleId.value) {
     branches.value = []
     branchWeights.value = {}
     return
   }
   branches.value = await window.bridge.listBranches(activeRoleId.value)
-  branchWeights.value = await window.bridge.branchWeights(activeRoleId.value)
+  const nextWeights = await window.bridge.branchWeights(activeRoleId.value)
+  if (epoch === privacyEpoch) branchWeights.value = nextWeights
   if (!branches.value.some((branch) => branch.id === activeBranchId.value)) {
     activeBranchId.value = branches.value[0]?.id ?? ''
   }
   await Promise.all([loadEntries(), loadSide()])
+}
+
+async function onVaultChanged(): Promise<void> {
+  privacyEpoch += 1
+  roleStats.value = []
+  branchWeights.value = {}
+  await refreshVault()
+  await Promise.all([loadRoleStats(), loadBranches()])
 }
 
 async function loadEntries(): Promise<void> {
@@ -254,10 +263,7 @@ async function selectBranch(branchId: string): Promise<void> {
 
 /* ── S4.6 结构行为（U14–U20）────────────────────────────── */
 
-/*
- * 从搜索结果打开一条条目（S11）。三件事缺一不可，少一件用户会觉得"点了没反应"：
- * 切到它所在分支（否则列表里看不到）、切到「记忆」导航（否则搜索面板还占着侧栏）、打开编辑器。
- */
+/** 搜索命中后切分支、切记忆导航并打开编辑器。 */
 async function openFromSearch(entryId: string, branchId: string): Promise<void> {
   await selectBranch(branchId)
   const found = entries.value.find((item) => item.id === entryId)
@@ -459,10 +465,7 @@ const { onSecurityChange, onTemplateChange, onRoleToggle, onFieldUpdate } = useD
   draft, draftTemplateId, draftFields, editingEntryId, activeTemplate, ensureDraftTab
 })
 
-/**
- * 从文件选择器 / 拖拽加附件（#12 一起收进 usePasteImages）。
- * 和粘贴的区别只是"文件从哪来"，落盘那步完全一样。
- */
+/** 文件选择与拖拽附件共用 usePasteImages 落盘流程。 */
 const { paste: pasteImages, attach, prefetch: prefetchBodyAttachments } = usePasteImages({
   currentEntryId: () => currentEntryId.value,
   bodyMd: () => draft.bodyMd,
@@ -668,12 +671,7 @@ async function onImported(): Promise<void> {
   })
 }
 
-/**
- * 建议树建好之后（S13）。
- *
- * 三件事缺一不可：关面板、刷新分支、跳到第一个新建的分支——
- * 只关面板的话用户会看到一个还是空白的界面，以为没生效。
- */
+/** 建议树完成后关面板、刷新分支并选中新建分支。 */
 async function onTreeApplied(firstBranchId: string | null): Promise<void> {
   treeSuggesterOpen.value = false
   await run(async () => {
@@ -745,7 +743,7 @@ onBeforeUnmount(() => {
           v-if="isSearchNav || isExportNav || isVaultNav"
           :nav="activeNav"
           @open-entry="openFromSearch"
-          @changed="refreshVault"
+          @changed="onVaultChanged"
         />
 
         <MemorySidebar

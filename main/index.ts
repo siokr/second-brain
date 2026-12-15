@@ -173,6 +173,7 @@ function registerIpc(): void {
 
   registerDataIpc({
     getRepos: () => database?.repos ?? null,
+    isVaultLocked: () => Boolean(vault && !vault.unlocked),
     attachmentsRoot
   })
 
