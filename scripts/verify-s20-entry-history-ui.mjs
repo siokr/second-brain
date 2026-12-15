@@ -80,15 +80,34 @@ await withElectronFixture({ root: ROOT, label: 's20-entry-history', seed: ({ use
   assert.ok(narrow.left >= 0 && narrow.right <= narrow.width + 1, `CHECK_HISTORY_NARROW_CONTAINED: ${JSON.stringify(narrow)}`)
 
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1040, height: 620, deviceScaleFactor: 1, mobile: false })
-  await cdp.evaluate(`[...document.querySelectorAll('.cards .card')].find(el=>el.querySelector('.sec')?.textContent.trim()==='加密').click()`)
-  assert.ok(await cdp.waitFor(`document.querySelector('[data-test="history-preview"]')?.textContent.includes('解锁保险库')`, 2000), 'CHECK_HISTORY_LOCKED_PLACEHOLDER')
-  const locked = await cdp.evaluate(`({text:document.querySelector('[data-test="entry-history"]').textContent,restore:Boolean(document.querySelector('[data-test="history-restore"]')),body:document.body.textContent})`)
-  assert.equal(locked.restore, false, 'CHECK_HISTORY_LOCKED_CANNOT_RESTORE')
-  for (const secret of ['不可泄漏标题', '不可泄漏正文', '不可泄漏字段']) assert.equal(locked.body.includes(secret), false, `CHECK_HISTORY_LOCKED_NO_LEAK_${secret}`)
-  const lockedShot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false })
-  const lockedPng = Buffer.from(lockedShot.result.data, 'base64')
-  assert.ok(lockedPng.length < 100_000, `CHECK_HISTORY_LOCKED_SCREENSHOT_SIZE: ${lockedPng.length}`)
-  writeFileSync(join(ROOT, 'docs', 'assets', 's20-entry-history-locked.png'), lockedPng)
+  /*
+   * D51 之后锁定态的加密条目不再出现在列表里，无法像旧版那样点开它的“已加密历史占位”。
+   * 改为断言新的隐私投影：列表只留公开条目 + 一个不可点的“解锁后可见”占位，
+   * 敏感条目的标题/正文/字段/历史/ID 全都不进 DOM，公开条目的历史功能照常可用（上面已验）。
+   * 旧资产 docs/assets/s20-entry-history-locked.png 不再由本脚本重写，保留不动。
+   */
+  const lockedState = await cdp.evaluate(`({
+    cards: [...document.querySelectorAll('.cards .card')].map(el => ({ title: el.querySelector('.ct')?.textContent.trim(), security: el.querySelector('.sec')?.textContent.trim() })),
+    placeholders: [...document.querySelectorAll('.cards .locked-placeholder')].map(el => ({ tag: el.tagName, text: el.textContent.trim(), inButton: Boolean(el.closest('button')) })),
+    count: document.querySelector('.crumbs .count')?.textContent.trim(),
+    topbar: (document.querySelector('.topmeta .mono')?.textContent ?? '').replace(/\\s+/g, ' ').trim(),
+    body: document.body.textContent,
+    html: document.body.innerHTML,
+    values: [...document.querySelectorAll('input,textarea')].map(el => el.value).join('\\n')
+  })`)
+  assert.equal(lockedState.cards.length, 1, `CHECK_HISTORY_LOCKED_ONLY_VISIBLE_CARD: ${JSON.stringify(lockedState.cards)}`)
+  assert.equal(lockedState.cards[0].title, '第一版标题', 'CHECK_HISTORY_LOCKED_CARD_IS_RESTORED_PUBLIC')
+  assert.equal(lockedState.cards.some(card => card.security === '加密'), false, 'CHECK_HISTORY_LOCKED_NO_ENCRYPTED_CARD')
+  assert.equal(lockedState.placeholders.length, 1, 'CHECK_HISTORY_LOCKED_ONE_PLACEHOLDER')
+  assert.deepEqual(lockedState.placeholders[0], { tag: 'P', text: '解锁后可见', inButton: false }, 'CHECK_HISTORY_LOCKED_PLACEHOLDER_SHAPE')
+  assert.equal(lockedState.count, '可见 1 条', 'CHECK_HISTORY_LOCKED_VISIBLE_COUNT')
+  assert.ok(lockedState.topbar.includes('可见 1 条'), `CHECK_HISTORY_LOCKED_TOPBAR_VISIBLE_COUNT: ${lockedState.topbar}`)
+  for (const secret of ['不可泄漏标题', '不可泄漏正文', '不可泄漏字段', '加密当前版', '加密当前正文']) {
+    assert.equal(lockedState.body.includes(secret), false, `CHECK_HISTORY_LOCKED_NO_LEAK_${secret}`)
+    assert.equal(lockedState.html.includes(secret), false, `CHECK_HISTORY_LOCKED_NO_HTML_LEAK_${secret}`)
+    assert.equal(lockedState.values.includes(secret), false, `CHECK_HISTORY_LOCKED_NO_INPUT_LEAK_${secret}`)
+  }
+  assert.equal(lockedState.html.includes(seeded.secretId), false, 'CHECK_HISTORY_LOCKED_NO_SECRET_ID')
   assert.equal(cdp.consoleErrors.length, 0, `CHECK_HISTORY_CONSOLE: ${cdp.consoleErrors.join(' / ')}`)
-  console.log('PASS s20 entry history UI', JSON.stringify({ aria, keyboard, dirty, restored, narrow, screenshotBytes: { normal: normalPng.length, locked: lockedPng.length } }, null, 2))
+  console.log('PASS s20 entry history UI', JSON.stringify({ aria, keyboard, dirty, restored, narrow, visibleOnly: { cards: lockedState.cards.map(card => card.title), placeholders: lockedState.placeholders.length, count: lockedState.count }, screenshotBytes: { normal: normalPng.length } }, null, 2))
 })
