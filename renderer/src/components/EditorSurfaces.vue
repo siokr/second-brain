@@ -24,6 +24,8 @@ defineProps<{
   attachments: Attachment[]
   refs: RefDetail[]
   sideEntries: SideEntry[]
+  sideHaveLocked?: boolean
+  visibleOnly?: boolean
   branches: Branch[]
   busy: boolean
   dirty: boolean
@@ -78,7 +80,7 @@ const emit = defineEmits<{
       />
       <DetailPane
         v-else :section="inspectorTab === 'attachments' ? 'attachments' : 'references'" :entry-id :primary-branch-id
-        :attachments :refs :side-entries :branches :busy @add-files="emit('add-files', $event)"
+        :attachments :refs :side-entries :side-have-locked :visible-only :branches :busy @add-files="emit('add-files', $event)"
         @add-ref="emit('add-ref', $event)" @remove-ref="emit('remove-ref', $event)"
         @set-weight="emit('set-weight', $event)" @select-entry="emit('select-entry', $event)"
       />

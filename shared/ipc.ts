@@ -266,6 +266,9 @@ export interface SideEntry {
   entry: Entry
 }
 
+/** 锁定时只多一个布尔占位。 */
+export interface VisibleList<T> { items: T[]; hasLocked: boolean }
+
 export interface BranchImpact {
   childBranches: number
   entries: number
@@ -293,7 +296,7 @@ export interface BridgeApi {
   createEntry(input: CreateEntryPayload): Promise<Entry>
   updateEntry(input: UpdateEntryPayload): Promise<Entry>
   removeEntry(entryId: string): Promise<void>
-  listEntries(branchId: string): Promise<Entry[]>
+  listEntries(branchId: string): Promise<VisibleList<Entry>>
   listEntryHistory(entryId: string): Promise<EntryHistory[]>
   restoreEntryHistory(entryId: string, historyId: string): Promise<Entry>
 
@@ -310,7 +313,7 @@ export interface BridgeApi {
 
   addRef(input: AddRefPayload): Promise<RefDetail>
   listRefs(entryId: string): Promise<RefDetail[]>
-  listSideEntries(branchId: string): Promise<SideEntry[]>
+  listSideEntries(branchId: string): Promise<VisibleList<SideEntry>>
   setRefWeight(input: SetRefWeightPayload): Promise<RefDetail>
   removeRef(refId: string): Promise<void>
 

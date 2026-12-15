@@ -72,7 +72,7 @@ await withElectronFixture({
   assert.match(draft, /^光标[\s\S]*!\[\]\(attachment:\/\/[0-9a-f]{64}\)[\s\S]*放在这里$/, 'CHECK_DROP_IMAGE_MARKUP')
   assert.ok(!draft.includes('outside.txt'), 'CHECK_DROP_REGULAR_FILE_NOT_IN_BODY')
   const stored = await cdp.evaluate(`window.bridge.listEntries(${JSON.stringify(seeded.branchId)})`)
-  assert.equal(stored.find(item => item.id === seeded.entryId)?.bodyMd, seeded.originalBody, 'CHECK_DROP_DRAFT_NOT_SAVED')
+  assert.equal(stored.items.find(item => item.id === seeded.entryId)?.bodyMd, seeded.originalBody, 'CHECK_DROP_DRAFT_NOT_SAVED')
 
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 760, height: 460, deviceScaleFactor: 1, mobile: false })
   const narrow = await cdp.evaluate(`(()=>{

@@ -77,7 +77,7 @@ export async function runPasteImageChecks({ ev, sleep, check, waitFor, reload })
     const all = await window.bridge.listBranches(roles[0].id)
     let target = null
     for (const branch of all) {
-      const found = await window.bridge.listEntries(branch.id)
+      const found = (await window.bridge.listEntries(branch.id)).items
       const hit = found.find((item) => item.title === ${JSON.stringify(title)})
       if (hit) {
         target = hit
@@ -120,14 +120,14 @@ export async function runPasteImageChecks({ ev, sleep, check, waitFor, reload })
     const roles = await window.bridge.listRoles()
     const all = await window.bridge.listBranches(roles[0].id)
     for (const branch of all) {
-      const found = await window.bridge.listEntries(branch.id)
+      const found = (await window.bridge.listEntries(branch.id)).items
       const hit = found.find((item) => item.title === ${JSON.stringify(title)})
       if (!hit) continue
       await window.bridge.updateEntry({
         entryId: hit.id,
         bodyMd: '前\\n\\n![粘贴的图](attachment://' + ${JSON.stringify(made?.sha ?? '')} + ')\\n\\n后'
       })
-      const again = await window.bridge.listEntries(branch.id)
+      const again = (await window.bridge.listEntries(branch.id)).items
       const after = again.find((item) => item.id === hit.id)
       return { body: (after?.bodyMd ?? '').slice(0, 50), hasRef: (after?.bodyMd ?? '').includes('attachment://') }
     }

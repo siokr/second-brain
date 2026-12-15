@@ -27,6 +27,7 @@ const props = defineProps<{
   roleCount: number
   branchCount: number
   entryCount: number
+  visibleOnly?: boolean
   aiStatus: AiStatus | null
   aiBusy: boolean
   mirrorStatus: MirrorStatus | null
@@ -271,7 +272,7 @@ function submit(): void {
           <template v-else>
             <p class="about">
               {{ APP_NAME }} · 个人记忆管理系统。记忆随时间演化，结构化上下文可导出给 AI，
-              敏感分支不上传云端。当前库：{{ roleCount }} 个角色 / {{ branchCount }} 个分支；当前分支 {{ entryCount }} 条。
+              敏感分支不上传云端。当前库：{{ roleCount }} 个角色 / {{ branchCount }} 个分支；当前分支 {{ visibleOnly ? '可见 ' : '' }}{{ entryCount }} 条。
             </p>
             <table class="kv">
               <tbody>

@@ -48,12 +48,12 @@ export interface EntryRepo {
   create(input: CreateEntryInput): Entry
   get(id: string): Entry | null
   getMany(ids: readonly string[]): Entry[]
-  listByBranch(branchId: string, options?: { limit?: number; offset?: number }): Entry[]
+  listByBranch(branchId: string, options?: { limit?: number; offset?: number; visibleOnly?: boolean }): Entry[]
   listByBranches(branchIds: readonly string[]): Entry[]
   /** 某个角色下的条目数（U20，必须走 COUNT(*)）。 */
   countByRole(roleId: string, visibleOnly?: boolean): number
   /** 某个分支下的条目总数（S12 图节点标注，必须走 COUNT(*)）。 */
-  countByBranch(branchId: string): number
+  countByBranch(branchId: string, visibleOnly?: boolean): number
   countByBranches(branchIds: readonly string[]): Map<string, number>
   listHistory(entryId: string): EntryHistory[]
   restoreHistory(entryId: string, historyId: string): Entry
@@ -394,7 +394,7 @@ export function createEntryRepo(
     listByBranch(branchId, options) {
       const limit = options?.limit ?? 200
       const offset = options?.offset ?? 0
-      return hydrateMany(camelizeAll<EntryRow>(entryRowsByBranch(db, branchId, limit, offset)))
+      return hydrateMany(camelizeAll<EntryRow>(entryRowsByBranch(db, branchId, limit, offset, options?.visibleOnly)))
     },
 
     listByBranches(branchIds) {
@@ -414,8 +414,8 @@ export function createEntryRepo(
       return row ? Number(row.n) : 0
     },
 
-    countByBranch(branchId) {
-      return entryCountByBranch(db, branchId)
+    countByBranch(branchId, visibleOnly) {
+      return entryCountByBranch(db, branchId, visibleOnly)
     },
 
     countByBranches(branchIds) {

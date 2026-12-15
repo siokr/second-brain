@@ -37,20 +37,22 @@ export function entryRowsByBranches<T>(db: Database, branchIds: readonly string[
     .sort((a, b) => a.primary_branch_id.localeCompare(b.primary_branch_id) || b.created_at - a.created_at || a.id.localeCompare(b.id))
 }
 
-export function entryRowsByBranch<T>(db: Database, branchId: string, limit: number, offset: number): T[] {
+export function entryRowsByBranch<T>(db: Database, branchId: string, limit: number, offset: number, visibleOnly = false): T[] {
   return db.prepare(
     `SELECT * FROM entry
       WHERE primary_branch_id = :branchId AND deleted_at IS NULL
+        AND (:visibleOnly = 0 OR security IN ('public', 'shared'))
       ORDER BY created_at DESC, id ASC
       LIMIT :limit OFFSET :offset`
-  ).all<T>({ branchId, limit, offset })
+  ).all<T>({ branchId, limit, offset, visibleOnly: visibleOnly ? 1 : 0 })
 }
 
-export function entryCountByBranch(db: Database, branchId: string): number {
+export function entryCountByBranch(db: Database, branchId: string, visibleOnly = false): number {
   const row = db.prepare(
     `SELECT COUNT(*) AS n FROM entry
-      WHERE primary_branch_id = :branchId AND deleted_at IS NULL`
-  ).get<{ n: number }>({ branchId })
+      WHERE primary_branch_id = :branchId AND deleted_at IS NULL
+        AND (:visibleOnly = 0 OR security IN ('public', 'shared'))`
+  ).get<{ n: number }>({ branchId, visibleOnly: visibleOnly ? 1 : 0 })
   return row ? Number(row.n) : 0
 }
 

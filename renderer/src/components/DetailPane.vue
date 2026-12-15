@@ -13,6 +13,8 @@ const props = defineProps<{
   attachments: Attachment[]
   refs: RefDetail[]
   sideEntries: SideEntry[]
+  sideHaveLocked?: boolean
+  visibleOnly?: boolean
   branches: Branch[]
   busy: boolean
   section: 'attachments' | 'references'
@@ -118,7 +120,7 @@ function pct(weight: number): string {
       </div>
     </div>
 
-    <div class="sec-h"><span>旁支条目</span><span class="mono">{{ sideEntries.length }}</span></div>
+    <div class="sec-h"><span>旁支条目</span><span class="mono">{{ visibleOnly ? '可见 ' : '' }}{{ sideEntries.length }}</span></div>
     <div class="dbox">
       <div
         v-for="item in sideEntries"
@@ -131,7 +133,8 @@ function pct(weight: number): string {
         <span class="bar"><i :style="{ width: pct(item.weight) }" /></span>
         <span class="w">{{ item.weight.toFixed(2) }}</span>
       </div>
-      <p v-if="!sideEntries.length" class="empty">这个分支还没有旁支条目</p>
+      <p v-if="sideHaveLocked" class="empty locked-placeholder">解锁后可见</p>
+      <p v-if="!sideEntries.length && !sideHaveLocked" class="empty">这个分支还没有旁支条目</p>
     </div>
     </template>
   </div>

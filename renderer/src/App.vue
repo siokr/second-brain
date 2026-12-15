@@ -4,7 +4,7 @@ import { APP_NAME, type AppInfo } from '@shared/app-info'
 import type { AiStatus, SaveAiConfigPayload } from '@shared/ai'
 import type { Attachment, Branch, Entry, Role, Template } from '@shared/domain'
 import { isSensitiveLevel } from '@shared/domain'
-import type { MirrorStatus, RefDetail, RoleStats, SideEntry, TemplateFieldPayload } from '@shared/ipc'
+import type { MirrorStatus, RefDetail, RoleStats, TemplateFieldPayload } from '@shared/ipc'
 import { roleColor } from './lib/colors'
 import { buildTreeNodes } from './lib/tree'
 import type { NavKey } from './lib/nav'
@@ -20,6 +20,7 @@ import ResizableSidebar from './components/ResizableSidebar.vue'
 import ResizableEditorShell from './components/ResizableEditorShell.vue'
 import EditorTabs from './components/EditorTabs.vue'
 import { useVaultStatus } from './composables/useVaultStatus'
+import { useEntryLists } from './composables/useEntryLists'
 import AiExtractModal from './components/AiExtractModal.vue'
 import EntryEditor from './components/EntryEditor.vue'
 import EditorSurfaces from './components/EditorSurfaces.vue'
@@ -41,13 +42,12 @@ const roles = ref<Role[]>([])
 const branches = ref<Branch[]>([])
 const branchWeights = ref<Record<string, number>>({})
 const templates = ref<Template[]>([])
-const entries = ref<Entry[]>([])
-const sideEntries = ref<SideEntry[]>([])
 const refs = ref<RefDetail[]>([])
 const attachments = ref<Attachment[]>([])
 
 const activeRoleId = ref('')
 const activeBranchId = ref('')
+const { entries, sideEntries, entriesHaveLocked, sideHaveLocked, clearLists, loadEntries, loadSide } = useEntryLists(activeBranchId)
 const collapsedIds = ref<string[]>([])
 const sortKey = ref<'title' | 'updated' | 'fields'>('updated')
 const sortDir = ref<'asc' | 'desc'>('desc')
@@ -212,22 +212,14 @@ async function loadBranches(): Promise<void> {
 
 async function onVaultChanged(): Promise<void> {
   privacyEpoch += 1
+  clearLists()
   roleStats.value = []
   branchWeights.value = {}
+  const wasLocked = vaultLocked.value
   await refreshVault()
+  /* 仅未锁→已锁时清编辑器；已锁定下的 changed（如导出）不能误清公开草稿 */
+  if (!wasLocked && vaultLocked.value) resetEditorForRole()
   await Promise.all([loadRoleStats(), loadBranches()])
-}
-
-async function loadEntries(): Promise<void> {
-  const branchId = activeBranchId.value
-  const next = branchId ? await window.bridge.listEntries(branchId) : []
-  if (activeBranchId.value === branchId) entries.value = next
-}
-
-async function loadSide(): Promise<void> {
-  const branchId = activeBranchId.value
-  const next = branchId ? await window.bridge.listSideEntries(branchId) : []
-  if (activeBranchId.value === branchId) sideEntries.value = next
 }
 
 async function loadTemplates(): Promise<void> {
@@ -719,7 +711,7 @@ onBeforeUnmount(() => {
       <div class="spacer" />
       <div class="topmeta">
         <span class="mono">
-          {{ activeRole?.name ?? '未选角色' }} · {{ activeBranch?.name ?? '未选分支' }} · {{ entries.length }} 条
+          {{ activeRole?.name ?? '未选角色' }} · {{ activeBranch?.name ?? '未选分支' }} · {{ vaultLocked ? '可见 ' : '' }}{{ entries.length }} 条
         </span>
         <span class="lock" :class="{ 'is-locked': vaultLocked }" :title="vaultLockTitle">
           <NavIcon :name="vaultStatus?.unlocked ? 'unlocked' : 'lock'" :size="11" />{{ vaultLabel }}
@@ -766,6 +758,7 @@ onBeforeUnmount(() => {
         >
           <EntryList
             :entries="sortedEntries"
+            :has-locked="entriesHaveLocked" :visible-only="vaultLocked"
             :active-entry-id="editingEntryId"
             :path="branchPath"
             :sort-key="sortKey"
@@ -834,7 +827,7 @@ onBeforeUnmount(() => {
           :popover-open="propertiesPopoverOpen" :inspector-visible :inspector-tab :security="draft.security"
           :role-ids="draft.roleIds" :template-id="draftTemplateId" :fields="draftFields" :templates :roles
           :active-template :branch-name="editorBranch?.name ?? ''" :entry-id="currentEntryId"
-          :primary-branch-id="currentPrimaryBranchId" :attachments :refs :side-entries :branches :busy
+          :primary-branch-id="currentPrimaryBranchId" :attachments :refs :side-entries :side-have-locked :visible-only="vaultLocked" :branches :busy
           :dirty="activeTabId !== null && dirtyTabIds.includes(activeTabId)"
           @close-popover="closePopover" @pin="pinProperties" @select-tab="inspectorTab = $event"
           @close-inspector="closeInspector" @unpin="unpinProperties" @security-change="onSecurityChange"
@@ -888,6 +881,7 @@ onBeforeUnmount(() => {
       :role-count="roles.length"
       :branch-count="branches.length"
       :entry-count="entries.length"
+      :visible-only="vaultLocked"
       :ai-status="aiStatus"
       :ai-busy="aiBusy"
       :mirror-status="mirrorStatus"

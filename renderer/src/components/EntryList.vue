@@ -8,6 +8,8 @@ import SelectField from './SelectField.vue'
 
 const props = defineProps<{
   entries: Entry[]
+  hasLocked?: boolean
+  visibleOnly?: boolean
   activeEntryId: string | null
   path: Branch[]
   sortKey: 'title' | 'updated' | 'fields'
@@ -136,7 +138,7 @@ onBeforeUnmount(() => {
     </nav>
     <div class="crumbs" :style="{ '--role-accent': accent }">
       <span class="cur" :title="path.at(-1)?.name">{{ path.at(-1)?.name ?? '未选分支' }}</span>
-      <span class="count status-text">{{ entries.length }} 条</span>
+      <span class="count status-text">{{ visibleOnly ? '可见 ' : '' }}{{ entries.length }} 条</span>
       <SelectField
         class="sort-key"
         data-test="memory-sort-key"
@@ -222,6 +224,7 @@ onBeforeUnmount(() => {
           <span class="sec status-text" :class="SECURITY_CLASS[entry.security]">{{ SECURITY_LABEL[entry.security] }}</span>
         </span>
       </button>
+      <p v-if="hasLocked" class="empty locked-placeholder">解锁后可见</p>
       <p v-if="!entries.length && branchCount === 0" class="empty first-run">
         <span class="first-run-title">这个角色还没有分支</span>
         <span class="first-run-hint">分支是放记忆的抽屉，先建一个才能记东西。</span>
@@ -232,7 +235,7 @@ onBeforeUnmount(() => {
           手动建第一个
         </button>
       </p>
-      <p v-else-if="!entries.length" class="empty empty-branch">
+      <p v-else-if="!entries.length && !hasLocked" class="empty empty-branch">
         <span class="first-run-title">这个分支还没有条目</span>
         <button type="button" class="btn-primary" @click="emit('new')">写第一条</button>
         <button type="button" class="btn-secondary" data-test="empty-import" @click="emit('import')">
@@ -267,7 +270,8 @@ onBeforeUnmount(() => {
           <span class="f">{{ fieldCount(entry) || '—' }}</span>
           <span class="s status-text" :class="SECURITY_CLASS[entry.security]">{{ SECURITY_LABEL[entry.security] }}</span>
         </div>
-        <div v-if="!entries.length" class="empty">这个分支还没有条目</div>
+        <div v-if="hasLocked" class="empty locked-placeholder">解锁后可见</div>
+        <div v-if="!entries.length && !hasLocked" class="empty">这个分支还没有条目</div>
       </div>
     </template>
   </div>
