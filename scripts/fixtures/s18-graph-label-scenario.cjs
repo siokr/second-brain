@@ -7,7 +7,8 @@ module.exports = async function runLabelScenario({ js, wait, until, mouse, click
     }
     throw new Error(`图谱标签未出现：${id}`)
   }
-  await mouse('mouseWheel',farRect.x+farRect.width/2,farRect.y+farRect.height/2,{deltaX:0,deltaY:-1800}); await until(`document.querySelector('[data-graph-node-id="branch:b1"]')`); await wait(180)
+  await mouse('mouseWheel',farRect.x+farRect.width/2,farRect.y+farRect.height/2,{deltaX:0,deltaY:1800})
+  await until(`document.querySelector('[data-graph-node-id="branch:b1"]')`); await wait(180)
   const before=await nodePoint('branch:b1'),hit=await visibleLabelPoint('branch:b1'),camera=(await prefs()).camera3d
   await js(`window.__graphInteractionProbe.reset()`); await click(hit)
   const labelSingleSelectCount=await js(`window.__graphInteractionProbe.snapshot().Select`),labelPointerSelected=hit.path!=='none'&&await inspectorHas('分支甲')
