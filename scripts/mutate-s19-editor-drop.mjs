@@ -9,6 +9,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const scratch = mkdtempSync(join(tmpdir(), 's19-editor-drop-mutate-'))
 const worktree = join(scratch, 'worktree')
 const copied = [
+  "renderer/src/lib/clipboard-images.ts",
+  "renderer/src/components/EditorInlineBody.vue",
   'renderer/src/App.vue',
   'renderer/src/components/EntryEditor.vue',
   'renderer/src/composables/useEditorFileDrop.ts',

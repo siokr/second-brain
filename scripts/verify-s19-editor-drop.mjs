@@ -67,8 +67,8 @@ await withElectronFixture({
   assert.ok(attachments.some(item => item.filename === 'outside.txt' && item.mime === 'text/plain'), 'CHECK_DROP_REGULAR_ATTACHMENT')
   assert.equal(attachments.length, 2, `CHECK_DROP_ATTACHMENTS: ${JSON.stringify(attachments)}`)
 
-  assert.ok(await cdp.waitFor(`document.querySelectorAll('[data-test="editor-image-strip"] .image-card').length===1`, 3000), 'CHECK_DROP_IMAGE_PREVIEW')
-  const draft = await cdp.evaluate(`document.querySelector('.body-input').value`)
+  assert.ok(await cdp.waitFor(`document.querySelectorAll('[data-test="editor-inline-body"] .body-image').length===1`, 3000), 'CHECK_DROP_IMAGE_PREVIEW')
+  const draft = await cdp.evaluate(`document.querySelector('[data-test="editor-inline-body"]').getAttribute('data-body-md')`)
   assert.match(draft, /^光标[\s\S]*!\[\]\(attachment:\/\/[0-9a-f]{64}\)[\s\S]*放在这里$/, 'CHECK_DROP_IMAGE_MARKUP')
   assert.ok(!draft.includes('outside.txt'), 'CHECK_DROP_REGULAR_FILE_NOT_IN_BODY')
   const stored = await cdp.evaluate(`window.bridge.listEntries(${JSON.stringify(seeded.branchId)})`)

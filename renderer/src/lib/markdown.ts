@@ -39,16 +39,17 @@ export function collectAttachmentRefs(source: string): string[] {
   return [...found]
 }
 
-/** 把一段已经转义的文本里的图片标记换成 img；可选宽度只接受冻结的四档百分比。 */
+/** 把一段已经转义的文本里的图片标记换成 img；可选宽度是 10–100 的整数百分比（拖拽缩放会写出任意值）。 */
 function images(escaped: string, resolve: (sha256: string) => string | null): string {
   if (!resolve) return escaped
-  return escaped.replace(/!\[([^\]]*)\]\((attachment:\/\/[0-9a-f]{64})\)(?:\{width=(25|50|75|100)%\})?/gi, (whole, alt: string, url: string, width?: string) => {
+  return escaped.replace(/!\[([^\]]*)\]\((attachment:\/\/[0-9a-f]{64})\)(?:\{width=(\d{1,3})%\})?/gi, (whole, alt: string, url: string, width?: string) => {
     const sha = ATTACHMENT_REF.exec(url)?.[1]
     if (!sha) return whole
     const src = resolve(sha.toLowerCase())
     /* 拿不到 data URL 就保留原文：宁可显示一行引用，也不要放一个裂图 */
     if (!src) return whole
-    const style = width ? ` style="width:${width}%;height:auto"` : ''
+    const percent = width ? Math.min(100, Math.max(10, Math.round(Number(width)))) : 0
+    const style = percent ? ` style="width:${percent}%;height:auto"` : ''
     return `<img src="${src}" alt="${alt}" loading="lazy"${style} />`
   })
 }

@@ -5,11 +5,15 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+/* 编辑框内嵌图片 + 八向自由缩放：旧行为放回去必须让验收变红。 */
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const scratch = mkdtempSync(join(tmpdir(), 's19-editor-image-mutate-'))
 const worktree = join(scratch, 'worktree')
 const copied = [
   'renderer/src/components/EntryEditor.vue',
+  'renderer/src/components/EditorInlineBody.vue',
+  'renderer/src/composables/useEditorFileDrop.ts',
+  'renderer/src/lib/clipboard-images.ts',
   'renderer/src/lib/markdown.ts',
   'renderer/src/lib/markdown-images.ts',
   'scripts/verify-s19-editor-image-preview.mjs'
@@ -26,18 +30,39 @@ try {
     copyFileSync(join(root, relative), target)
   }
   symlinkSync(join(root, 'node_modules'), join(worktree, 'node_modules'), 'junction')
-  const target = join(worktree, 'renderer/src/components/EntryEditor.vue')
-  const source = readFileSync(target, 'utf8')
-  const mutant = source.replace("emit('body-change', setMarkdownImageWidth(props.bodyMd, selectedImageKey.value, width))", "void setMarkdownImageWidth(props.bodyMd, selectedImageKey.value, width)")
-  assert.notEqual(mutant, source, 'image resize mutation was not applied')
-  writeFileSync(target, mutant)
-  const compile = run(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', 'npx tsc -p tsconfig.verify.json && npm run build'], worktree)
-  assert.equal(compile.status, 0, compile.stderr || compile.stdout)
-  const result = run(process.execPath, ['scripts/verify-s19-editor-image-preview.mjs'], worktree)
-  const output = `${result.stdout}\n${result.stderr}`
-  assert.notEqual(result.status, 0, 'image resize mutant unexpectedly passed')
-  assert.match(output, /CHECK_IMAGE_SIZE_WRITES_DRAFT/)
-  console.log('PASS s19 editor image mutation 1/1 (size selection no longer writes draft)')
+  const bodyFile = join(worktree, 'renderer/src/components/EditorInlineBody.vue')
+  const markdownFile = join(worktree, 'renderer/src/lib/markdown.ts')
+  const bodySource = readFileSync(bodyFile, 'utf8')
+  const markdownSource = readFileSync(markdownFile, 'utf8')
+  const mutations = [
+    {
+      label: 'resize no longer writes draft',
+      file: bodyFile, source: bodySource,
+      from: "emit('body-change', setMarkdownImageWidth(props.bodyMd, key, percent))",
+      to: 'void setMarkdownImageWidth(props.bodyMd, key, percent)',
+      marker: 'CHECK_IMAGE_RESIZE_WRITES_DRAFT'
+    },
+    {
+      label: 'renderer only accepts the old four presets',
+      file: markdownFile, source: markdownSource,
+      from: '\\{width=(\\d{1,3})%\\}', to: '\\{width=(25|50|75|100)%\\}',
+      marker: 'CHECK_IMAGE_SIZE_RENDERED'
+    }
+  ]
+  for (const mutation of mutations) {
+    const mutant = mutation.source.replace(mutation.from, mutation.to)
+    assert.notEqual(mutant, mutation.source, `${mutation.label}: mutation was not applied`)
+    writeFileSync(mutation.file, mutant)
+    const compile = run(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', 'npx tsc -p tsconfig.verify.json && npm run build'], worktree)
+    assert.equal(compile.status, 0, `${mutation.label}: ${compile.stderr || compile.stdout}`)
+    const result = run(process.execPath, ['scripts/verify-s19-editor-image-preview.mjs'], worktree)
+    const output = `${result.stdout}\n${result.stderr}`
+    assert.notEqual(result.status, 0, `${mutation.label}: mutant unexpectedly passed`)
+    assert.match(output, new RegExp(`AssertionError \\[ERR_ASSERTION\\]: ${mutation.marker}`), `${mutation.label}: failed at the wrong assertion: ${output}`)
+    writeFileSync(mutation.file, mutation.source)
+    console.log(`PASS ${mutation.label} -> ${mutation.marker}`)
+  }
+  console.log('PASS s19 editor inline image mutations 2/2')
 } finally {
   run('git', ['worktree', 'remove', '--force', worktree])
   rmSync(scratch, { recursive: true, force: true })

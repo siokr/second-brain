@@ -182,7 +182,7 @@ export async function runPasteImageChecks({ ev, sleep, check, waitFor, reload })
   /* ⑤ 编辑态保留原始标记，用户能手工改 */
   await ev(`document.querySelector('.ed-head .segmented button:first-child')?.click()`)
   await sleep(300)
-  const editing = await ev(`document.querySelector('.body-input')?.value ?? ''`)
+  const editing = await ev(`document.querySelector('[data-test="editor-inline-body"]')?.getAttribute('data-body-md') ?? ''`)
   check(
     '编辑态保留 attachment:// 标记（可手工编辑）',
     String(editing).includes('attachment://'),
