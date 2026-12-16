@@ -47,3 +47,5 @@
 - `assets/s19-workspace-widths.png`
 
 上述证据图均来自真实 Electron，单张小于 100 KB。
+
+> 2026-12-16 修订：编辑态图片改为在编辑框内直接显示；宽度由八向导柄自由拖成任意 10–100% 百分比（原四档按钮与缩略图条已移除）。规格见 `decisions-ux-workbench.md` 的 D39 修订。
