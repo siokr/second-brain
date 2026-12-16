@@ -440,7 +440,9 @@ async function moveBranch(payload: { branchId: string; parentId: string | null }
 
 async function deleteBranch(branch: Branch): Promise<void> {
   async function blocked(): Promise<boolean> {
-    const { childBranches, entries, sideRefs } = await window.bridge.branchImpact(branch.id)
+    const { childBranches, entries, sideRefs, hasLocked } = await window.bridge.branchImpact(branch.id)
+    /* 锁定时看不见加密条目：不能报数字，也不能把「可见 0 条」当成空分支（D51）。 */
+    if (hasLocked) { error.value = `“${branch.name}”还有加密内容未显示，解锁后才能确认能不能删除。`; return true }
     if (!childBranches && !entries && !sideRefs) return false
     error.value = `“${branch.name}”包含 ${childBranches} 个子分支、${entries} 条条目、${sideRefs} 个旁支引用，当前不能直接删除。`
     return true
@@ -777,7 +779,7 @@ onBeforeUnmount(() => {
       </ResizableSidebar>
 
       <ResizableEditorShell :inspector-visible="inspectorVisible" :graph="isGraphNav">
-        <GraphPanel v-if="isGraphNav" :active-role-id="activeRoleId" @open-branch="openFromGraph" @open-entry="openFromSearch" />
+        <GraphPanel v-if="isGraphNav" :active-role-id="activeRoleId" :vault-locked="vaultLocked" @open-branch="openFromGraph" @open-entry="openFromSearch" />
 
         <template v-else>
         <div class="editor-col">

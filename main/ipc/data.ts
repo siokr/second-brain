@@ -221,11 +221,11 @@ export function registerDataIpc(options: DataIpcOptions): void {
   })
 
   ipcMain.handle(IPC.BRANCHES_IMPACT, (_event, branchId: string) => {
-    return repos().branches.impact(text(branchId, 'branchId', 64))
+    return repos().branches.impact(text(branchId, 'branchId', 64), { visibleOnly: isVaultLocked() })
   })
 
   ipcMain.handle(IPC.BRANCHES_REMOVE, (_event, branchId: string) => {
-    repos().branches.remove(text(branchId, 'branchId', 64))
+    repos().branches.remove(text(branchId, 'branchId', 64), { vaultLocked: isVaultLocked() })
   })
 
   ipcMain.handle(IPC.BRANCH_WEIGHTS, (_event, roleId: string) => {

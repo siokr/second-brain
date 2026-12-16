@@ -12,7 +12,7 @@ function runUi(cwd, renderer = '2d') {
   return spawnSync(process.execPath, ['scripts/verify-s17-graph-ui.mjs', '--renderer', renderer], { cwd, encoding: 'utf8', env: { ...process.env, S17_GRAPH_UI_ONLY_ELECTRON: '1' } })
 }
 const uiMutations = [
-  { name: 'locked-refresh-ui', file: 'renderer/src/graph/GraphInspector.vue', from: "node.value?.locked && node.value.kind === 'entry' ? '匿名加密条目' : (node.value?.label ?? '未选择')", to: "node.value?.label ?? '秘密标题'", expected: 'CHECK_LOCK_REFRESH' },
+  { name: 'locked-banner-hidden-ui', file: 'renderer/src/components/GraphPanel.vue', from: '<p v-if="state.counts.value.hasLocked" class="banner warn">', to: '<p v-if="false" class="banner warn">', expected: 'CHECK_LOCK_REFRESH' },
   { name: 'appearance-idle-ui', file: 'renderer/src/graph/ForceGraph2D.vue', from: "props.appearance === 'paper' ? '#f4f0e6' : (getComputedStyle(el).getPropertyValue('--bg') || '#111318')", to: "getComputedStyle(el).getPropertyValue('--bg') || '#111318'", expected: 'CHECK_APPEARANCE_UI' },
   { name: 'cleanup-ui', file: 'renderer/src/graph/ForceGraph2D.vue', from: "window.removeEventListener('pointerup', pointerUp)", to: 'void pointerUp', expected: 'CHECK_CLEANUP' },
   { name: 'single-open-ui', file: 'renderer/src/graph/ForceGraph2D.vue', from: 'action.point.fixed = action.moved', to: "action.point.fixed = action.moved; if (!action.moved) emit('open-node', action.point)", expected: 'CHECK_ELECTRON' },
@@ -56,7 +56,7 @@ let linked = false, uiCaught = 0
 try {
   const added = spawnSync('git', ['worktree', 'add', '--detach', workspace, 'HEAD'], { cwd: root, encoding: 'utf8' })
   if (added.status !== 0) throw new Error(added.stderr)
-  for (const relative of ['scripts/verify-s17-graph-ui.mjs', 'scripts/fixtures/s17-graph-ui-electron.cjs', 'scripts/fixtures/s17-graph-ui-electron-3d.cjs', 'scripts/fixtures/s17-graph-ui-preload.cjs', 'scripts/fixtures/s17-graph-ui-app/package.json', 'renderer/src/d3-force-3d.d.ts', 'renderer/src/graph/ForceGraph2D.vue', 'renderer/src/graph/ForceGraph3D.vue', 'renderer/src/graph/GraphInspector.vue', 'renderer/src/graph/useGraphA11y.ts', 'renderer/src/graph/useGraphState.ts', 'renderer/src/graph/types.ts', 'renderer/src/components/GraphPanel.vue', 'main/ipc/graph.ts', 'shared/graph-ipc.ts']) {
+  for (const relative of ['renderer/src/graph/graphThreeRing.ts', 'renderer/src/graph/graphThreeEdges.ts', 'renderer/src/graph/graphThreeVisuals.ts', 'scripts/verify-s12.ts', 'scripts/verify-s17-graph-model.ts', 'scripts/verify-s17-structure-layouts.ts', 'tsconfig.verify.json', 'main/graph/view-model.ts', 'main/graph/index.ts', 'main/repos/entry-batch.ts', 'main/repos/entries.ts', 'shared/ipc.ts', 'scripts/verify-s17-graph-ui.mjs', 'scripts/fixtures/s17-graph-ui-electron.cjs', 'scripts/fixtures/s17-graph-ui-electron-3d.cjs', 'scripts/fixtures/s17-graph-ui-preload.cjs', 'scripts/fixtures/s17-graph-ui-app/package.json', 'renderer/src/d3-force-3d.d.ts', 'renderer/src/graph/ForceGraph2D.vue', 'renderer/src/graph/ForceGraph3D.vue', 'renderer/src/graph/GraphInspector.vue', 'renderer/src/graph/useGraphA11y.ts', 'renderer/src/graph/useGraphState.ts', 'renderer/src/graph/types.ts', 'renderer/src/components/GraphPanel.vue', 'main/ipc/graph.ts', 'shared/graph-ipc.ts']) {
     const target = resolve(workspace, relative); mkdirSync(dirname(target), { recursive: true }); copyFileSync(resolve(root, relative), target)
   }
   if (existsSync(resolve(root, 'node_modules'))) { symlinkSync(resolve(root, 'node_modules'), resolve(workspace, 'node_modules'), 'junction'); linked = true }

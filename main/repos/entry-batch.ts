@@ -56,14 +56,19 @@ export function entryCountByBranch(db: Database, branchId: string, visibleOnly =
   return row ? Number(row.n) : 0
 }
 
-export function entryCountsByBranches(db: Database, branchIds: readonly string[]): Map<string, number> {
+/**
+ * 每个分支的条目数。`visibleOnly` 时只统计 public / shared —— 保险库锁定时
+ * 只允许把可见条目当聚合数（D51）。
+ */
+export function entryCountsByBranches(db: Database, branchIds: readonly string[], visibleOnly = false): Map<string, number> {
   const counts = new Map(branchIds.map((id) => [id, 0]))
   const rows = sqlInChunks(branchIds).flatMap((chunk) => db.prepare(
       `SELECT primary_branch_id AS branchId, COUNT(*) AS n
          FROM entry
         WHERE primary_branch_id IN (${placeholders('branch', chunk)}) AND deleted_at IS NULL
+          AND (:visibleOnly = 0 OR security IN ('public', 'shared'))
         GROUP BY primary_branch_id`
-    ).all<{ branchId: string; n: number }>(paramsFor('branch', chunk)))
+    ).all<{ branchId: string; n: number }>({ ...paramsFor('branch', chunk), visibleOnly: visibleOnly ? 1 : 0 }))
   for (const row of rows) counts.set(row.branchId, Number(row.n))
   return counts
 }

@@ -59,7 +59,7 @@ const mutations = [
   {
     file: branches,
     edits: [
-      { from: '  function remove(id: string): void {\n    db.transaction(() => {', to: '  function remove(id: string): void {\n    (() => {' },
+      { from: '  function remove(id: string, options?: { vaultLocked?: boolean }): void {\n    db.transaction(() => {', to: '  function remove(id: string, options?: { vaultLocked?: boolean }): void {\n    (() => {' },
       { from: '      markDeleted(id)\n    })', to: '      markDeleted(id)\n    })()' }
     ],
     data: '双连接删除不会留下活跃子分支'

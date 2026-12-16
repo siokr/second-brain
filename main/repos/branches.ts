@@ -46,9 +46,10 @@ export interface BranchRepo {
   update(id: string, patch: UpdateBranchInput): Branch
   /** 拖拽移动：改父节点。拒绝成环、拒绝跨角色树，并重算整棵子树的密级 */
   move(id: string, parentId: string | null): Branch
-  impact(id: string): BranchImpact
+  /** `visibleOnly` 时 entries / sideRefs 只统计可见条目；被隐藏的只回 hasLocked 布尔（D51） */
+  impact(id: string, options?: { visibleOnly?: boolean }): BranchImpact
   /** 删除前先确认没有子分支 / 条目 / 旁支引用，避免删出一堆孤儿 */
-  remove(id: string): void
+  remove(id: string, options?: { vaultLocked?: boolean }): void
   softDelete(id: string): void
 }
 
@@ -60,12 +61,24 @@ export function createBranchRepo(db: Database, now: () => number): BranchRepo {
   const get = (id: string): Branch | null => findActiveBranch(db, id)
   const clearGraphExpansion = db.prepare('DELETE FROM graph_expansion WHERE branch_id = :branchId')
 
-  function impact(id: string): BranchImpact {
+  function impact(id: string, options?: { visibleOnly?: boolean }): BranchImpact {
     const count = (sql: string): number => db.prepare(sql).get<{ c: number }>({ id })?.c ?? 0
-    return {
+    const all = {
       childBranches: count('SELECT COUNT(*) AS c FROM branch WHERE parent_id = :id AND deleted_at IS NULL'),
       entries: count('SELECT COUNT(*) AS c FROM entry WHERE primary_branch_id = :id AND deleted_at IS NULL'),
       sideRefs: count('SELECT COUNT(*) AS c FROM ref WHERE branch_id = :id AND deleted_at IS NULL')
+    }
+    if (!options?.visibleOnly) return { ...all, visibleOnly: false, hasLocked: false }
+    /* 锁定时聚合数只统计 public / shared；被藏起来的只回布尔，不回数量（D51）。 */
+    const visible = "security IN ('public', 'shared')"
+    const entries = count(`SELECT COUNT(*) AS c FROM entry WHERE primary_branch_id = :id AND deleted_at IS NULL AND ${visible}`)
+    const sideRefs = count(`SELECT COUNT(*) AS c FROM ref r JOIN entry e ON e.id = r.entry_id WHERE r.branch_id = :id AND r.deleted_at IS NULL AND e.deleted_at IS NULL AND e.${visible}`)
+    return {
+      childBranches: all.childBranches,
+      entries,
+      sideRefs,
+      visibleOnly: true,
+      hasLocked: entries !== all.entries || sideRefs !== all.sideRefs
     }
   }
 
@@ -133,14 +146,15 @@ export function createBranchRepo(db: Database, now: () => number): BranchRepo {
     })
   }
 
-  function remove(id: string): void {
+  function remove(id: string, options?: { vaultLocked?: boolean }): void {
     db.transaction(() => {
       if (!get(id)) return
 
       const { childBranches, entries, sideRefs } = impact(id)
       if (childBranches > 0) throw new Error('这个分支下还有子分支，先把它们移走或删掉')
-      if (entries > 0) throw new Error(`这个分支还挂着 ${entries} 条条目，先移走再删`)
-      if (sideRefs > 0) throw new Error(`这个分支还被 ${sideRefs} 条旁支引用，先取消引用再删`)
+      /* 锁定时不报数量：数字本身也是敏感条目的数量（D51）。门禁始终用全量计数。 */
+      if (entries > 0) throw new Error(options?.vaultLocked ? '这个分支还挂着条目，先移走再删' : `这个分支还挂着 ${entries} 条条目，先移走再删`)
+      if (sideRefs > 0) throw new Error(options?.vaultLocked ? '这个分支还被旁支引用，先取消引用再删' : `这个分支还被 ${sideRefs} 条旁支引用，先取消引用再删`)
 
       markDeleted(id)
     })

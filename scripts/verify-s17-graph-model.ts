@@ -26,6 +26,9 @@ export function verifyGraphModel(
     primaryBranchId: childBranch.id, title: '绝密标题不应泄漏', bodyMd: '绝密正文不应泄漏',
     fields: { privateField: '绝密字段不应泄漏' }, roleIds: [roleId]
   })
+  /* 直接改列：创建加密条目需要已解锁的加密层，这里只要语义层看到的 security 是 encrypted */
+  app.db.prepare("UPDATE entry SET security = 'encrypted' WHERE id = :id").run({ id: lockedEntry.id })
+  lockedEntry.security = 'encrypted'
   const outsideEntry = app.repos.entries.create({
     primaryBranchId: outsideBranch.id, title: '外部标题绝不能越界',
     bodyMd: '外部正文绝不能越界', fields: { secret: '外部字段绝不能越界' }, roleIds: [otherRole.id]
@@ -77,7 +80,7 @@ export function verifyGraphModel(
   })
   assert(expanded.nodes.some((node) => node.id === `role:${otherRole.id}`), 'all scope 包含其它角色')
   assert(expanded.nodes.some((node) => node.id === `entry:${visibleEntry.id}`), 'entry semantic node ID 保持 entry kind 前缀')
-  equal(expanded.nodes.find((node) => node.id === `entry:${lockedEntry.id}`)?.label, null, '锁定 entry label 必须为 null')
+  equal(expanded.nodes.find((node) => node.id === `entry:${lockedEntry.id}`), undefined, '锁定时敏感条目不成为逐条节点（D51 合并进分支占位）')
   const serialized = JSON.stringify(expanded)
   for (const secret of ['绝密标题不应泄漏', '绝密正文不应泄漏', '绝密字段不应泄漏', '锁定备注绝不能进入图']) {
     assert(!serialized.includes(secret), `GraphView 深序列化不得泄漏：${secret}`)
@@ -93,18 +96,20 @@ export function verifyGraphModel(
   const crossEdge = expanded.edges.find((edge) => edge.id === `reference:${crossScopeRef.id}`)
   assert(crossEdge?.kind === 'reference' && crossEdge.source === `entry:${outsideEntry.id}` && crossEdge.target === `branch:${branchId}`, 'all scope 保留跨角色 reference 方向')
   equal(expanded.edges.find((edge) => edge.id === `reference:${liveRef.id}`)?.note, '可见引用备注', '未锁定 reference 保留检查器备注')
-  equal(expanded.edges.find((edge) => edge.id === `reference:${lockedRef.id}`)?.note, null, '锁定 reference 在语义层统一抹除备注')
+  equal(expanded.edges.find((edge) => edge.id === `reference:${lockedRef.id}`), undefined, '锁定时指向敏感条目的引用不画（否则可反推数量与标识）')
+  equal(expanded.counts.hasLocked, true, '锁定时以布尔说明有内容被隐藏，不给数量')
+  equal(expanded.counts.visibleOnly, true, '锁定时聚合数标明只覆盖可见内容')
   equal(expanded.nodes.find((node) => node.id === `entry:${visibleEntry.id}`)?.referenceCount, 1, 'entry referenceCount 统计旁支引用')
   equal(expanded.nodes.find((node) => node.id === `branch:${childBranch.id}`)?.referenceCount, 1, 'branch referenceCount 统计流入旁支引用')
-  equal(expanded.nodes.find((node) => node.id === `role:${roleId}`)?.referenceCount, 3, 'role referenceCount 统计本 scope 内 incident 引用')
+  equal(expanded.nodes.find((node) => node.id === `role:${roleId}`)?.referenceCount, 2, 'role referenceCount 只统计可见引用（锁定时不含指向敏感条目的那条）')
   equal(expanded.nodes.find((node) => node.id === `role:${otherRole.id}`)?.referenceCount, 1, '跨角色引用在 all scope 同时计入两端角色')
-  equal(expanded.counts, { roles: 2, branches: 4, entries: 3, references: 3, lockedEntries: 1, skippedDeletedReferences: 1 }, 'all scope counts 只统计可见 scope 内真实引用边')
+  equal(expanded.counts, { roles: 2, branches: 4, entries: 2, references: 2, visibleOnly: true, hasLocked: true, skippedDeletedReferences: 1 }, 'all scope counts 只统计可见 scope 内真实引用边（锁定时只含可见条目）')
   for (const node of expanded.nodes) assertSemanticNodeExhaustive(node)
   for (const edge of expanded.edges) assertSemanticEdgeExhaustive(edge)
 
   const referencesHidden = buildGraphView({ repos: lockedRepos, vaultLocked: true, scope: { kind: 'current', roleId }, expandedBranchIds: [branchId, childBranch.id], showParentEdges: true, showReferenceEdges: false })
   assert(referencesHidden.edges.every((edge) => edge.kind === 'parent'), 'reference edge 显隐不影响 parent edge')
-  equal(referencesHidden.counts.references, 2, '隐藏 reference edge 不改变业务计数')
+  equal(referencesHidden.counts.references, 1, '隐藏 reference edge 不改变业务计数（锁定时只算可见引用）')
   equal(referencesHidden.counts.skippedDeletedReferences, 0, 'current scope 不把外部角色删除目标计入 skipped')
   const currentSerialized = JSON.stringify(referencesHidden)
   for (const outsideSecret of ['外部标题绝不能越界', '外部正文绝不能越界', '外部字段绝不能越界', '外部备注绝不能越界']) {
@@ -115,7 +120,7 @@ export function verifyGraphModel(
 
   const legacy = adaptGraphViewToLayout(expanded)
   equal(legacy.edges.find((edge) => edge.id === `r:${liveRef.id}`)?.note, '可见引用备注', 'legacy adapter 保留未锁定引用备注')
-  equal(legacy.edges.find((edge) => edge.id === `r:${lockedRef.id}`)?.note, null, 'legacy adapter 不复制锁定隐私判断')
+  equal(legacy.edges.find((edge) => edge.id === `r:${lockedRef.id}`), undefined, 'legacy adapter 不复制锁定隐私判断（敏感条目的引用已经不在语义层）')
   const search = buildGraphView({ repos: lockedRepos, vaultLocked: true, scope: { kind: 'all' }, expandedBranchIds: [branchId], query: '可搜索' })
   equal(search.nodes.map((node) => node.id), [`entry:${visibleEntry.id}`], 'search 只返回匹配 label 的 semantic node')
   const focusOptions = { repos: lockedRepos, vaultLocked: true, scope: { kind: 'current', roleId } as const, expandedBranchIds: [branchId, childBranch.id] }
@@ -124,9 +129,9 @@ export function verifyGraphModel(
   const focus1 = buildGraphView({ ...focusOptions, focusNodeId: `entry:${visibleEntry.id}`, hops: 1 })
   equal(ids(focus1.nodes), [`branch:${branchId}`, `branch:${childBranch.id}`, `entry:${visibleEntry.id}`].sort(), 'focus hops=1 精确包含双向 parent/reference 邻居')
   const focus2 = buildGraphView({ ...focusOptions, focusNodeId: `entry:${visibleEntry.id}`, hops: 2 })
-  equal(ids(focus2.nodes), [`role:${roleId}`, `branch:${branchId}`, `branch:${childBranch.id}`, `entry:${visibleEntry.id}`, `entry:${lockedEntry.id}`].sort(), 'focus hops=2 精确集合且不越 current scope')
+  equal(ids(focus2.nodes), [`role:${roleId}`, `branch:${branchId}`, `branch:${childBranch.id}`, `entry:${visibleEntry.id}`].sort(), 'focus hops=2 精确集合且不越 current scope（锁定时不含敏感条目）')
   const reverse = buildGraphView({ ...focusOptions, focusNodeId: `branch:${childBranch.id}`, hops: 1 })
-  equal(ids(reverse.nodes), [`branch:${branchId}`, `branch:${childBranch.id}`, `entry:${visibleEntry.id}`, `entry:${lockedEntry.id}`].sort(), '从 target 反向遍历 parent 与 reference')
+  equal(ids(reverse.nodes), [`branch:${branchId}`, `branch:${childBranch.id}`, `entry:${visibleEntry.id}`].sort(), '从 target 反向遍历 parent 与 reference（锁定时不含敏感条目）')
   const queryFocus = buildGraphView({ ...focusOptions, focusNodeId: `entry:${visibleEntry.id}`, hops: 1, query: '子节点' })
   equal(ids(queryFocus.nodes), [`branch:${childBranch.id}`], 'query 与 focus neighborhood 取交集')
   assert(!JSON.stringify(focus2).includes(outsideEntry.id), 'focus hops 不越 current role scope')
@@ -215,7 +220,7 @@ function verifyBoundedGraphQueries(app: App, roleId: string, expanded: string[],
       countByBranch() { throw new Error('graph assembler must not call scalar countByBranch') },
       listByBranch() { throw new Error('graph assembler must not page with scalar listByBranch') },
       getMany(ids: readonly string[]) { calls.getMany += 1; fetchedEntryIds = [...ids]; return app.repos.entries.getMany(ids) },
-      countByBranches(ids: readonly string[]) { calls.counts += 1; return app.repos.entries.countByBranches(ids) },
+      countByBranches(ids: readonly string[], visibleOnly?: boolean) { calls.counts += 1; return app.repos.entries.countByBranches(ids, visibleOnly) },
       listByBranches(ids: readonly string[]) {
         calls.expanded += 1
         expandedIds = ids.length

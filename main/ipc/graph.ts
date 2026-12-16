@@ -57,7 +57,7 @@ export function registerGraphIpc(options: GraphIpcOptions, registrar: GraphIpcRe
     try {
       const data = buildGraph({ repos, vaultLocked: options.isVaultLocked() })
       return { ok: true, nodes: data.layout.nodes, edges: data.layout.edges, bounds: data.layout.bounds, nodeHeight: LAYOUT.nodeHeight,
-        vaultLocked: data.vaultLocked, lockedBranches: data.lockedBranches, skippedRefs: data.layout.skippedRefs, message: data.message }
+        vaultLocked: data.vaultLocked, hasLockedBranches: data.hasLockedBranches, skippedRefs: data.layout.skippedRefs, message: data.message }
     } catch { return internal() }
   })
   registrar.handle(IPC.GRAPH_QUERY, async (_event, value): Promise<GraphQueryOutcome> => {

@@ -13,9 +13,11 @@ import { useGraphSessionPositions } from '../graph/useGraphSessionPositions'
 import type { GraphSelection, GraphWorkbenchTab } from '../graph/types'
 import { PANEL_WIDTHS, usePanelWidth } from '../composables/usePanelWidth'
 
-const props = defineProps<{ activeRoleId: string }>()
+const props = defineProps<{ activeRoleId: string; vaultLocked?: boolean }>()
 const emit = defineEmits<{ (event: 'open-branch', branchId: string): void; (event: 'open-entry', entryId: string, branchId: string): void }>()
 const state = useGraphState(toRef(props, 'activeRoleId'))
+/* 锁定/解锁必须立刻重取：不能继续显示上一次解锁状态的敏感数量与节点（D51）。 */
+watch(() => props.vaultLocked, () => { void state.load() })
 const sessionPositions = useGraphSessionPositions(state.scopeKey)
 const sessionPositions2d = useGraphSessionPositions(state.scopeKey, 'force-2d')
 const webglAvailable = ref((() => { const canvas = document.createElement('canvas'); const context = canvas.getContext('webgl2') || canvas.getContext('webgl'); const available = Boolean(context); context?.getExtension('WEBGL_lose_context')?.loseContext(); return available })())
@@ -96,13 +98,13 @@ watch(structural, value => {
 <template>
   <section class="graph-panel">
     <header class="toolbar" data-graph-toolbar>
-      <div class="title"><h3>关系视图</h3><span>{{ state.nodes.value.length }} 点 · {{ state.edges.value.length }} 线</span></div>
+      <div class="title"><h3>关系视图</h3><span>{{ state.counts.value.visibleOnly ? '可见 ' : '' }}{{ state.nodes.value.length }} 点 · {{ state.edges.value.length }} 线</span></div>
       <label class="search">搜索<span><input v-model="state.ui.value.query" type="search" placeholder="标题或分支…" @keydown="searchKey" /><ul v-if="searchResults.length"><li v-for="(node,index) in searchResults" :key="node.id"><button type="button" class="btn-ghost" :class="{ on:index===searchIndex }" @click="state.selection.value={kind:'node',id:node.id}">{{ node.locked && node.kind === 'entry' ? '匿名加密条目' : node.label }}</button></li></ul></span></label>
       <button type="button" class="btn-secondary" data-action="refresh" :disabled="state.loading.value" @click="state.load">{{ state.loading.value ? '加载中…' : '刷新' }}</button>
       <button type="button" class="btn-secondary" data-action="open-settings" @click="openSettings">显示设置</button>
     </header>
     <p v-if="state.error.value" class="banner danger">{{ state.error.value }}</p>
-    <p v-if="state.counts.value.lockedEntries" class="banner warn">已隐藏 {{ state.counts.value.lockedEntries }} 个加密条目的标题与内容；图中仅显示匿名节点。</p>
+    <p v-if="state.counts.value.hasLocked" class="banner warn">有加密分支的内容因保险库锁定未显示（图中只含可见条目）；解锁后可显示。</p>
     <p v-if="degraded" data-test="graph-degradation" class="banner warn">节点超过 {{ GRAPH_DEGRADE_THRESHOLD }}：已减少远景标签与视觉效果。当前布局保持不变，可自行切换渲染器。</p>
     <p class="banner info">{{ structural ? '结构布局自动排版；拖动空白平移，滚轮缩放，可适应全部' : use3d ? '使用 3D 力导向探索；拖动空白旋转，Shift 拖动平移，滚轮缩放' : fallbackReason || '使用 2D Canvas 渲染' }}</p>
     <div class="workspace" :style="{ '--graph-workbench-w': renderedWorkbenchWidth + 'px' }">

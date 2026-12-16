@@ -1,6 +1,6 @@
 {
   "docs/decisions-memory-system.md": 45259,
-  "renderer/src/App.vue": 34368,
+  "renderer/src/App.vue": 34513,
   "scripts/verify-s81.ts": 33901,
   "scripts/verify-s46-ui.mjs": 28822,
   "scripts/verify-s12.ts": 23836,

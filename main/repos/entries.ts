@@ -54,7 +54,7 @@ export interface EntryRepo {
   countByRole(roleId: string, visibleOnly?: boolean): number
   /** 某个分支下的条目总数（S12 图节点标注，必须走 COUNT(*)）。 */
   countByBranch(branchId: string, visibleOnly?: boolean): number
-  countByBranches(branchIds: readonly string[]): Map<string, number>
+  countByBranches(branchIds: readonly string[], visibleOnly?: boolean): Map<string, number>
   listHistory(entryId: string): EntryHistory[]
   restoreHistory(entryId: string, historyId: string): Entry
   update(id: string, patch: UpdateEntryInput): Entry
@@ -418,8 +418,8 @@ export function createEntryRepo(
       return entryCountByBranch(db, branchId, visibleOnly)
     },
 
-    countByBranches(branchIds) {
-      return entryCountsByBranches(db, branchIds)
+    countByBranches(branchIds, visibleOnly) {
+      return entryCountsByBranches(db, branchIds, visibleOnly)
     },
 
     listHistory(entryId) {

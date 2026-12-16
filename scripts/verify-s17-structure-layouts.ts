@@ -19,7 +19,7 @@ function fixture(): GraphView {
     { ...base, id: 'entry:locked', sourceId: 'locked', kind: 'entry', label: null, roleId: 'a', branchId: 'a11', security: 'encrypted', locked: true }
   ]
   const parent = (source: string, target: string): GraphView['edges'][number] => ({ id: `parent:${source}:${target}`, kind: 'parent', source, target, weight: null, note: null, entryId: null })
-  return { nodes, edges: [parent('role:a', 'branch:a1'), parent('role:a', 'branch:a2'), parent('branch:a1', 'branch:a11'), parent('branch:a1', 'entry:e1'), parent('branch:a11', 'entry:locked'), parent('role:b', 'branch:b1'), { id: 'reference:r', kind: 'reference', source: 'entry:e1', target: 'branch:b1', weight: 2, note: '引用', entryId: 'e1' }], counts: { roles: 2, branches: 4, entries: 2, references: 1, lockedEntries: 1, skippedDeletedReferences: 0 } }
+  return { nodes, edges: [parent('role:a', 'branch:a1'), parent('role:a', 'branch:a2'), parent('branch:a1', 'branch:a11'), parent('branch:a1', 'entry:e1'), parent('branch:a11', 'entry:locked'), parent('role:b', 'branch:b1'), { id: 'reference:r', kind: 'reference', source: 'entry:e1', target: 'branch:b1', weight: 2, note: '引用', entryId: 'e1' }], counts: { roles: 2, branches: 4, entries: 2, references: 1, visibleOnly: false, hasLocked: true, skippedDeletedReferences: 0 } }
 }
 
 export function verifyStructureLayouts(assert: Assert, equal: Equal): void {
@@ -52,7 +52,7 @@ export function verifyStructureLayouts(assert: Assert, equal: Equal): void {
 
   const deepNodes: GraphView['nodes'] = Array.from({ length: 20_000 }, (_, index) => ({ ...({ locked: false, referenceCount: 0, kind: 'branch', security: 'public', entryCount: 0 } as const), id: `branch:deep-${String(index).padStart(5, '0')}`, sourceId: `deep-${index}`, label: `深链${index}`, roleId: 'deep', parentId: index ? `deep-${index - 1}` : null, sort: index }))
   const deepEdges: GraphView['edges'] = deepNodes.slice(1).map((node, index) => ({ id: `deep-edge-${index}`, kind: 'parent', source: deepNodes[index]!.id, target: node.id, weight: null, note: null, entryId: null }))
-  const deepGraph = { nodes: deepNodes, edges: deepEdges, counts: { roles: 0, branches: deepNodes.length, entries: 0, references: 0, lockedEntries: 0, skippedDeletedReferences: 0 } } satisfies GraphView
+  const deepGraph = { nodes: deepNodes, edges: deepEdges, counts: { roles: 0, branches: deepNodes.length, entries: 0, references: 0, visibleOnly: false, hasLocked: false, skippedDeletedReferences: 0 } } satisfies GraphView
   for (const layout of layouts) {
     const first = layoutStructure(deepGraph, layout), second = layoutStructure(deepGraph, layout)
     assert(first.nodes.length === 20_000 && first.nodes.every(node => Number.isFinite(node.x) && Number.isFinite(node.y)), `${layout} 20000 单链迭代布局且坐标有限`)
@@ -76,7 +76,7 @@ export function verifyStructureLayouts(assert: Assert, equal: Equal): void {
     const edges: GraphView['edges'] = []
     for (let index = 0; index < 100; index += 1) { const id = `branch:${big}-${index}`; nodes.push({ locked: false, referenceCount: 0, id, sourceId: id, kind: 'branch', label: `大组件${index}`, roleId: big, parentId: null, security: 'public', entryCount: 0, sort: index }); edges.push({ id: `p:${id}`, kind: 'parent', source: `role:${big}`, target: id, weight: null, note: null, entryId: null }) }
     nodes.push({ locked: false, referenceCount: 0, id: `branch:${small}`, sourceId: small, kind: 'branch', label: '小组件', roleId: small, parentId: null, security: 'public', entryCount: 0, sort: 0 }); edges.push({ id: `p:${small}`, kind: 'parent', source: `role:${small}`, target: `branch:${small}`, weight: null, note: null, entryId: null })
-    return { nodes, edges, counts: { roles: 2, branches: 101, entries: 0, references: 0, lockedEntries: 0, skippedDeletedReferences: 0 } }
+    return { nodes, edges, counts: { roles: 2, branches: 101, entries: 0, references: 0, visibleOnly: false, hasLocked: false, skippedDeletedReferences: 0 } }
   }
   for (const bigFirst of [true, false]) {
     const graph = radialForest(bigFirst), laid = layoutStructure(graph, 'radial'), roles = [...new Set(laid.nodes.map(node => node.roleId))]

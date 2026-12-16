@@ -7,7 +7,7 @@ export interface GraphPositionInput { scopeKey: GraphScopeKey; layoutKey: GraphL
 export interface GraphPositionView { nodeId: string; x: number; y: number; z: number; fixed: true }
 export interface GraphViewPayload {
   nodes: SemanticGraphNodeView[]; edges: SemanticGraphEdgeView[]
-  counts: { roles: number; branches: number; entries: number; references: number; lockedEntries: number; skippedDeletedReferences: number }
+  counts: { roles: number; branches: number; entries: number; references: number; visibleOnly: boolean; hasLocked: boolean; skippedDeletedReferences: number }
 }
 export type GraphFailure = { ok: false; code: 'INVALID_INPUT' | 'INTERNAL'; message: string; hint: string }
 export type GraphQueryOutcome = { ok: true; graph: GraphViewPayload; positions: GraphPositionView[]; pinnedBranchIds: string[] } | GraphFailure

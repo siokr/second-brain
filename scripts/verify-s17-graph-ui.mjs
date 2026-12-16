@@ -98,7 +98,7 @@ assert.equal(actual.singleSelected, true, 'CHECK_SINGLE_CLICK: single click sele
 assert.equal(actual.doubleOpened, true, 'CHECK_DOUBLE_CLICK: branch double click must navigate')
 assert.deepEqual({ temporary: actual.temporaryExpanded, pin: actual.pinned, unpin: actual.unpinned }, { temporary: true, pin: true, unpin: true }, 'CHECK_EXPANSION_UI: temporary/pin/unpin must reach real IPC queries')
 assert.equal(actual.pinRejected, true, 'CHECK_PIN_REJECT: rejected pin must stay consistent, report safely, and remain retryable')
-assert.deepEqual({ unlocked: actual.unlockedTitle, locked: actual.lockedAnonymous, leaked: actual.leaked }, { unlocked: true, locked: true, leaked: false }, 'CHECK_LOCK_REFRESH: same selected id must resolve to fresh anonymous payload')
+assert.deepEqual({ unlocked: actual.unlockedTitle, hidden: actual.lockedHidden, banner: actual.lockedBanner, leaked: actual.leaked }, { unlocked: true, hidden: true, banner: true, leaked: false }, 'CHECK_LOCK_REFRESH: locking must hide the sensitive entry node and show the locked banner')
 assert.equal(actual.searchSafe, true, `CHECK_SEARCH_RACE: empty/debounced keyboard search failed: ${actual.errors}`)
 assert.deepEqual({ filters: actual.filtersApplied, hops: actual.hopsApplied }, { filters: true, hops: true }, 'CHECK_FILTER_UI: parent/reference filters and hops must change real graph queries')
 assert.deepEqual({ size: actual.sizeChanged, theme: actual.themeChanged }, { size: true, theme: true }, 'CHECK_STYLE_UI: size and theme controls must repaint real pixels')

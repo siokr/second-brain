@@ -19,7 +19,7 @@ export function useGraphState(activeRoleId: Ref<string>) {
   const positions = ref(new Map<string, { x: number; y: number; z: number; fixed: boolean }>())
   const loadedScopeKey = ref<GraphScopeKey | null>(null)
   const layoutVersion = ref(0)
-  const counts = ref({ roles: 0, branches: 0, entries: 0, references: 0, lockedEntries: 0, skippedDeletedReferences: 0 })
+  const counts = ref({ roles: 0, branches: 0, entries: 0, references: 0, visibleOnly: false, hasLocked: false, skippedDeletedReferences: 0 })
   const loading = ref(false)
   const error = ref('')
   const selection = ref<GraphSelection>(null)

@@ -269,11 +269,8 @@ export interface SideEntry {
 /** 锁定时只多一个布尔占位。 */
 export interface VisibleList<T> { items: T[]; hasLocked: boolean }
 
-export interface BranchImpact {
-  childBranches: number
-  entries: number
-  sideRefs: number
-}
+import type { BranchImpact } from './branch-ipc'
+export type { BranchImpact }
 
 /** preload 通过 contextBridge 暴露给渲染进程的全部能力。 */
 export interface BridgeApi {
@@ -636,7 +633,8 @@ export type GraphOutcome =
       /** 布局常量（渲染层按它画框，避免两边各写一套数字） */
       nodeHeight: number
       vaultLocked: boolean
-      lockedBranches: number
+      /** 有内容因锁定没画出来（布尔，不带数量——D51） */
+      hasLockedBranches: boolean
       /** 指向已删条目、没画出来的引用数 */
       skippedRefs: number
       message: string

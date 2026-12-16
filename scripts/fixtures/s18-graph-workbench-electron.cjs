@@ -32,7 +32,7 @@ app.whenReady().then(async () => {
       await mustUntil(() => { const root = document.querySelector('#app'); return visible(root) ? root : null }, 'CHECK_APP_ROOT_VISIBLE')
       const graphNav = await mustUntil(() => { const nav = document.querySelector('[data-nav="graph"]'); return visible(nav) ? nav : null }, 'CHECK_GRAPH_NAV_VISIBLE', 10000)
       const fixtureBridge = window.bridge
-      window.bridge = new Proxy(fixtureBridge, { get(target, key) { if (key !== 'graphQuery') return target[key]; return async (...args) => { const result = await target[key](...args); if (!result.graph.nodes.some(node => node.id === 'entry:e1')) result.graph.nodes.push({ id: 'entry:e1', sourceId: 'e1', kind: 'entry', label: null, roleId: 'r1', locked: true, referenceCount: 1, branchId: 'b1', security: 'encrypted' }); result.graph.counts.lockedEntries = 1; return result } } })
+      window.bridge = new Proxy(fixtureBridge, { get(target, key) { if (key !== 'graphQuery') return target[key]; return async (...args) => { const result = await target[key](...args); if (!result.graph.nodes.some(node => node.id === 'entry:e1')) result.graph.nodes.push({ id: 'entry:e1', sourceId: 'e1', kind: 'entry', label: null, roleId: 'r1', locked: true, referenceCount: 1, branchId: 'b1', security: 'encrypted' }); result.graph.counts.hasLocked = true; return result } } })
       graphNav.click()
       await wait(100)
       window.dispatchEvent(new Event('resize'))
