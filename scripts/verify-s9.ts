@@ -4,9 +4,13 @@
  * 用户 2026-11-06 定的方案（A+C）：锁定状态下加密分支的内容**不导出**，
  * 但**必须写明原因**，不许静默跳过。
  *
+ * D51 修订了 C 的口径：写明「不完整」，但**不写缺了几条、是哪几条**。
+ * 所以下面 ② 那组断言从「有 1 条」改成了「不许出现任何数字」。
+ *
  * 所以主角断言不是「三种格式都能生成」，而是：
  *   ① 锁定导出时，加密内容一个字都不能出现在任何格式里
- *   ② 但必须显式说明「有 N 条未导出」——静默跳过是最糟的结果
+ *   ② 但必须显式说明「这份导出不完整」——静默跳过是最糟的结果
+ *   ②b 且不许写条数 / 条目 id（D51：一条和多条提示必须一样）
  *   ③ 解密成功导出后，内容完整且没有"未导出"的提示
  *   ④ `.vault` 包不依赖保险库锁状态（它自带独立密码）
  *   ⑤ `.vault` 包密码错必须报错，改一个字节也必须报错
@@ -109,7 +113,7 @@ async function main(): Promise<void> {
     })
 
     equal(bundle.entries.length, 3, '解锁时导出全部 3 条')
-    equal(bundle.skipped.length, 0, '解锁时没有跳过的条目')
+    equal(bundle.skippedCount, 0, '解锁时没有跳过的条目')
     equal(bundle.vaultLocked, false, '解锁时 vaultLocked 为 false')
 
     // 加密分支那条确实在里面，且是明文
@@ -138,6 +142,7 @@ async function main(): Promise<void> {
     const parsed = JSON.parse(json) as ReturnType<typeof buildExportJson>
     equal(parsed.complete, true, '解锁导出：JSON complete = true')
     equal(parsed.counts.entries, 3, 'JSON counts.entries = 3')
+    equal(parsed.counts.hasSkipped, false, '解锁导出：JSON counts.hasSkipped = false')
   }
 
   /* ── 2.	① 锁定状态下导出：加密内容一个字都不能出现 ───── */
@@ -152,8 +157,6 @@ async function main(): Promise<void> {
     })
 
     equal(bundle.entries.length, 2, '① 锁定导出只剩明文分支的 2 条')
-    equal(bundle.skipped.length, 1, '① 记录了 1 条被跳过')
-    equal(bundle.skipped[0]!.reason, 'locked', '① 跳过原因标为 locked')
     equal(bundle.vaultLocked, true, '① vaultLocked = true')
 
     const md = renderMarkdown(bundle)
@@ -168,11 +171,25 @@ async function main(): Promise<void> {
     assert(!md.includes('sbenc:v1:'), '① 锁定导出：不得导出密文原文')
     assert(!json.includes('sbenc:v1:'), '① 锁定导出：JSON 也不得导出密文原文')
 
-    /* ② 但必须显式说明有多少条未导出 */
+    /* ② 但必须显式说明这次导出不完整 */
     assert(/不完整/.test(md), '② Markdown 顶部必须有「不完整」警告')
-    assert(/1 条/.test(md), '② 要说清是 1 条未导出')
-    assert(/锁定/.test(md), '② 要说明原因是锁定')
+    assert(/锁定/.test(md), '② 要说明原因可能是锁定')
     assert(/解锁后重新导出/.test(md), '② 要告诉用户下一步怎么做')
+
+    /* ②b D51：缺口提示里不许出现任何条数、也不许出现被跳过条目的 id。
+     * 只挑出「说缺口」的那几行来查数字——文件头和条目正文本来就有日期、
+     * 评分之类的数字，那些不是敏感数量。 */
+    const gapLines = md
+      .split('\n')
+      .filter((line) => /不完整|没有导出|未导出|解锁后重新导出|不是空的/.test(line))
+    assert(gapLines.length > 0, '②b 必须找得到缺口提示行')
+    for (const line of gapLines) {
+      assert(!/\d/.test(line), `②b 缺口提示里不许出现数字：${line.trim()}`)
+      assert(!line.includes(secretEntry.id), '②b 缺口提示里不许出现被跳过条目的 id')
+    }
+    /* 顶部声明里连「未导出」的逐条清单都不能有 */
+    const headerBlock = md.split('## 角色：')[0] ?? ''
+    assert(!headerBlock.includes(secretEntry.id), '②b 文件头不许出现被跳过条目的 id')
 
     // 受影响的分支位置也要有标记，不能只在顶部说一次
     const branchSection = md.split('### 体检')[1] ?? ''
@@ -180,10 +197,16 @@ async function main(): Promise<void> {
 
     const parsed = JSON.parse(json) as ReturnType<typeof buildExportJson>
     equal(parsed.complete, false, '② JSON complete = false（程序能据此判断）')
-    equal(parsed.counts.skippedLocked, 1, '② JSON 记录 skippedLocked = 1')
-    equal(parsed.skipped.length, 1, '② JSON 的 skipped 是一等字段')
-    equal(parsed.skipped[0]!.reason, 'locked', '② skipped 里写明原因')
-    assert(parsed.skipped[0]!.entryId === secretEntry.id, '② skipped 里写明是哪一条')
+    equal(parsed.counts.hasSkipped, true, '② JSON counts.hasSkipped = true（只有布尔，没有条数）')
+    assert(!('skipped' in parsed), '② JSON 不再有 skipped 数组（逐条记录会泄漏规模）')
+    assert(!('skippedLocked' in parsed.counts), '② JSON 不再有 counts.skippedLocked')
+    assert(!('skippedUnreadable' in parsed.counts), '② JSON 不再有 counts.skippedUnreadable')
+    assert(!/"skippedCount"/.test(json), '② JSON 任何层级都不许出现 skippedCount')
+    assert(!json.includes(secretEntry.id), '② JSON 里不许出现被跳过条目的 id')
+
+    /* ① 最后才查内部计数：它是 `.vault` 包摘要的例外值，
+     * 放在对外断言之后，才能让"表面静默"的变异红在表面断言上，而不是红在这里。 */
+    equal(bundle.skippedCount, 1, '① 主进程内部仍数得出 1 条被跳过（.vault 例外用）')
   }
 
   /* ── 3.	④ `.vault` 包不依赖保险库锁状态 ────────────────

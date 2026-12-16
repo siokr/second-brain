@@ -16,19 +16,19 @@ const NL = String.fromCharCode(10)
 const MUTATIONS = [
   {
     id: '① 锁定时仍搜加密分支',
-    bug: '不检查 vaultLocked：锁定状态下把解密内容漏出来',
+    bug: '不检查 vaultLocked：锁定分支照样进扫描循环，条目数被算进「搜索了 N 条」（D51 明禁）',
     file: 'main/search/index.ts',
     old: '    if (sensitive && vaultLocked) {',
     new: '    if (sensitive && Boolean(vaultLocked) && false) {',
-    expect: '③ 必须报告跳过了分支'
+    expect: '④b 锁定分支的条目不许计入「搜索了 N 条」'
   },
   {
     id: '② 锁定时静默跳过不报告',
-    bug: '锁定分支直接 continue 但不清计数：用户以为搜完了全库',
+    bug: '锁定分支直接 continue 但不标记不完整：用户以为搜完了全库',
     file: 'main/search/index.ts',
-    old: '      skippedBranches += 1',
+    old: '      complete = false',
     new: '      void 0',
-    expect: '③ 必须报告跳过了分支'
+    expect: '③ 结果标记为不完整'
   },
   {
     id: '③ 大小写敏感',
@@ -88,11 +88,19 @@ const MUTATIONS = [
   },
   {
     id: '⑩ 0 命中不给"不完整"提示',
-    bug: '有 skipped 但 complete 恒为 true：用户以为库里真没有',
+    bug: '有缺口但 complete 恒为 true：用户以为库里真没有',
     file: 'main/search/index.ts',
-    old: '  const complete = skippedBranches === 0 && skippedEntries === 0',
-    new: '  const complete = true',
+    old: '    complete,\n    message: buildMessage(hits.length, complete)',
+    new: '    complete: true,\n    message: buildMessage(hits.length, complete)',
     expect: '③ 结果标记为不完整'
+  },
+  {
+    id: '⑪ 提示里回显跳过的分支数',
+    bug: '把「N 个分支未搜」写回提示：搜索框成了数加密分支规模的探针（D51 明确禁止）',
+    file: 'main/search/index.ts',
+    old: '  return `${base}，但有内容因保险库锁定或读不出来没有搜到，解锁后重试。`',
+    new: '  return `${base}，但有内容因保险库锁定或读不出来没有搜到，解锁后重试（${hits + 1} 个分支）。`',
+    expect: '③b 缺口提示里除命中数外不许出现数字'
   }
 ]
 
