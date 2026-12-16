@@ -9,6 +9,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const scratch = mkdtempSync(join(tmpdir(), 's19-graph-colors-'))
 const worktree = join(scratch, 'worktree')
 const copied = [
+  "renderer/src/graph/graphThreeEdges.ts",
+  "renderer/src/graph/graphThreeRing.ts",
   'renderer/src/graph/graphVisuals.ts',
   'renderer/src/graph/graphThreeVisuals.ts',
   'renderer/src/graph/ForceGraph2D.vue',

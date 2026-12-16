@@ -57,6 +57,13 @@ app.whenReady().then(async () => {
     for (let retry = 0; retry < 20 && metrics.target.reduce((sum, value, channel) => sum + Math.abs(value - metrics.background[channel]), 0) < 45; retry += 1) {
       await wait(50); metrics = nodeMetrics(await wc.capturePage(location.rect), location.canvas)
     }
+    /* 连抓两帧一致才采用：偶尔撞上重绘中的半帧，节点面积会忽大忽小。 */
+    for (let retry = 0; retry < 6; retry += 1) {
+      await wait(60)
+      const again = nodeMetrics(await wc.capturePage(location.rect), location.canvas)
+      if (again.area === metrics.area && again.width === metrics.width && again.height === metrics.height) break
+      metrics = again
+    }
     await js(`document.querySelectorAll('.node-label').forEach(label=>label.style.visibility='visible')`)
     return metrics
   }

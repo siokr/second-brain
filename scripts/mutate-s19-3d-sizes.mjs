@@ -9,6 +9,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const scratch = mkdtempSync(join(tmpdir(), 's19-3d-sizes-mutate-'))
 const worktree = join(scratch, 'worktree')
 const copied = [
+  "renderer/src/graph/graphThreeEdges.ts",
+  "renderer/src/graph/graphThreeRing.ts",
   'renderer/src/graph/ForceGraph3D.vue',
   'renderer/src/graph/graphThreeInteraction.ts',
   'renderer/src/graph/graphThreePoints.ts',

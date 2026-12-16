@@ -6,6 +6,8 @@ import type { SemanticGraphEdgeView, SemanticGraphNodeView } from '@shared/graph
 import type { GraphAppearance, GraphCamera3D, GraphContrast, GraphNodeSize, GraphNodeStyle, GraphPoint3D, GraphSelection, GraphTheme } from './types'
 import { graphPalette, nodeRadiusPx } from './graphVisuals'
 import { createInstancedMesh, createLineResources, createResourceCache, createResourceCounter, disposeInstancedMesh, disposeSceneResources, graphNodeColor, type Graph3DResourceCache } from './graphThreeVisuals'
+import { ensureSelectionRing, placeSelectionRing } from './graphThreeRing'
+import { writeGraph3DEdges } from './graphThreeEdges'
 import { useGraphA11y } from './useGraphA11y'
 import { canStartGraphPointer, captureGraphPointer, ownsGraphPointer, releaseGraphPointer } from './graphPointerOwnership'
 import { projectGraphLabels } from './graphLabels3D'
@@ -37,6 +39,7 @@ let scene: THREE.Scene | null=null
 let camera: THREE.PerspectiveCamera | null=null
 let mesh: THREE.InstancedMesh | null=null
 let glowMesh: THREE.InstancedMesh | null=null
+let ringMesh: THREE.Mesh | null=null
 let lines: THREE.LineSegments | null=null
 let resourceCache: Graph3DResourceCache | null=null
 const resources=createResourceCounter()
@@ -47,8 +50,7 @@ let simulation: Simulation<GraphPoint3D, undefined> | null=null
 let points: GraphPoint3D[]=[]
 let pointById=new Map<string, GraphPoint3D>()
 let pointColors: THREE.Color[]=[]
-let edgePositions=new Float32Array(0)
-let edgeColors=new Float32Array(0)
+const edgeBuffers={positions:new Float32Array(0),colors:new Float32Array(0)}
 let frame=0
 let dirty=true
 let disposed=false
@@ -76,6 +78,7 @@ function updatePaletteResources(): void {
 const palette=graphPalette(props.appearance, props.contrast)
 parentEdgeColor.set(palette.parentEdge);referenceEdgeColor.set(palette.referenceEdge);selectionEdgeColor.set(palette.selectionRing)
 resourceCache?.glow.color.set(palette.selectionRing);if (resourceCache) resourceCache.glow.opacity=props.contrast === 'high' ? .12 : .08
+resourceCache?.ringMaterial.color.set(palette.selectionRing)
 if (scene) scene.background=new THREE.Color(palette.canvas)
 }
 function ensureMeshes(): void {
@@ -93,6 +96,8 @@ if (!glowMesh || glowMesh.instanceMatrix.count < capacity) {
   glowMesh=createInstancedMesh(resourceCache!.sphere, resourceCache!.glow, capacity, resources);glowMesh.raycast=()=>undefined;scene.add(glowMesh)
 }
 glowMesh.count=points.length;glowMesh.visible=props.nodeStyle === 'constellation' && !props.degraded && !reducedMotion.matches
+/* 选中环：与节点外观无关，任何时候点中节点都看得到同一个圆环（不再只是「稍微变大一点」）。 */
+ringMesh=ensureSelectionRing(scene, resourceCache!, ringMesh)
 syncResources();if (host.value) host.value.dataset.glowActive=String(glowMesh.visible)
 }
 function updateCamera(): void {
@@ -134,27 +139,13 @@ points.forEach((point, index)=>{
   mesh!.setMatrixAt(index, matrix);mesh!.setColorAt(index, pointColors[index]!)
   if (glowMesh) { scaleVector.multiplyScalar(selected ? 1.26 : 1.55);matrix.compose(positionVector, rotation, scaleVector);glowMesh.setMatrixAt(index, matrix) }
 })
+/* 选中环跟着选中的点走，并且始终正对镜头（圆环几何在 XY 平面，复制镜头四元数即可）。 */
+if (ringMesh) { if (host.value) host.value.dataset.selectionRing=String(placeSelectionRing(ringMesh, points, props.selection, camera, nodeRadius())) }
 mesh.instanceMatrix.needsUpdate=true;if (mesh.instanceColor) mesh.instanceColor.needsUpdate=true
 // setColorAt lazily adds instanceColor, so recompile a material rendered before it existed.
 if (createdInstanceColors) (mesh.material as THREE.Material).needsUpdate=true
 if (glowMesh) glowMesh.instanceMatrix.needsUpdate=true
-const required=props.edges.length * 6
-if (edgePositions.length < required) {
-  edgePositions=new Float32Array(required);edgeColors=new Float32Array(required)
-  lineGeometry?.setAttribute('position', new THREE.BufferAttribute(edgePositions, 3));lineGeometry?.setAttribute('color', new THREE.BufferAttribute(edgeColors, 3))
-}
-let offset=0
-for (const edge of props.edges) {
-  const a=pointById.get(edge.source), b=pointById.get(edge.target);if (!a || !b) continue
-  edgePositions[offset]=a.x;edgePositions[offset + 1]=a.y;edgePositions[offset + 2]=a.z;edgePositions[offset + 3]=b.x;edgePositions[offset + 4]=b.y;edgePositions[offset + 5]=b.z
-  const selected=props.selection?.kind === 'edge' && props.selection.id === edge.id
-  const color=selected ? selectionEdgeColor : edge.kind === 'reference' ? referenceEdgeColor : parentEdgeColor
-  edgeColors[offset]=color.r;edgeColors[offset + 1]=color.g;edgeColors[offset + 2]=color.b;edgeColors[offset + 3]=color.r;edgeColors[offset + 4]=color.g;edgeColors[offset + 5]=color.b;offset += 6
-}
-lineGeometry?.setDrawRange(0, offset / 3)
-const positionAttribute=lineGeometry?.getAttribute('position'), colorAttribute=lineGeometry?.getAttribute('color')
-if (positionAttribute) positionAttribute.needsUpdate=true;if (colorAttribute) colorAttribute.needsUpdate=true
-lineGeometry?.computeBoundingSphere()
+writeGraph3DEdges({ edges:props.edges, pointById, selection:props.selection, colors:{ parent:parentEdgeColor, reference:referenceEdgeColor, selected:selectionEdgeColor }, geometry:lineGeometry, buffers:edgeBuffers })
 }
 function updateLabels(): void {
 if (!camera || !host.value) return
@@ -241,7 +232,7 @@ disposed=true;cancelAnimationFrame(frame);frame=0;simulation?.stop();simulation=
 window.removeEventListener('pointermove', pointerMove);window.removeEventListener('pointerup', pointerUp);window.removeEventListener('pointercancel', pointerCancel);canvas.value?.removeEventListener('webglcontextlost', contextLost);reducedMotion.removeEventListener('change', reducedMotionChanged)
 disposeSceneResources(resourceCache, lineGeometry, lineMaterial, mesh, glowMesh, resources);mesh=null;glowMesh=null;renderer?.dispose();renderer?.forceContextLoss()
 syncResources();if (host.value) host.value.dataset.glowActive='false'
-renderer=null;scene=null;camera=null;mesh=null;glowMesh=null;lines=null;points=[];pointById.clear();labels.value=[];action=null
+renderer=null;scene=null;camera=null;mesh=null;glowMesh=null;ringMesh=null;lines=null;points=[];pointById.clear();labels.value=[];action=null
 })
 watch(()=>[props.nodes, props.positions, props.layoutVersion], rebuild, { deep: false })
 watch(() => props.edges, rebuildEdges, { deep: false })
@@ -252,7 +243,7 @@ watch(()=>props.camera, value=>{ orbit={ ...value };updateCamera();dirty=true;wa
 watch(()=>[props.appearance, props.contrast], ()=>{ updatePaletteResources();if (lineMaterial) lineMaterial.opacity=props.contrast === 'high' ? .9 : .62;ensureMeshes();dirty=true;wake() })
 </script>
 <template>
-<div ref="host" class="force-graph-3d" data-test="force-graph-3d" :style="{'--graph-label':graphPalette(appearance,contrast).label,'--graph-label-bg':graphPalette(appearance,contrast).labelBackdrop}">
+<div ref="host" class="force-graph-3d" data-test="force-graph-3d" :style="{'--graph-label':graphPalette(appearance,contrast).label,'--graph-label-bg':graphPalette(appearance,contrast).labelBackdrop,'--graph-selection':graphPalette(appearance,contrast).selectionRing}">
   <div class="canvas-a11y" role="listbox" :data-node-version="nodeVersion" :aria-activedescendant="selection?.kind === 'node' ? `graph-3d-option-${selection.id}` : undefined" tabindex="0" @keydown="keydown">
     <canvas ref="canvas" aria-hidden="true" @pointerdown="pointerDown" @dblclick="doubleClick" @wheel="wheel" />
     <div class="sr-only"><span v-for="(point,index) in points" :id="`graph-3d-option-${point.id}`" :key="point.id" role="option" :aria-selected="selection?.kind === 'node' && selection.id === point.id" :aria-posinset="index+1" :aria-setsize="points.length">{{ point.locked&&point.kind==='entry'?'匿名加密条目':(point.label??point.kind) }}</span></div>
