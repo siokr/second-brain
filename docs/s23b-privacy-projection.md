@@ -13,6 +13,8 @@
 - 条目列表与旁支列表 IPC 返回 `{ items, hasLocked }`：锁定态 `items` 只含 `public` / `shared`，`hasLocked` 只是一个布尔值，不携带数量或标识符；可见过滤在分页 LIMIT 之前执行。解锁后 `items` 恢复完整列表、`hasLocked` 为 false。
 - 锁定态用已知 `entryId` / `refId` / 附件 sha 读取历史、附件、引用，或修改、删除条目/附件/引用与访问计数，都由主进程拒绝；公开与 `shared` 条目的同类操作不受影响。`ATTACHMENTS_BYTES` 在锁定时要求该 sha 至少属于一条可见且未删除的附件记录。
 - 渲染层在从未锁切到已锁时清空已打开的编辑标签、详情与历史旧视图，避免锁前缓存的敏感内容继续显示；已锁状态下的其他变更事件不得误清公开草稿。
+- 搜索与导出只保留布尔式缺口：搜索结果去掉 `skippedBranches` / `skippedEntries`，只留 `complete` 与固定文案；锁定分支连条数都不查，也不计入「搜索了 N 条」。导出删除逐条 `skipped[]`，分支摘要改成 `hasSkipped` 布尔，JSON schema 升到 2 并删掉 `counts.skippedLocked` / `counts.skippedUnreadable`；完成提示与 `incompleteReason` 只说明「不完整、解锁后重新导出」。收集阶段的 `skippedCount` 仅 `.vault` 包内摘要可读。
+- 明文 Markdown 的条目数必须标注「只含本次导出成功的部分」，不能读成全库总数。
 
 ## 出口与验收
 
