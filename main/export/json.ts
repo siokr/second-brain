@@ -6,16 +6,25 @@
  * Markdown 给人/AI 读，正文优先；JSON 给程序读，**结构优先且无损**。
  * 所以这里保留 id、时间戳、密级、模板名等 Markdown 里会被裁掉的信息。
  *
- * ## `skipped` 必须是一等字段，不是注释
+ * ## 完整性必须是一等字段，但不是「跳过了几条」
  *
- * 程序读 JSON 时不会去看文件末尾的一句话。所以「哪些没导出、为什么」
- * 必须是顶层字段，程序可以据此判断「这份数据完整吗」。
- * 如果只是塞进 `meta.note` 字符串里，任何调用方都会漏掉。
+ * 程序读 JSON 时不会去看文件末尾的一句话。所以 `complete` / `hasSkipped`
+ * 必须是顶层字段，调用方一眼能判断「这份数据完整吗」。
+ *
+ * 但 D51 之后**不再输出逐条跳过记录**：`skipped[].entryId`、`skippedLocked`、
+ * `skippedUnreadable` 都能用来推算锁定内容规模，明文包内部也一样不许有。
+ * 因此从 schemaVersion 1 起不兼容：2 版把三个计数字段换成 `hasSkipped` 布尔，
+ * 并删掉 `skipped` 数组。读的一方按 `schemaVersion` 分流，不会静默读错。
  */
 import type { ExportBundle } from './collect'
 
-/** 导出格式的 schema 版本。加字段时递增；读的一方据此判断能不能解析 */
-export const EXPORT_SCHEMA_VERSION = 1
+/**
+ * 导出格式的 schema 版本。加字段时递增；读的一方据此判断能不能解析。
+ *
+ * 2：按 D51 去掉 `counts.skippedLocked` / `counts.skippedUnreadable` 与
+ *    `skipped[]`，改用 `counts.hasSkipped` 布尔（不报条数、不含条目 id）。
+ */
+export const EXPORT_SCHEMA_VERSION = 2
 
 export interface ExportJson {
   schemaVersion: number
@@ -26,9 +35,9 @@ export interface ExportJson {
   complete: boolean
   counts: {
     entries: number
-    skippedLocked: number
-    skippedUnreadable: number
     branches: number
+    /** 有没有内容没导出。只有布尔，不给条数——D51 */
+    hasSkipped: boolean
   }
   vaultLocked: boolean
   roles: { id: string; name: string }[]
@@ -38,7 +47,7 @@ export interface ExportJson {
     roleName: string
     security: string
     entryCount: number
-    skippedCount: number
+    hasSkipped: boolean
   }[]
   entries: {
     id: string
@@ -53,27 +62,25 @@ export interface ExportJson {
     createdAt: number
     updatedAt: number
   }[]
-  /** 未导出的条目。完整时应为空数组，不是缺字段 */
-  skipped: { entryId: string; branchId: string; branchName: string; reason: string }[]
 }
 
 export function buildExportJson(bundle: ExportBundle): ExportJson {
-  const skippedLocked = bundle.skipped.filter((s) => s.reason === 'locked').length
-  const skippedUnreadable = bundle.skipped.filter((s) => s.reason === 'unreadable').length
+  /* 只看分支上的布尔。`bundle.skippedCount` 是 `.vault` 包内摘要专用的例外值，
+   * 明文 JSON 一旦读它，就等于把精确条数写进了不加密的地方。 */
+  const hasSkipped = bundle.branches.some((b) => b.hasSkipped)
 
   return {
     schemaVersion: EXPORT_SCHEMA_VERSION,
     generator: { app: 'second-brain', version: bundle.appVersion },
     exportedAt: bundle.at,
     scope: bundle.scopeLabel,
-    /* complete 是给程序用的布尔值：不看 skipped 的调用方也能一眼知道
+    /* complete 是给程序用的布尔值：不看别处的调用方也能一眼知道
      * 「这份数据能不能当全量用」。 */
-    complete: bundle.skipped.length === 0,
+    complete: !hasSkipped,
     counts: {
       entries: bundle.entries.length,
-      skippedLocked,
-      skippedUnreadable,
-      branches: bundle.branches.length
+      branches: bundle.branches.length,
+      hasSkipped
     },
     vaultLocked: bundle.vaultLocked,
     roles: bundle.roles,
@@ -83,7 +90,7 @@ export function buildExportJson(bundle: ExportBundle): ExportJson {
       roleName: b.roleName,
       security: b.security,
       entryCount: b.entryCount,
-      skippedCount: b.skippedCount
+      hasSkipped: b.hasSkipped
     })),
     entries: bundle.entries.map((e) => ({
       id: e.id,
@@ -97,12 +104,6 @@ export function buildExportJson(bundle: ExportBundle): ExportJson {
       security: e.security,
       createdAt: e.createdAt,
       updatedAt: e.updatedAt
-    })),
-    skipped: bundle.skipped.map((s) => ({
-      entryId: s.entryId,
-      branchId: s.branchId,
-      branchName: s.branchName,
-      reason: s.reason
     }))
   }
 }

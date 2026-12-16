@@ -5,15 +5,20 @@
  * 这样「哪些条目该导出、哪些被跳过、为什么跳过」只有一份判断——
  * 三种格式各自判断的话，迟早出现「MD 里漏了但 JSON 里有」这种不一致。
  *
- * ## 加密分支在锁定时怎么办（用户 2026-11-06 定：A+C 组合）
+ * ## 加密分支在锁定时怎么办（D51 修订了 S9 的「写明 N 条」）
  *
  * - **A 不导出内容**：锁定状态下加密分支的正文一律不进导出文件
- * - **C 但写明原因**：导出文件里显式列出「这 N 条因保险库锁定未导出」，
- *   而不是静默跳过。
+ * - **C 但写明原因**：导出文件里明确写「这份导出不完整，有内容因锁定没导出，
+ *   解锁后重新导出才能拿到」——**不写条数、不写是哪几条**。
  *
- * 为什么不能静默跳过：用户会拿到一个**看起来完整但实际残缺**的导出文件，
- * 而且永远不知道缺了什么。导出往往是「换机器 / 备份 / 交给 AI」的场景，
- * 拿到残缺文件却以为完整，后果比直接拒绝更糟。
+ * 为什么必须写明：用户会拿到一个**看起来完整但实际残缺**的导出文件，
+ * 导出往往是「换机器 / 备份 / 交给 AI」的场景，拿到残缺文件却以为完整，
+ * 后果比直接拒绝更糟。
+ *
+ * 为什么不写条数：D51 定锁定态不暴露 `encrypted`/`strict` 内容的可推算数量，
+ * 「一条」和「多条」的提示必须长得一模一样，否则导出文件本身成了计数探针。
+ * 收集阶段仍会算一个总数 `skippedCount`，但那是给 `.vault` 包内摘要用的
+ * 唯一例外（见下），**明文渲染与 IPC 一律不得读取**。
  *
  * 为什么不能导出密文（方案 B）：`sbenc:v1:…` 只有在装有本应用 + 同一把
  * 主密码的机器上才能解开，导出的文件在别处就是个乱码块。
@@ -22,14 +27,6 @@
 import type { Role, Branch, SecurityLevel } from '../../shared/domain'
 import { SECURITY_RANK, isSensitiveLevel } from '../../shared/domain'
 import type { Repositories } from '../repos'
-
-/** 一条被跳过的条目，以及为什么 */
-export interface SkippedEntry {
-  branchId: string
-  branchName: string
-  entryId: string
-  reason: 'locked' | 'unreadable'
-}
 
 export interface ExportEntry {
   id: string
@@ -52,8 +49,8 @@ export interface ExportBranchSummary {
   security: SecurityLevel
   /** 该分支导出了多少条 */
   entryCount: number
-  /** 该分支因锁定跳过了多少条 */
-  skippedCount: number
+  /** 该分支有内容没导出（锁定或损坏）。只说有没有，不报条数——D51 */
+  hasSkipped: boolean
 }
 
 export interface ExportBundle {
@@ -64,8 +61,12 @@ export interface ExportBundle {
   roles: { id: string; name: string }[]
   branches: ExportBranchSummary[]
   entries: ExportEntry[]
-  /** 被跳过的加密内容，格式里必须显式列出来 */
-  skipped: SkippedEntry[]
+  /**
+   * 被跳过的条目总数。**只允许 `.vault` 包内摘要读取**（D51 明写的例外：
+   * 加密包内部数量保留）。明文 Markdown / JSON 与 IPC 返回一律只看
+   * `hasSkipped` / `complete`，不得把这个数写出去。
+   */
+  skippedCount: number
   /** 是否处于锁定状态（决定要不要在文件顶部写「有不完整内容」） */
   vaultLocked: boolean
   /** 用户选择的导出范围描述，写进文件头 */
@@ -148,7 +149,7 @@ export function collectExport(options: CollectOptions): ExportBundle {
   const scopeLabel = describeScope(scope, roles)
 
   const entries: ExportEntry[] = []
-  const skipped: SkippedEntry[] = []
+  let skippedCount = 0
   const branchSummaries: ExportBranchSummary[] = []
 
   for (const branch of includedBranches) {
@@ -156,48 +157,41 @@ export function collectExport(options: CollectOptions): ExportBundle {
     const path = branchPaths.get(branch.id) ?? branch.name
     const roleName = roles.find((r) => r.id === branch.roleId)?.name ?? '未命名角色'
 
-    /* 锁定 + 加密分支 → 不取内容，只记「跳过了几条」。
-     * 注意这里仍然要数出条数：文件里得写「N 条未导出」，
-     * 静默跳过是 A+C 方案里明确要避免的那一半。
+    /* 锁定 + 加密分支 → 一条内容都不取。
      *
-     * 锁定状态下 listByBranch 依然能读到行（内容被标成 locked），
-     * 所以条数是准的——这正是 Entry.locked 这个标志位的用途。 */
+     * 从前这里会逐条 push 到 `skipped[]` 并在文件里写「N 条未导出」，
+     * D51 之后逐条记录、条数、条目 id 都属于可推算的敏感数量，一律不许落进输出。
+     *
+     * 这里仍然数一次条数，是 D51 明写的**唯一例外**：
+     * - `.vault` 包内摘要的 `counts.skipped` 要精确（加密包内部数量保留）；
+     * - 顺手用它判断「这个分支到底有没有内容」，避免给空分支发假的缺失提示。
+     * 这个数字只活在主进程与加密包内部，不进明文 Markdown / JSON / IPC。 */
     if (sensitive && vaultLocked) {
-      const list = repos.entries.listByBranch(branch.id, { limit: 1000 })
-      const own = list.filter((e) => e.primaryBranchId === branch.id)
+      const own = repos.entries
+        .listByBranch(branch.id, { limit: 1000 })
+        .filter((e) => e.primaryBranchId === branch.id)
       branchSummaries.push({
         id: branch.id,
         path,
         roleName,
         security: branch.security,
         entryCount: 0,
-        skippedCount: own.length
+        hasSkipped: own.length > 0
       })
-      for (const e of own) {
-        skipped.push({
-          branchId: branch.id,
-          branchName: path,
-          entryId: e.id,
-          reason: 'locked'
-        })
-      }
+      skippedCount += own.length
       continue
     }
 
     const list = repos.entries.listByBranch(branch.id, { limit: 1000 })
     let count = 0
-    let skippedCount = 0
+    let hasSkipped = false
 
     for (const entry of list) {
       if (entry.primaryBranchId !== branch.id) continue
-      /* 已解锁但读不出来 = 内容损坏，与「锁定」是两回事，单独记 */
+      /* 已解锁但读不出来 = 内容损坏，与「锁定」是两回事；
+       * 但对外同样只说「有不完整内容」，不报条数。 */
       if (entry.locked) {
-        skipped.push({
-          branchId: branch.id,
-          branchName: path,
-          entryId: entry.id,
-          reason: 'unreadable'
-        })
+        hasSkipped = true
         skippedCount += 1
         continue
       }
@@ -225,7 +219,7 @@ export function collectExport(options: CollectOptions): ExportBundle {
       roleName,
       security: branch.security,
       entryCount: count,
-      skippedCount
+      hasSkipped
     })
   }
 
@@ -235,7 +229,7 @@ export function collectExport(options: CollectOptions): ExportBundle {
     roles: roles.map((r) => ({ id: r.id, name: r.name })),
     branches: branchSummaries,
     entries,
-    skipped,
+    skippedCount,
     vaultLocked,
     scopeLabel
   }

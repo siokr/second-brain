@@ -487,9 +487,7 @@ export interface ExportResult {
   bytes: number
   /** 实际导出条数 */
   entries: number
-  /** 未导出的条数 */
-  skipped: number
-  /** skipped === 0 时为 true。false 表示这份导出不完整 */
+  /** false 表示这份导出不完整（不报缺多少条——D51） */
   complete: boolean
   message: string
   /** 不完整时的具体原因（说人话） */
@@ -587,9 +585,7 @@ export type SearchOutcome =
       ok: true
       hits: SearchHitView[]
       scanned: number
-      skippedBranches: number
-      skippedEntries: number
-      /** false = 有加密分支因锁定未搜索 */
+      /** false = 有内容因锁定/损坏没搜到（不报数量——D51） */
       complete: boolean
       message: string
     }
