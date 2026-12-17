@@ -34,6 +34,7 @@
 - **S19.1 体验优化已完成验证（2026-12-10）**：短窗口与图谱视觉、编辑器图片和外部拖入、工作模块宽度调整均已交付；总验收 `npm run verify` 完整通过。详细范围、专项验收、变异证据与截图索引见 [`s19-1-experience.md`](s19-1-experience.md)。
 - **S19.1 使用反馈修订（一）：关系图三处显示问题（已验证并提交，`0d3f49f`）**：2D 力导向拖动节点松手后不再把整张图重新热开（其他节点位置保持不动）；3D 深色画布选中节点的标签继续用画布的暗底浅字（不再借应用面板变成亮底）；3D 三种节点外观下选中都有同一个正对的选中环，不再只是「稍微放大」。真 Electron 验收 `verify:s19:graph-feedback` 通过，`mutate:s19:graph-feedback` 4/4 先红后绿；截图见 [`assets/s19-graph-feedback-3d.jpg`](assets/s19-graph-feedback-3d.jpg)。
 - **S19.1 使用反馈修订（二）：编辑框内嵌图片与八向自由缩放（已验证并提交，`d50e4cd`）**：编辑态图片不再放缩略图条，直接显示在正文原位；选中后四角四边共八个把手拖拽缩放，宽度为 10–100 的任意百分比、宽高比不变，写回 `{width=N%}`，渲染器接受任意 1–3 位数字并夹在 10–100。`verify:s19:editor-image`、`verify:s19:editor-drop` 通过，`mutate:s19:editor-image` 2/2、`mutate:s19:editor-drop` 2/2；截图见 [`assets/s19-editor-image-preview.png`](assets/s19-editor-image-preview.png)。规格见 `decisions-ux-workbench.md` 的 D39 修订。
+- **S19.1 使用反馈修订（三）：编辑框一张纸、3D 更小更清晰、保险库列表不再整包读（已验证，待用户确认）**：编辑态 `.inline-body` 统一底色与边框、textarea 用 `bare` 透明；`ForceGraph3D` 节点半径系数 `.48 → .29`（三档屏幕直径 5/9/12px，与 2D 同档）、球面细分 `24×16`、微光收紧、3D 标签坐标取整；`listEncryptedBackups` 只读包首尾片段解 header（整包读 5.9ms → 0.9ms；真 Electron 里 12 个备份 `backupStatus` 约 930ms → 约 30ms）。验收：`verify:s19:editor-image`（+`CHECK_IMAGE_SHARED_SURFACE`，变异 3/3）、`verify:s19:3d-sizes`（+`CHECK_3D_NOT_OVERSIZED` / `CHECK_3D_LABELS_CRISP`，变异 4/4）、`verify:s10:list`（变异 2/2）。截图见 `docs/assets/s19-editor-image-preview.png`、`s19-3d-size-normal.png`。
 
 ## 后续排期
 
