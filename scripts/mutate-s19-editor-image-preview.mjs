@@ -47,6 +47,13 @@ try {
       file: markdownFile, source: markdownSource,
       from: '\\{width=(\\d{1,3})%\\}', to: '\\{width=(25|50|75|100)%\\}',
       marker: 'CHECK_IMAGE_SIZE_RENDERED'
+    },
+    {
+      label: 'image block gets its own background (two surfaces)',
+      file: bodyFile, source: bodySource,
+      from: '.body-image { position:relative;display:block;align-self:flex-start;',
+      to: '.body-image { background:var(--panel);position:relative;display:block;align-self:flex-start;',
+      marker: 'CHECK_IMAGE_SHARED_SURFACE'
     }
   ]
   for (const mutation of mutations) {
@@ -62,7 +69,7 @@ try {
     writeFileSync(mutation.file, mutation.source)
     console.log(`PASS ${mutation.label} -> ${mutation.marker}`)
   }
-  console.log('PASS s19 editor inline image mutations 2/2')
+  console.log('PASS s19 editor inline image mutations 3/3')
 } finally {
   run('git', ['worktree', 'remove', '--force', worktree])
   rmSync(scratch, { recursive: true, force: true })

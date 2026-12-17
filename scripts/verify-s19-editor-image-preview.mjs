@@ -59,6 +59,15 @@ await withElectronFixture({
   assert.equal(initial.handles, 'e,n,ne,nw,s,se,sw,w', 'CHECK_IMAGE_EIGHT_HANDLES')
   assert.match(initial.draft, /^图片放在这里：\n!\[\]\(attachment:\/\/[0-9a-f]{64}\)/, 'CHECK_IMAGE_MARKUP_INSERTED')
 
+  /* 编辑态「一张纸」：文字块与图片块最终落到的背景色必须相同（二者都透明、共用 inline-body 的底色）。 */
+  const surface = await cdp.evaluate(`(()=>{
+    const effective=(el)=>{for(let n=el;n;n=n.parentElement){const c=getComputedStyle(n).backgroundColor;if(c&&c!=='rgba(0, 0, 0, 0)')return c}return 'rgba(0, 0, 0, 0)'}
+    const body=document.querySelector('[data-test="editor-inline-body"]'),ta=body.querySelector('.body-input'),fig=body.querySelector('.body-image')
+    return {text:effective(ta),image:effective(fig),surface:getComputedStyle(body).backgroundColor,own:[getComputedStyle(ta).backgroundColor,getComputedStyle(fig).backgroundColor]}
+  })()`)
+  assert.notEqual(surface.surface, 'rgba(0, 0, 0, 0)', `CHECK_IMAGE_SHARED_SURFACE: editor surface must have a real background: ${JSON.stringify(surface)}`)
+  assert.equal(surface.text, surface.image, `CHECK_IMAGE_SHARED_SURFACE: text and image blocks must resolve to the same effective background: ${JSON.stringify(surface)}`)
+
   /* 边把手（e）与角把手（se）各拖一次：宽度按拖出的像素 / 容器宽换成任意百分比 */
   const dragHandle = (handle, dx, dy) => cdp.evaluate(`(()=>{
     const figure=document.querySelector('.body-image'),rect=figure.getBoundingClientRect(),target=figure.querySelector('[data-handle="${handle}"]')

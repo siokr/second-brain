@@ -141,7 +141,7 @@ onBeforeUnmount(() => { if (session) { session = null; detachResizeListeners() }
         <textarea
           v-if="block.kind === 'text'"
           :ref="(element) => setTextarea(index, element)"
-          class="body-input"
+          class="body-input bare"
           :value="block.text"
           :placeholder="index === 0 ? placeholder : ''"
           :aria-describedby="ariaDescribedby"
@@ -188,12 +188,16 @@ onBeforeUnmount(() => { if (session) { session = null; detachResizeListeners() }
 .edit-workspace { flex:1;min-height:120px;display:flex;flex-direction:column;gap:8px;overflow:hidden }
 .edit-workspace.drag-active { position:relative;outline:2px solid var(--accent);outline-offset:-2px;background:var(--accent-faint) }
 .inline-body { flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;overflow:auto }
+/* 文本块与图片块共用这一块「纸面」底色与边框：以前 textarea 带全局的 --ctl-box 底色、图片块透明，
+   看起来像两种材质拼在一起。现在整块 inline-body 是一张纸，textarea 用 bare 变成透明。 */
+.inline-body { flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;overflow:auto;background:var(--ctl-box);border:1px solid var(--ctl-line);border-radius:var(--ctl-radius) }
+.inline-body:focus-within { border-color:var(--ctl-line-focus) }
 .body-input { flex:1;min-height:90px;width:100%;resize:none;padding:10px 12px;color:var(--text);font-family:var(--font-mono);font-size:calc(var(--fs-md) * var(--editor-zoom, 1));line-height:1.7;outline:none;user-select:text }
 /* 有图片时文本块按内容高度长：不然一个 flex:1 的 textarea 会把图片挤出视野 */
 .inline-body:has(.body-image) .body-input { flex:none;min-height:44px;field-sizing:content;overflow:hidden }
 .drop-hint { margin:-4px 2px 0;color:var(--dim);font-size:var(--fs-xs) }
 .drop-feedback { position:absolute;z-index:3;inset:8px;display:grid;place-items:center;border:1px dashed var(--accent);border-radius:var(--ctl-radius);background:color-mix(in srgb,var(--panel) 88%,transparent);color:var(--accent);font-size:var(--fs-sm);pointer-events:none }
-.body-image { position:relative;display:block;align-self:flex-start;max-width:100%;margin:2px 0;border:1px solid transparent;border-radius:4px }
+.body-image { position:relative;display:block;align-self:flex-start;max-width:calc(100% - 24px);margin:2px 12px;border:1px solid transparent;border-radius:4px }
 .body-image.selected { border-color:var(--accent) }
 .body-image img { display:block;width:100%;height:auto;max-width:100%;user-select:none }
 .image-unavailable { display:grid;place-items:center;min-height:48px;color:var(--dim) }
