@@ -24,6 +24,8 @@ const bridge: BridgeApi = {
   updateEntry: (input) => ipcRenderer.invoke(IPC.ENTRIES_UPDATE, input),
   removeEntry: (entryId) => ipcRenderer.invoke(IPC.ENTRIES_REMOVE, entryId),
   listEntries: (branchId) => ipcRenderer.invoke(IPC.ENTRIES_LIST, branchId),
+  listEntryHistory: (entryId) => ipcRenderer.invoke(IPC.ENTRIES_HISTORY_LIST, entryId),
+  restoreEntryHistory: (entryId, historyId) => ipcRenderer.invoke(IPC.ENTRIES_HISTORY_RESTORE, entryId, historyId),
 
   listTemplates: () => ipcRenderer.invoke(IPC.TEMPLATES_LIST),
   createTemplate: (input) => ipcRenderer.invoke(IPC.TEMPLATES_CREATE, input),
@@ -78,6 +80,9 @@ const bridge: BridgeApi = {
   backupClearPassword: () => ipcRenderer.invoke(IPC.BACKUP_CLEAR_PASSWORD),
   backupUpdate: (patch) => ipcRenderer.invoke(IPC.BACKUP_UPDATE, patch),
   backupRun: () => ipcRenderer.invoke(IPC.BACKUP_RUN),
+  backupRestorePickPackage: () => ipcRenderer.invoke(IPC.BACKUP_RESTORE_PICK_PACKAGE),
+  backupRestorePickParent: (selectionToken) => ipcRenderer.invoke(IPC.BACKUP_RESTORE_PICK_PARENT, selectionToken),
+  backupRestoreRun: (input) => ipcRenderer.invoke(IPC.BACKUP_RESTORE_RUN, input),
 
   searchRun: (payload) => ipcRenderer.invoke(IPC.SEARCH_RUN, payload),
 

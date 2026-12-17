@@ -17,25 +17,29 @@ const NL = String.fromCharCode(10)
 const MUTATIONS = [
   {
     id: '① 锁定仍然导出加密内容',
-    bug: '忽略 vaultLocked：锁定状态下照样把加密分支的明文写进文件',
+    /* 这里**故意同时打掉两层**（分支级 vaultLocked 判断 + 条目级 locked 判断）：
+     * 只打掉外层时，仓储返回的 entry.locked 仍然会把内容挡在文件外，
+     * 那条断言就永远抓不到东西。要证明断言有效，得把两道防线一起拆。 */
+    bug: '忽略 vaultLocked 与 entry.locked：锁定状态下照样把加密分支的内容写进文件',
     file: 'main/export/collect.ts',
     old: '    if (sensitive && vaultLocked) {',
     new: '    if (sensitive && false) {',
-    expect: '① 跳过原因标为 locked'
+    extraEdit: { old: '      if (entry.locked) {', new: '      if (false) {' },
+    expect: '① 锁定导出只剩明文分支的 2 条'
   },
   {
-    id: '② 静默跳过（不说明）',
-    bug: '跳过加密条目但不记录：用户拿到一个看起来完整、实际残缺的文件',
+    id: '② 锁定分支被当成没有缺口',
+    bug: '跳过加密分支却不标 hasSkipped：用户拿到一个看起来完整、实际残缺的文件',
     file: 'main/export/collect.ts',
-    old: '      for (const e of own) {',
-    new: '      for (const e of own.slice(0, 0)) {',
-    expect: '① 记录了 1 条被跳过'
+    old: '        hasSkipped: own.length > 0',
+    new: '        hasSkipped: false',
+    expect: '② Markdown 顶部必须有「不完整」警告'
   },
   {
     id: '③ 文件头没有「不完整」警告',
     bug: 'Markdown 顶部不写缺口：只有分支段落里有一行，容易被忽略',
     file: 'main/export/markdown.ts',
-    old: '  if (bundle.skipped.length > 0) {',
+    old: '  if (hasGap) {',
     new: '  if (false) {',
     expect: '② Markdown 顶部必须有「不完整」警告'
   },
@@ -51,7 +55,7 @@ const MUTATIONS = [
     id: '⑤ JSON 没有 complete 字段语义',
     bug: 'complete 恒为 true：调用方以为拿到了全量数据',
     file: 'main/export/json.ts',
-    old: '    complete: bundle.skipped.length === 0,',
+    old: '    complete: !hasSkipped,',
     new: '    complete: true,',
     expect: '② JSON complete = false'
   },
@@ -83,6 +87,22 @@ const MUTATIONS = [
     old: '      containsDoubleEncryptedEntries: hasSealedContent,',
     new: '      containsDoubleEncryptedEntries: encryptedBranches.length > 0  || hasSealedContent === hasSealedContent,',
     expect: '⑥ 这里导出时已解锁'
+  },
+  {
+    id: '⑨ JSON 重新带回逐条跳过记录',
+    bug: '把「跳过了几条」写回文件：条数与条目 id 都能反推加密分支规模（D51 明确禁止）',
+    file: 'main/export/json.ts',
+    old: '    counts: {',
+    new: '    counts: { ...{ skippedLocked: bundle.branches.filter((b) => b.hasSkipped).length },',
+    expect: '② JSON 不再有 counts.skippedLocked'
+  },
+  {
+    id: '⑩ 分支占位里回显条数',
+    bug: 'Markdown 缺口提示写「N 条」：一份和十份提示不同，导出文件成了计数探针',
+    file: 'main/export/markdown.ts',
+    old: "          '> 该分支有内容未导出（保险库锁定 / 内容损坏），这里不是空的。' +",
+    new: "          `> 该分支有 ${bundle.entries.length} 条内容未导出（保险库锁定 / 内容损坏），这里不是空的。` +",
+    expect: '②b 缺口提示里不许出现数字'
   }
 ]
 

@@ -1,14 +1,17 @@
 import * as THREE from 'three'
 import type { SemanticGraphNodeView } from '@shared/graph-semantic'
-import type { GraphTheme } from './types'
+import type { GraphAppearance, GraphTheme } from './types'
+import { graphNodeColorCss } from './graphVisuals'
 
 export interface Graph3DResourceCache {
   sphere: THREE.SphereGeometry
   degradedSphere: THREE.SphereGeometry
   shape: THREE.BoxGeometry
+  ring: THREE.RingGeometry
   solid: THREE.MeshBasicMaterial
   outline: THREE.MeshBasicMaterial
   glow: THREE.MeshBasicMaterial
+  ringMaterial: THREE.MeshBasicMaterial
 }
 export interface Graph3DResourceCount { created: number; disposed: number; active: number }
 export interface Graph3DResourceCounter { geometries: Graph3DResourceCount; materials: Graph3DResourceCount; instances: Graph3DResourceCount }
@@ -25,19 +28,26 @@ export function disposeMaterial(material: THREE.Material | null, counter: Graph3
 
 export function createResourceCache(counter: Graph3DResourceCounter): Graph3DResourceCache {
   const cache = {
-    sphere: trackGeometry(() => new THREE.SphereGeometry(1, 12, 8), counter),
+    /* 球面细分从 12×8 提到 24×16：低面数椭球的轮廓是折线，缩小的节点上看起来就是「糊」。 */
+    sphere: trackGeometry(() => new THREE.SphereGeometry(1, 24, 16), counter),
     degradedSphere: trackGeometry(() => new THREE.SphereGeometry(1, 6, 4), counter),
     shape: trackGeometry(() => new THREE.BoxGeometry(1.55, 1.55, 1.55), counter),
-    solid: trackMaterial(() => new THREE.MeshBasicMaterial({ vertexColors: true }), counter),
-    outline: trackMaterial(() => new THREE.MeshBasicMaterial({ vertexColors: true, wireframe: true }), counter),
-    glow: trackMaterial(() => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }), counter)
+    /* 选中环：和节点外观无关的独立圆环，始终朝向镜头（见 ForceGraph3D 的 updateObjects） */
+    ring: trackGeometry(() => new THREE.RingGeometry(1, 1.16, 32), counter),
+    // InstancedMesh injects instanceColor independently. Enabling vertexColors here
+    // also asks the geometry for a missing per-vertex color attribute, multiplying
+    // every instance by black in Chromium's WebGL renderer.
+    solid: trackMaterial(() => new THREE.MeshBasicMaterial(), counter),
+    outline: trackMaterial(() => new THREE.MeshBasicMaterial({ wireframe: true }), counter),
+    glow: trackMaterial(() => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }), counter),
+    ringMaterial: trackMaterial(() => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide }), counter)
   }; return cache
 }
 
 export function disposeResourceCache(cache: Graph3DResourceCache | null, counter: Graph3DResourceCounter): void {
   if (!cache) return
-  disposeGeometry(cache.sphere, counter); disposeGeometry(cache.degradedSphere, counter); disposeGeometry(cache.shape, counter)
-  disposeMaterial(cache.solid, counter); disposeMaterial(cache.outline, counter); disposeMaterial(cache.glow, counter)
+  disposeGeometry(cache.sphere, counter); disposeGeometry(cache.degradedSphere, counter); disposeGeometry(cache.shape, counter); disposeGeometry(cache.ring, counter)
+  disposeMaterial(cache.solid, counter); disposeMaterial(cache.outline, counter); disposeMaterial(cache.glow, counter); disposeMaterial(cache.ringMaterial, counter)
 }
 
 export function createInstancedMesh(geometry: THREE.BufferGeometry, material: THREE.Material, capacity: number, counter: Graph3DResourceCounter): THREE.InstancedMesh {
@@ -57,10 +67,6 @@ export function disposeSceneResources(cache: Graph3DResourceCache | null, geomet
   disposeInstancedMesh(mesh, counter); disposeInstancedMesh(glow, counter); disposeResourceCache(cache, counter); disposeGeometry(geometry, counter); disposeMaterial(material, counter)
 }
 
-export function graphNodeColor(node: SemanticGraphNodeView, theme: GraphTheme): THREE.Color {
-  if (node.locked) return new THREE.Color('#737782')
-  if (theme === 'kind') return new THREE.Color(node.kind === 'role' ? '#e8b44c' : node.kind === 'branch' ? '#67a7f5' : '#65c997')
-  if (node.kind === 'role' && node.color) return new THREE.Color(node.color)
-  const hue = [...node.roleId].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 360
-  return new THREE.Color().setHSL(hue / 360, .58, .58)
+export function graphNodeColor(node: SemanticGraphNodeView, theme: GraphTheme, appearance: GraphAppearance, roleColor?: string | null): THREE.Color {
+  return new THREE.Color(graphNodeColorCss(node, theme, appearance, roleColor))
 }

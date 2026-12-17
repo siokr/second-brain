@@ -18,13 +18,12 @@ import {
   type RenameBranchPayload,
   type RoleStats,
   type SetRefWeightPayload,
-  type SideEntry,
   type TemplateFieldPayload,
   type UpdateEntryPayload,
   type UpdateTemplatePayload
 } from '../../shared/ipc'
 import type { WeightTarget } from '../../shared/domain'
-import { NAME_MAX_CHARS, TEMPLATE_FIELD_TYPES, type TemplateField } from '../../shared/domain'
+import { NAME_MAX_CHARS, TEMPLATE_FIELD_TYPES, isSensitiveLevel, type TemplateField } from '../../shared/domain'
 import type { RefWithWeight, Repositories } from '../repos'
 import { readContent, saveContent } from '../storage/content-store'
 
@@ -66,17 +65,32 @@ function normalizeFields(fields: TemplateFieldPayload[] | undefined): TemplateFi
 
 export interface DataIpcOptions {  /** 数据库可能还没就绪（迁移失败时就是 null），所以用 getter 而不是直接传仓储 */
   getRepos: () => Repositories | null
+  isVaultLocked: () => boolean
   /** 附件根目录：<userData>/attachments */
   attachmentsRoot: string
 }
 
 export function registerDataIpc(options: DataIpcOptions): void {
-  const { getRepos, attachmentsRoot } = options
+  const { getRepos, attachmentsRoot, isVaultLocked } = options
 
   const repos = (): Repositories => {
     const current = getRepos()
     if (!current) throw new Error('数据库未就绪，看看主进程日志里的 [db] 报错')
     return current
+  }
+
+  const ENTRY_UNAVAILABLE = '条目不可用；保险库锁定时请先解锁'
+  const canReadEntry = (entryId: string): boolean => {
+    const entry = repos().entries.get(entryId)
+    return Boolean(entry && (!isVaultLocked() || !isSensitiveLevel(entry.security)))
+  }
+  const requireReadableEntry = (entryId: string): void => {
+    if (!canReadEntry(entryId)) throw new Error(ENTRY_UNAVAILABLE)
+  }
+  const requireReadableRef = (refId: string): void => {
+    const ref = repos().refs.get(refId)
+    if (!ref) throw new Error(ENTRY_UNAVAILABLE)
+    requireReadableEntry(ref.entryId)
   }
 
   ipcMain.handle(IPC.ROLES_LIST, () => repos().roles.list())
@@ -88,10 +102,12 @@ export function registerDataIpc(options: DataIpcOptions): void {
   // 命令面板的「N 分支 · M 条」：一次往返拿全，纯读（U20）
   ipcMain.handle(IPC.ROLES_STATS, (): RoleStats[] => {
     const r = repos()
+    const visibleOnly = isVaultLocked()
     return r.roles.list().map((role) => ({
       roleId: role.id,
       branchCount: r.branches.listByRole(role.id).length,
-      entryCount: r.entries.countByRole(role.id)
+      entryCount: r.entries.countByRole(role.id, visibleOnly),
+      visibleOnly
     }))
   })
 
@@ -122,11 +138,29 @@ export function registerDataIpc(options: DataIpcOptions): void {
   })
 
   ipcMain.handle(IPC.ENTRIES_LIST, (_event, branchId: string) => {
-    return repos().entries.listByBranch(text(branchId, 'branchId', 64), { limit: 100 })
+    const id = text(branchId, 'branchId', 64), r = repos(), locked = isVaultLocked()
+    return { items: r.entries.listByBranch(id, { limit: 100, visibleOnly: locked }),
+      hasLocked: locked && r.entries.countByBranch(id) > r.entries.countByBranch(id, true) }
+  })
+
+  ipcMain.handle(IPC.ENTRIES_HISTORY_LIST, (_event, entryId: string) => {
+    const id = text(entryId, 'entryId', 64)
+    requireReadableEntry(id)
+    return repos().entries.listHistory(id)
+  })
+
+  ipcMain.handle(IPC.ENTRIES_HISTORY_RESTORE, (_event, entryId: string, historyId: string) => {
+    requireReadableEntry(text(entryId, 'entryId', 64))
+    return repos().entries.restoreHistory(
+      text(entryId, 'entryId', 64),
+      text(historyId, 'historyId', 64)
+    )
   })
 
   ipcMain.handle(IPC.ATTACHMENTS_LIST, (_event, entryId: string) => {
-    return repos().attachments.listByEntry(text(entryId, 'entryId', 64))
+    const id = text(entryId, 'entryId', 64)
+    requireReadableEntry(id)
+    return repos().attachments.listByEntry(id)
   })
 
   /*
@@ -136,12 +170,16 @@ export function registerDataIpc(options: DataIpcOptions): void {
    */
   ipcMain.handle(IPC.ATTACHMENTS_BYTES, async (_event, sha256: string) => {
     const value = text(sha256, 'sha256', 64)
+    if (isVaultLocked() && !repos().attachments.listBySha(value).some((item) => canReadEntry(item.entryId))) {
+      throw new Error('附件不可用；保险库锁定时请先解锁')
+    }
     const bytes = await readContent(attachmentsRoot, value)
     return bytes
   })
 
   ipcMain.handle(IPC.ATTACHMENTS_ADD, async (_event, payload: AddAttachmentPayload) => {
     const entryId = text(payload?.entryId, 'entryId', 64)
+    requireReadableEntry(entryId)
     const filename = text(payload?.filename, '文件名', 200)
     const bytes = payload?.bytes
 
@@ -167,6 +205,7 @@ export function registerDataIpc(options: DataIpcOptions): void {
 
   ipcMain.handle(IPC.WEIGHTS_TOUCH, (_event, target: WeightTarget, id: string) => {
     if (target !== 'entry' && target !== 'branch') throw new Error(`未知的权重目标：${String(target)}`)
+    if (target === 'entry') requireReadableEntry(text(id, 'targetId', 64))
     repos().weights.touchVisit(target, text(id, 'targetId', 64))
   })
 
@@ -182,17 +221,19 @@ export function registerDataIpc(options: DataIpcOptions): void {
   })
 
   ipcMain.handle(IPC.BRANCHES_IMPACT, (_event, branchId: string) => {
-    return repos().branches.impact(text(branchId, 'branchId', 64))
+    return repos().branches.impact(text(branchId, 'branchId', 64), { visibleOnly: isVaultLocked() })
   })
 
   ipcMain.handle(IPC.BRANCHES_REMOVE, (_event, branchId: string) => {
-    repos().branches.remove(text(branchId, 'branchId', 64))
+    repos().branches.remove(text(branchId, 'branchId', 64), { vaultLocked: isVaultLocked() })
   })
 
   ipcMain.handle(IPC.BRANCH_WEIGHTS, (_event, roleId: string) => {
     const r = repos()
+    const requestedRoleId = text(roleId, 'roleId', 64)
+    if (isVaultLocked()) return {}
     const weights: Record<string, number> = {}
-    for (const branch of r.branches.listByRole(text(roleId, 'roleId', 64))) {
+    for (const branch of r.branches.listByRole(requestedRoleId)) {
       weights[branch.id] = r.weights.autoWeight('branch', branch.id)
     }
     return weights
@@ -212,6 +253,7 @@ export function registerDataIpc(options: DataIpcOptions): void {
   }
 
   ipcMain.handle(IPC.REFS_ADD, (_event, payload: AddRefPayload) => {
+    requireReadableEntry(text(payload?.entryId, 'entryId', 64))
     const weight = payload?.weightManual
     if (weight !== null && weight !== undefined && (typeof weight !== 'number' || weight < 0 || weight > 1)) {
       throw new Error('手填权重必须在 0–1 之间')
@@ -227,24 +269,35 @@ export function registerDataIpc(options: DataIpcOptions): void {
   })
 
   ipcMain.handle(IPC.REFS_LIST, (_event, entryId: string) => {
+    requireReadableEntry(text(entryId, 'entryId', 64))
     return repos()
       .refs.listByEntry(text(entryId, 'entryId', 64))
       .map(toDetail)
   })
 
-  ipcMain.handle(IPC.REFS_BY_BRANCH, (_event, branchId: string): SideEntry[] => {
-    const r = repos()
-    return r.refs.listByBranch(text(branchId, 'branchId', 64)).flatMap((ref) => {
+  ipcMain.handle(IPC.REFS_BY_BRANCH, (_event, branchId: string) => {
+    const r = repos(), locked = isVaultLocked()
+    const refs = r.refs.listByBranch(text(branchId, 'branchId', 64))
+    let hasLocked = false
+    const items = refs.flatMap((ref) => {
       const entry = r.entries.get(ref.entryId)
-      return entry ? [{ refId: ref.id, weight: ref.weight, note: ref.note, entry }] : []
+      if (!entry) return []
+      if (locked && isSensitiveLevel(entry.security)) {
+        hasLocked = true
+        return []
+      }
+      return [{ refId: ref.id, weight: ref.weight, note: ref.note, entry }]
     })
+    return { items, hasLocked }
   })
 
   ipcMain.handle(IPC.REFS_REMOVE, (_event, refId: string) => {
+    requireReadableRef(text(refId, 'refId', 64))
     repos().refs.softDelete(text(refId, 'refId', 64))
   })
 
   ipcMain.handle(IPC.REFS_SET_WEIGHT, (_event, payload: SetRefWeightPayload) => {
+    requireReadableRef(text(payload?.refId, 'refId', 64))
     const weight = payload?.weightManual
     if (weight !== null && (typeof weight !== 'number' || Number.isNaN(weight) || weight < 0 || weight > 1)) {
       throw new Error('手填权重必须在 0–1 之间')
@@ -254,6 +307,7 @@ export function registerDataIpc(options: DataIpcOptions): void {
 
   // ── 条目编辑 / 删除（S4 补上 S3 的遗留）──────────────
   ipcMain.handle(IPC.ENTRIES_UPDATE, (_event, payload: UpdateEntryPayload) => {
+    requireReadableEntry(text(payload?.entryId, 'entryId', 64))
     return repos().entries.update(text(payload?.entryId, 'entryId', 64), {
       primaryBranchId: payload?.primaryBranchId === undefined ? undefined : text(payload.primaryBranchId, 'primaryBranchId', 64),
       title: payload?.title === undefined ? undefined : text(payload.title, '标题', 200),
@@ -266,6 +320,7 @@ export function registerDataIpc(options: DataIpcOptions): void {
   })
 
   ipcMain.handle(IPC.ENTRIES_REMOVE, (_event, entryId: string) => {
+    requireReadableEntry(text(entryId, 'entryId', 64))
     repos().entries.softDelete(text(entryId, 'entryId', 64))
   })
 

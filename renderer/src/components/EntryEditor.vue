@@ -3,10 +3,11 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { type SecurityLevel } from '@shared/domain'
 import { renderMarkdown } from '../lib/markdown'
-import { attachmentCacheVersion, imageFilesFrom } from '../lib/clipboard-images'
+import { attachmentCacheVersion } from '../lib/clipboard-images'
 import { useEditorZoom } from '../composables/useEditorZoom'
 import type { SaveFeedback } from '../composables/useEditorSave'
 import NavIcon from './NavIcon.vue'
+import EditorInlineBody from './EditorInlineBody.vue'
 
 const props = defineProps<{
   title: string
@@ -31,6 +32,7 @@ const emit = defineEmits<{
   (event: 'title-change', value: string): void
   (event: 'body-change', value: string): void
   (event: 'paste-images', payload: { files: File[]; at: number }): void
+  (event: 'drop-files', files: File[]): void
   (event: 'save'): void
   (event: 'cancel'): void
   (event: 'delete'): void
@@ -47,7 +49,6 @@ const saveStatus = computed(() => {
 const preview = ref(false)
 /* 编辑区缩放（#13）：只放大正文/预览，不动侧栏 */
 const { percent: zoomPercent, reset: resetZoom, onWheel: onEditorWheel } = useEditorZoom()
-const bodyEl = ref<HTMLTextAreaElement | null>(null)
 const menuOpen = ref(false)
 /*
  * 渲染时把 attachment:// 换成 data URL（#12）。
@@ -61,31 +62,8 @@ const rendered = computed(() => {
   void attachmentCacheVersion.value
   return renderMarkdown(props.bodyMd, (sha) => props.resolveAttachment?.(sha) ?? null)
 })
-
 function onTitle(event: Event): void {
   emit('title-change', (event.target as HTMLInputElement).value)
-}
-
-function onBody(event: Event): void {
-  emit('body-change', (event.target as HTMLTextAreaElement).value)
-}
-
-/**
- * 粘贴图片（#12）。
- *
- * 只在剪贴板里**有图片**时拦截：否则会抢走纯文字粘贴的默认行为。
- * 图片交给父组件处理（存附件 + 回填标记），这里只负责
- * ① 阻止默认（不然浏览器会把图片塞成一段奇怪的 HTML）
- * ② 给出光标位置，让父组件能把标记插在光标处。
- */
-function onPaste(event: ClipboardEvent): void {
-  const images = imageFilesFrom(event.clipboardData)
-  if (!images.length) return
-  event.preventDefault()
-  const el = bodyEl.value
-  /* 光标位置；拿不到就追加到末尾 */
-  const at = el?.selectionStart ?? props.bodyMd.length
-  emit('paste-images', { files: images, at })
 }
 
 function onDelete(): void {
@@ -266,14 +244,15 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-      <textarea
+      <EditorInlineBody
         v-if="!preview"
-        ref="bodyEl"
-        class="body-input"
-        :value="bodyMd"
+        :body-md="bodyMd"
+        :resolve-attachment="resolveAttachment"
         placeholder="正文（Markdown）：写了什么、当时什么感觉、为什么重要"
-        @input="onBody"
-        @paste="onPaste"
+        aria-describedby="editor-drop-hint"
+        @body-change="emit('body-change', $event)"
+        @paste-images="emit('paste-images', $event)"
+        @drop-files="emit('drop-files', $event)"
       />
       <div v-else class="preview" v-html="rendered" />
 
@@ -390,26 +369,6 @@ onBeforeUnmount(() => {
  * 外层不再包一层带边框的 .pill —— 那会变成"框中框"（用户指出的边框重复）。
  */
 
-/*
- * 正文框：外观交给 base.css 的控件层（C 方向：填充色 + 8px 圆角 + 无边框），
- * 这里只保留"编辑区"特有的东西：等宽字体、行高、内边距、可选中。
- * 原来自己写一套 1px 边框 + 4px 圆角，会和旁边 8px 的控件并列看着不齐。
- */
-.body-input {
-  flex: 1;
-  min-height: 120px;
-  width: 100%;
-  resize: none;
-  padding: 10px 12px;
-  color: var(--text);
-  font-family: var(--font-mono);
-  /* 缩放系数独立于字号设置（#13）：两者相乘，互不覆盖 */
-  font-size: calc(var(--fs-md) * var(--editor-zoom, 1));
-  line-height: 1.7;
-  outline: none;
-  user-select: text;
-}
-
 .preview {
   flex: 1;
   min-height: 120px;
@@ -451,5 +410,7 @@ onBeforeUnmount(() => {
 .preview :deep(a) {
   color: var(--accent);
 }
+
+.preview :deep(img) { display:block;max-width:100%;height:auto;margin:8px auto }
 
 </style>

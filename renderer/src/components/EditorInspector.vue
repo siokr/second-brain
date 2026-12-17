@@ -2,7 +2,7 @@
 import { nextTick } from 'vue'
 import NavIcon from './NavIcon.vue'
 
-export type InspectorTab = 'properties' | 'attachments' | 'references'
+export type InspectorTab = 'properties' | 'attachments' | 'references' | 'history'
 
 defineProps<{ activeTab: InspectorTab }>()
 const emit = defineEmits<{
@@ -14,7 +14,8 @@ const emit = defineEmits<{
 const tabs: { id: InspectorTab; label: string }[] = [
   { id: 'properties', label: '属性' },
   { id: 'attachments', label: '附件' },
-  { id: 'references', label: '引用' }
+  { id: 'references', label: '引用' },
+  { id: 'history', label: '历史' }
 ]
 
 function onTabKeydown(event: KeyboardEvent, current: InspectorTab): void {
@@ -69,6 +70,6 @@ nav { min-width: 0; flex: 1; height: 100%; display: flex; }
 nav button { flex: 1; min-width: 0; color: var(--dim); font-size: var(--fs-xs); border-bottom: 2px solid transparent; }
 nav button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
 .close { width: 30px; height: 30px; display: grid; place-items: center; color: var(--dim); }
-.inspector-body { flex: 1; min-height: 0; overflow: auto; }
+.inspector-body { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; }
 .unpin { margin: 8px 8px 0 auto; height: 26px; display: block; font-size: var(--fs-xs); }
 </style>

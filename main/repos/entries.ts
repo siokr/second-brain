@@ -48,13 +48,13 @@ export interface EntryRepo {
   create(input: CreateEntryInput): Entry
   get(id: string): Entry | null
   getMany(ids: readonly string[]): Entry[]
-  listByBranch(branchId: string, options?: { limit?: number; offset?: number }): Entry[]
+  listByBranch(branchId: string, options?: { limit?: number; offset?: number; visibleOnly?: boolean }): Entry[]
   listByBranches(branchIds: readonly string[]): Entry[]
   /** 某个角色下的条目数（U20，必须走 COUNT(*)）。 */
-  countByRole(roleId: string): number
+  countByRole(roleId: string, visibleOnly?: boolean): number
   /** 某个分支下的条目总数（S12 图节点标注，必须走 COUNT(*)）。 */
-  countByBranch(branchId: string): number
-  countByBranches(branchIds: readonly string[]): Map<string, number>
+  countByBranch(branchId: string, visibleOnly?: boolean): number
+  countByBranches(branchIds: readonly string[], visibleOnly?: boolean): Map<string, number>
   listHistory(entryId: string): EntryHistory[]
   restoreHistory(entryId: string, historyId: string): Entry
   update(id: string, patch: UpdateEntryInput): Entry
@@ -394,31 +394,32 @@ export function createEntryRepo(
     listByBranch(branchId, options) {
       const limit = options?.limit ?? 200
       const offset = options?.offset ?? 0
-      return hydrateMany(camelizeAll<EntryRow>(entryRowsByBranch(db, branchId, limit, offset)))
+      return hydrateMany(camelizeAll<EntryRow>(entryRowsByBranch(db, branchId, limit, offset, options?.visibleOnly)))
     },
 
     listByBranches(branchIds) {
       return hydrateMany(camelizeAll<EntryRow>(entryRowsByBranches(db, branchIds)))
     },
 
-    countByRole(roleId) {
+    countByRole(roleId, visibleOnly = false) {
       const row = db
         .prepare(
           `SELECT COUNT(*) AS n
              FROM entry_role er
              JOIN entry e ON e.id = er.entry_id
-            WHERE er.role_id = :roleId AND e.deleted_at IS NULL`
+            WHERE er.role_id = :roleId AND e.deleted_at IS NULL
+              AND (:visibleOnly = 0 OR e.security IN ('public', 'shared'))`
         )
-        .get<{ n: number }>({ roleId })
+        .get<{ n: number }>({ roleId, visibleOnly: visibleOnly ? 1 : 0 })
       return row ? Number(row.n) : 0
     },
 
-    countByBranch(branchId) {
-      return entryCountByBranch(db, branchId)
+    countByBranch(branchId, visibleOnly) {
+      return entryCountByBranch(db, branchId, visibleOnly)
     },
 
-    countByBranches(branchIds) {
-      return entryCountsByBranches(db, branchIds)
+    countByBranches(branchIds, visibleOnly) {
+      return entryCountsByBranches(db, branchIds, visibleOnly)
     },
 
     listHistory(entryId) {

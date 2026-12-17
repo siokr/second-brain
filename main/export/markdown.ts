@@ -10,9 +10,14 @@
  * ## 锁定导致的不完整必须在顶部写，不能藏在文末
  *
  * 用户拿到一个「看起来完整」的导出文件是最糟的结果。所以：
- * - 顶部有醒目的一段：本次有 N 条因锁定未导出
- * - 每个受影响的条目位置还留一行 `> 该条目未导出`
+ * - 顶部有醒目的一段：有内容因锁定没导出，解锁后重新导出才能拿到
+ * - 受影响的分支位置还留一行占位
  * 这样无论是从头读还是直接搜到某一条，都能看到缺口。
+ *
+ * ## 但不许写「N 条」（D51）
+ *
+ * 条数、条目 id、逐条跳过记录都能用来推算加密分支的规模。
+ * 所以这里只分「有缺口 / 没缺口」两种文案，一条和多条完全一样。
  */
 import type { ExportBundle, ExportEntry } from './collect'
 
@@ -64,35 +69,39 @@ function renderEntry(entry: ExportEntry): string {
 export function renderMarkdown(bundle: ExportBundle): string {
   const out: string[] = []
 
+  /* 缺口只在两处判断：顶部声明与范围行。判断一次，两处共用。
+   * 只看分支上的布尔——`bundle.skippedCount` 是 `.vault` 包摘要专用的例外值，
+   * 明文文件一旦读它，就等于把精确条数写进了不加密的地方。 */
+  const hasGap = bundle.branches.some((b) => b.hasSkipped)
+
   out.push('# Second Brain 导出')
   out.push('')
   out.push(`- 导出时间：${iso(bundle.at)}`)
   out.push(`- 范围：${bundle.scopeLabel}`)
-  out.push(`- 条目数：${bundle.entries.length}`)
+  /* D51：条目数本身可以写，但必须说清它只覆盖这次真的导出来的内容，
+   * 不能被读成「库里一共就这么几条」。 */
+  out.push(
+    hasGap
+      ? `- 条目数：${bundle.entries.length}（**只含本次导出成功的部分**，不是全库总数）`
+      : `- 条目数：${bundle.entries.length}`
+  )
   out.push(
     '- **这是一份导出快照，不是真源**。改动请回到应用里做，否则此处与库会分叉。'
   )
 
-  /* ── 完整性声明：锁定时必须在顶部醒目说明 ──────────── */
-  if (bundle.skipped.length > 0) {
-    const locked = bundle.skipped.filter((s) => s.reason === 'locked').length
-    const broken = bundle.skipped.filter((s) => s.reason === 'unreadable').length
+  /* ── 完整性声明：锁定时必须在顶部醒目说明（不报条数，D51）────── */
+  if (hasGap) {
     out.push('')
     out.push('> ## ⚠️ 这份导出是**不完整**的')
     out.push('>')
-    if (locked > 0) {
-      out.push(
-        `> - **${locked} 条**加密分支的内容没有导出：导出时保险库处于**锁定**状态。`
-      )
-      out.push('>   解锁后重新导出，才能拿到这些内容。')
-    }
-    if (broken > 0) {
-      out.push(
-        `> - **${broken} 条**虽然解锁了但读不出来（内容可能已损坏），已跳过。`
-      )
-    }
+    out.push(
+      '> - 有内容因为保险库**锁定**或内容读不出来而**没有导出**。'
+    )
+    out.push(
+      '> - 解锁后重新导出，才能拿到这些内容。缺了多少条这里不作说明。'
+    )
     out.push('>')
-    out.push('> 缺失的条目在下方对应分支的位置也留了标记，不要以为那里本来是空的。')
+    out.push('> 缺失的位置在下方对应分支里也留了标记，不要以为那里本来是空的。')
   }
 
   if (bundle.vaultLocked) {
@@ -115,24 +124,24 @@ export function renderMarkdown(bundle: ExportBundle): string {
     /* 该角色下有没有任何可导出的内容？没有就整个角色跳过，
      * 免得导出一堆只有标题的空壳。 */
     const hasContent = roleBranches.some((b) => b.entryCount > 0)
-    if (!hasContent && !roleBranches.some((b) => b.skippedCount > 0)) continue
+    if (!hasContent && !roleBranches.some((b) => b.hasSkipped)) continue
 
     out.push('')
     out.push(`## 角色：${role.name}`)
 
     for (const branch of roleBranches) {
       const entries = byBranch.get(branch.id) ?? []
-      if (entries.length === 0 && branch.skippedCount === 0) continue
+      if (entries.length === 0 && !branch.hasSkipped) continue
 
       out.push('')
       out.push(`### ${branch.path.split(' / ').pop() ?? branch.path}`)
       out.push(`*分支路径：${branch.path}*`)
 
-      if (entries.length === 0 && branch.skippedCount > 0) {
+      if (entries.length === 0 && branch.hasSkipped) {
         /* 整个分支一条都没导出：这里必须写清楚，否则读者会以为分支是空的 */
         out.push('')
         out.push(
-          `> 该分支有 **${branch.skippedCount} 条**内容未导出（保险库锁定 / 内容损坏）。` +
+          '> 该分支有内容未导出（保险库锁定 / 内容损坏），这里不是空的。' +
             '解锁后重新导出才能拿到。'
         )
         continue
@@ -143,9 +152,9 @@ export function renderMarkdown(bundle: ExportBundle): string {
         out.push(renderEntry(entry))
       }
 
-      if (branch.skippedCount > 0) {
+      if (branch.hasSkipped) {
         out.push('')
-        out.push(`> 另有 **${branch.skippedCount} 条**未导出（保险库锁定 / 内容损坏）。`)
+        out.push('> 另有内容未导出（保险库锁定 / 内容损坏）。')
       }
     }
   }

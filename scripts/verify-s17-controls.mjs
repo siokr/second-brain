@@ -169,15 +169,15 @@ async function verifyPropertySurfaces() {
     })()`)
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'End', code: 'End', windowsVirtualKeyCode: 35 })
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'End', code: 'End', windowsVirtualKeyCode: 35 })
-    const endSelectsReferences = await cdp.waitFor(`document.activeElement?.getAttribute('data-test') === 'inspector-tab-references' &&
-      document.querySelector('[data-test="inspector-tab-references"]')?.getAttribute('aria-selected') === 'true'`, 500)
+    const endSelectsHistory = await cdp.waitFor(`document.activeElement?.getAttribute('data-test') === 'inspector-tab-history' &&
+      document.querySelector('[data-test="inspector-tab-history"]')?.getAttribute('aria-selected') === 'true'`, 500)
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 })
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 })
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
     const arrowSelectsAttachments = await cdp.waitFor(`document.activeElement?.getAttribute('data-test') === 'inspector-tab-attachments' &&
       document.querySelector('[data-test="inspector-tab-attachments"]')?.getAttribute('tabindex') === '0'`, 500)
-    const tabAriaLinked = await cdp.evaluate(`['properties','attachments','references'].every(id => {
+    const tabAriaLinked = await cdp.evaluate(`['properties','attachments','references','history'].every(id => {
       const tab = document.querySelector('[data-test="inspector-tab-' + id + '"]')
       return tab?.getAttribute('aria-controls') === 'inspector-panel-' + id
     }) && (() => {
@@ -221,8 +221,8 @@ async function verifyPropertySurfaces() {
 
     check('属性浮层可固定为单列检查器', popoverOpened && popoverFocused && closeFocus &&
       reopenFocus && escapeFocus && pinned &&
-      inspectorState.inspectorCount === 1 && inspectorState.tabs.join(',') === '属性,附件,引用' && inspectorState.properties)
-    check('检查器页签支持键盘与 ARIA 关联', tabFocused && endSelectsReferences && arrowSelectsAttachments && tabAriaLinked)
+      inspectorState.inspectorCount === 1 && inspectorState.tabs.join(',') === '属性,附件,引用,历史' && inspectorState.properties)
+    check('检查器页签支持键盘与 ARIA 关联', tabFocused && endSelectsHistory && arrowSelectsAttachments && tabAriaLinked)
     check('检查器页签切换对应内容', attachmentBody && referenceBody)
     check('取消固定恢复浮层偏好', unpinned)
     check('窄窗口临时使用浮层且保留固定偏好', narrowClosedInspector && narrowUsesPopover &&

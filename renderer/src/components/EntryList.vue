@@ -8,6 +8,8 @@ import SelectField from './SelectField.vue'
 
 const props = defineProps<{
   entries: Entry[]
+  hasLocked?: boolean
+  visibleOnly?: boolean
   activeEntryId: string | null
   path: Branch[]
   sortKey: 'title' | 'updated' | 'fields'
@@ -136,9 +138,10 @@ onBeforeUnmount(() => {
     </nav>
     <div class="crumbs" :style="{ '--role-accent': accent }">
       <span class="cur" :title="path.at(-1)?.name">{{ path.at(-1)?.name ?? '未选分支' }}</span>
-      <span class="count status-text">{{ entries.length }} 条</span>
+      <span class="count status-text">{{ visibleOnly ? '可见 ' : '' }}{{ entries.length }} 条</span>
       <SelectField
         class="sort-key"
+        data-test="memory-sort-key"
         :model-value="sortKey"
         :options="[...sortOptions]"
         variant="pill"
@@ -148,10 +151,12 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="btn-ghost sort-btn"
-        aria-label="降序排列"
+        data-test="memory-sort-direction"
+        :aria-label="sortDir === 'desc' ? '当前降序，切换为升序' : '当前升序，切换为降序'"
         :aria-pressed="sortDir === 'desc'"
         @click="emit('sort', sortKey)"
       >
+        <span aria-hidden="true">{{ sortDir === 'desc' ? '↓' : '↑' }}</span>
         {{ sortDir === 'desc' ? '降序' : '升序' }}
       </button>
     </div>
@@ -219,6 +224,7 @@ onBeforeUnmount(() => {
           <span class="sec status-text" :class="SECURITY_CLASS[entry.security]">{{ SECURITY_LABEL[entry.security] }}</span>
         </span>
       </button>
+      <p v-if="hasLocked" class="empty locked-placeholder">解锁后可见</p>
       <p v-if="!entries.length && branchCount === 0" class="empty first-run">
         <span class="first-run-title">这个角色还没有分支</span>
         <span class="first-run-hint">分支是放记忆的抽屉，先建一个才能记东西。</span>
@@ -229,7 +235,7 @@ onBeforeUnmount(() => {
           手动建第一个
         </button>
       </p>
-      <p v-else-if="!entries.length" class="empty empty-branch">
+      <p v-else-if="!entries.length && !hasLocked" class="empty empty-branch">
         <span class="first-run-title">这个分支还没有条目</span>
         <button type="button" class="btn-primary" @click="emit('new')">写第一条</button>
         <button type="button" class="btn-secondary" data-test="empty-import" @click="emit('import')">
@@ -264,7 +270,8 @@ onBeforeUnmount(() => {
           <span class="f">{{ fieldCount(entry) || '—' }}</span>
           <span class="s status-text" :class="SECURITY_CLASS[entry.security]">{{ SECURITY_LABEL[entry.security] }}</span>
         </div>
-        <div v-if="!entries.length" class="empty">这个分支还没有条目</div>
+        <div v-if="hasLocked" class="empty locked-placeholder">解锁后可见</div>
+        <div v-if="!entries.length && !hasLocked" class="empty">这个分支还没有条目</div>
       </div>
     </template>
   </div>
@@ -343,14 +350,20 @@ onBeforeUnmount(() => {
 }
 
 .sort-key :deep(.trigger) {
-  padding: 0 5px;
-  gap: 4px;
+  min-width: 82px;
+  padding: 0 9px;
+  gap: 7px;
   font-size: var(--fs-sm);
 }
 
 .sort-btn {
   flex: none;
-  padding-inline: 3px;
+  min-width: 52px;
+  padding-inline: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--ctl-bg);
+  color: var(--muted);
 }
 
 /*

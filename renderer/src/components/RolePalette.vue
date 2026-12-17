@@ -74,7 +74,7 @@ function scrollCursorIntoView(): void {
 function statLine(roleId: string): string {
   const stat = statsOf.value.get(roleId)
   if (!stat) return '— 分支 · — 条'
-  return `${stat.branchCount} 分支 · ${stat.entryCount} 条`
+  return `${stat.branchCount} 分支 · ${stat.visibleOnly ? '可见 ' : ''}${stat.entryCount} 条`
 }
 
 function pick(roleId: string): void {

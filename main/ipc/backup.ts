@@ -8,17 +8,21 @@
  * 这是 D30（API key 同样处理）之外的第二次应用同一条规则：
  * 凭据只在主进程内存/加密存储里。
  */
-import { ipcMain } from 'electron'
+import { dialog, ipcMain } from 'electron'
 import { IPC, type BackupStatusPayload, type BackupEntryView, type BackupRunResult } from '../../shared/ipc'
 import type { BackupConfigStore } from '../backup/config'
 import { execute, lastBackupResult } from '../backup/scheduler'
 import { listEncryptedBackups } from '../backup/encrypted'
 import { VaultError } from '../crypto/errors'
+import { RestoreSelectionStore, runRestoreSelection } from '../backup/restore-ui'
 
 export interface BackupIpcOptions {
   getStore: () => BackupConfigStore | null
   getBackupsRoot: () => string
 }
+
+const restoreSelections = new RestoreSelectionStore()
+const trackedRestoreOwners = new Set<number>()
 
 function requireStore(options: BackupIpcOptions): BackupConfigStore {
   const store = options.getStore()
@@ -159,6 +163,32 @@ export function registerBackupIpc(options: BackupIpcOptions): void {
       }
     }
   })
+
+  ipcMain.handle(IPC.BACKUP_RESTORE_PICK_PACKAGE, async (event) => {
+    const picked = await dialog.showOpenDialog({
+      title: '选择 Second Brain 加密备份',
+      properties: ['openFile'],
+      filters: [{ name: 'Second Brain 备份', extensions: ['sbbak'] }]
+    })
+    if (picked.canceled || !picked.filePaths[0]) return null
+    const ownerId = event.sender.id
+    if (!trackedRestoreOwners.has(ownerId)) {
+      trackedRestoreOwners.add(ownerId)
+      event.sender.once('destroyed', () => {
+        trackedRestoreOwners.delete(ownerId)
+        restoreSelections.clearOwner(ownerId)
+      })
+    }
+    return restoreSelections.create(ownerId, picked.filePaths[0])
+  })
+
+  ipcMain.handle(IPC.BACKUP_RESTORE_PICK_PARENT, async (event, selectionToken: string) => {
+    const picked = await dialog.showOpenDialog({ title: '选择隔离恢复位置', properties: ['openDirectory', 'createDirectory'] })
+    if (picked.canceled || !picked.filePaths[0]) return null
+    return { parentDir: restoreSelections.selectParent(event.sender.id, selectionToken, picked.filePaths[0]) }
+  })
+
+  ipcMain.handle(IPC.BACKUP_RESTORE_RUN, async (event, input) => runRestoreSelection(restoreSelections, event.sender.id, input))
 }
 
 export type { BackupEntryView }

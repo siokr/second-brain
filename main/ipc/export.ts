@@ -115,10 +115,9 @@ export function registerExportIpc(options: ExportIpcOptions): void {
 
       await writeFile(picked.filePath, content, 'utf8')
 
-      /* 完整性：skipped 非空就是不完整。原因要分开写，
-       * 「锁定」和「内容损坏」对用户意味着完全不同的下一步。 */
-      const lockedCount = bundle.skipped.filter((s) => s.reason === 'locked').length
-      const brokenCount = bundle.skipped.filter((s) => s.reason === 'unreadable').length
+      /* 完整性：只看分支布尔。D51 之后不报「另有 N 条未导出」——
+       * 一条和多条的完成提示必须完全一致，否则提示本身成了计数探针。 */
+      const hasSkipped = bundle.branches.some((b) => b.hasSkipped)
 
       const result: ExportResult = {
         ok: true,
@@ -126,10 +125,9 @@ export function registerExportIpc(options: ExportIpcOptions): void {
         fileName: basename(picked.filePath) || join(picked.filePath),
         bytes: Buffer.byteLength(content, 'utf8'),
         entries: bundle.entries.length,
-        skipped: bundle.skipped.length,
-        complete: bundle.skipped.length === 0,
-        message: buildMessage(payload.format, bundle.entries.length, bundle.skipped.length),
-        incompleteReason: buildReason(lockedCount, brokenCount)
+        complete: !hasSkipped,
+        message: buildMessage(payload.format, bundle.entries.length, hasSkipped),
+        incompleteReason: buildReason(hasSkipped)
       }
       return result
     } catch (err) {
@@ -138,19 +136,20 @@ export function registerExportIpc(options: ExportIpcOptions): void {
   })
 }
 
-function buildMessage(format: ExportPayload['format'], entries: number, skipped: number): string {
+function buildMessage(format: ExportPayload['format'], entries: number, hasSkipped: boolean): string {
   const name = format === 'markdown' ? 'Markdown' : format === 'json' ? 'JSON' : '加密包'
   const base = `已导出 ${entries} 条（${name}）`
-  return skipped > 0 ? `${base}，另有 ${skipped} 条未导出。` : `${base}，内容完整。`
+  return hasSkipped ? `${base}，但没有导全，有内容未导出。` : `${base}，内容完整。`
 }
 
-function buildReason(locked: number, broken: number): string {
-  const parts: string[] = []
-  if (locked > 0) {
-    parts.push(`${locked} 条因为保险库锁定没有导出，解锁后重新导出才能拿到`)
-  }
-  if (broken > 0) {
-    parts.push(`${broken} 条虽然解锁了但读不出来（内容可能已损坏），已跳过`)
-  }
-  return parts.join('；')
+/**
+ * 不完整的具体原因。**不报条数、不报是哪些条目**（D51）。
+ * 保险库锁定与内容损坏给同一句话：对用户来说下一步都一样——解锁后重导。
+ */
+function buildReason(hasSkipped: boolean): string {
+  if (!hasSkipped) return ''
+  return (
+    '有内容因为保险库锁定或内容读不出来而没有被导出，解锁后重新导出才能拿到。' +
+    '具体缺了多少条这里不作说明。'
+  )
 }

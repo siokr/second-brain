@@ -1,8 +1,10 @@
 /**
  * 检索 IPC（S11）。
  *
- * 结果里带 `complete` 与 `skippedBranches`：界面必须能显示
- * 「结果不完整（N 个加密分支因锁定未搜索）」。这是 S9/S10 同一条原则的第三次应用。
+ * 结果里带 `complete` 布尔：界面必须能显示「结果不完整，解锁后重试」。
+ * 这是导出那条原则的第三次应用。
+ *
+ * D51：只传布尔，不传跳过的分支数 / 条目数——那些数能反推加密分支规模。
  */
 import { ipcMain } from 'electron'
 import { IPC, type SearchPayload, type SearchOutcome } from '../../shared/ipc'

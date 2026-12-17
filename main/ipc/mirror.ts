@@ -3,12 +3,14 @@
  */
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import type { MirrorConfigStore } from '../mirror/config'
-import { lastMirrorResult, syncNow } from '../mirror/scheduler'
+import { mirrorStatusResult, syncNow } from '../mirror/scheduler'
 
 export interface MirrorIpcOptions {
   store: MirrorConfigStore
   /** 换目录后通知调度层（它缓存的是 getRoot 回调） */
   onRootChanged?: () => void
+  /** 保险库当前锁没锁：锁定状态一变，上次同步结果就不能再显示（D51） */
+  isLocked?: () => boolean
 }
 
 export function registerMirrorIpc(options: MirrorIpcOptions): void {
@@ -19,7 +21,7 @@ export function registerMirrorIpc(options: MirrorIpcOptions): void {
     return {
       root: config.root,
       lastSyncAt: config.lastSyncAt,
-      result: lastMirrorResult()
+      result: await mirrorStatusResult(options.isLocked)
     }
   })
 

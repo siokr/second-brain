@@ -19,6 +19,7 @@ import {
 } from '../composables/useUiScale'
 import { useTheme } from '../composables/useTheme'
 import { VISIBLE_THEMES } from '../lib/themes'
+import RestoreBackupPanel from './RestoreBackupPanel.vue'
 
 const props = defineProps<{
   open: boolean
@@ -26,6 +27,7 @@ const props = defineProps<{
   roleCount: number
   branchCount: number
   entryCount: number
+  visibleOnly?: boolean
   aiStatus: AiStatus | null
   aiBusy: boolean
   mirrorStatus: MirrorStatus | null
@@ -246,7 +248,7 @@ function submit(): void {
             <div class="value mono">{{ mirrorStatus?.root ?? '尚未初始化' }}</div>
             <div class="note">
               明文分支导出为 Markdown + 附件；加密 / 严密分支只留占位说明，不写明文。
-              删除镜像不影响真源，下次同步会重建。
+              明文分支里密级更高的条目同样只留占位。删除镜像不影响真源，下次同步会重建。
             </div>
             <div class="ai-actions">
               <button type="button" class="ctl-btn mini" :disabled="mirrorBusy" @click="emit('mirror-sync')">
@@ -258,18 +260,19 @@ function submit(): void {
               <span class="note">
                 {{
                   mirrorStatus?.lastSyncAt
-                    ? `上次同步 ${new Date(mirrorStatus.lastSyncAt).toLocaleString('zh-CN', { hour12: false })} · ${mirrorStatus.result?.entries ?? 0} 条 / ${mirrorStatus.result?.filesWritten ?? 0} 个文件`
+                    ? `上次同步 ${new Date(mirrorStatus.lastSyncAt).toLocaleString('zh-CN', { hour12: false })} · 可见 ${mirrorStatus.result?.visibleEntries ?? 0} 条 / ${mirrorStatus.result?.filesWritten ?? 0} 个文件${mirrorStatus.result?.hasHidden ? '（有占位）' : ''}`
                     : '还没同步过'
                 }}
               </span>
             </div>
+            <RestoreBackupPanel />
           </template>
 
           <!-- 关于 -->
           <template v-else>
             <p class="about">
               {{ APP_NAME }} · 个人记忆管理系统。记忆随时间演化，结构化上下文可导出给 AI，
-              敏感分支不上传云端。当前库：{{ roleCount }} 个角色 / {{ branchCount }} 个分支；当前分支 {{ entryCount }} 条。
+              敏感分支不上传云端。当前库：{{ roleCount }} 个角色 / {{ branchCount }} 个分支；当前分支 {{ visibleOnly ? '可见 ' : '' }}{{ entryCount }} 条。
             </p>
             <table class="kv">
               <tbody>

@@ -93,8 +93,9 @@ async function main(): Promise<void> {
 
   // ── 第一次同步 ─────────────────────────────────────
   const first = await syncMirror(app.repos, root, attachmentsRoot)
-  equal(first.entries, 2, '明文分支里共 2 条会被导出（加密分支不计）')
+  equal(first.visibleEntries, 2, '明文分支里共 2 条会被导出（加密分支不计）')
   assert(first.filesWritten >= 4, '至少写了 2 个 md + 1 个附件 + 1 个占位')
+  assert(first.hasHidden, '有加密分支只留占位')
 
   const gachaDir = join(root, 'gamer', '游戏', '抽卡')
   const files = listFiles(gachaDir)
@@ -139,9 +140,43 @@ async function main(): Promise<void> {
   // ── 明文分支改成加密 → 明文被撤掉 ───────────────────
   branches.update(gacha.id, { securityOverride: 'encrypted' })
   const fourth = await syncMirror(app.repos, root, attachmentsRoot)
-  assert(fourth.encryptedBranches >= 2, '两个加密分支都写占位')
+  assert(fourth.hasHidden, '两个加密分支都写占位')
   assert(exists(join(gachaDir, '.encrypted-notice.md')), '改成加密后出现占位')
   equal(listFiles(gachaDir).filter((name) => name.endsWith('.md') && name !== '.encrypted-notice.md'), [], '改成加密后明文被删除')
+
+  // ── 条目密级高于明文分支（D51）→ 任何状态都不写明文 ──
+  /* 造一块新的明文分支，往里放一条 security:'encrypted' 的条目：
+   * 这正是 S23B 探针查出的真缺陷——镜像原先只看 branch.security，
+   * 解锁态会把这类条目的标题和正文原样写到磁盘上。 */
+  const mixed = branches.create({ roleId: work.id, name: '混合' })
+  const plain = entries.create({ primaryBranchId: mixed.id, title: '可以公开', bodyMd: '公开正文', roleIds: [work.id] })
+  const sealed = entries.create({ primaryBranchId: mixed.id, title: '敏感标题XYZ', bodyMd: '敏感正文XYZ', roleIds: [work.id], security: 'encrypted' })
+
+  const mixedDir = join(root, '社畜', '混合')
+  const unlocked = await syncMirror(app.repos, root, attachmentsRoot)
+  assert(exists(join(mixedDir, '.encrypted-notice.md')), '密级更高的条目留占位说明')
+  const mixedPlain = listFiles(mixedDir).filter((name) => name.endsWith('.md') && name !== '.encrypted-notice.md')
+  equal(mixedPlain.length, 1, '同目录只有那条公开条目写成明文')
+  const plainContent = readFileSync(join(mixedDir, mixedPlain[0] as string), 'utf8')
+  assert(plainContent.includes('公开正文'), '公开条目照常写出正文')
+  assert(!plainContent.includes(sealed.id), '公开条目的文件名/内容里没有敏感条目')
+  for (const name of listFiles(mixedDir)) {
+    const text = readFileSync(join(mixedDir, name), 'utf8')
+    assert(!text.includes('敏感标题XYZ') && !text.includes('敏感正文XYZ'), `解锁态镜像不含敏感内容（${name}）`)
+  }
+  equal(unlocked.visibleEntries, 2, '计数只含可见条目：周报 + 混合分支里那条公开条目')
+
+  // 锁上保险库：计数与文件集合必须与解锁态一致，且不能出现「未命名」空壳
+  entryCrypto.setLocked(true)
+  const locked = await syncMirror(app.repos, root, attachmentsRoot)
+  entryCrypto.setLocked(false)
+  equal(locked.visibleEntries, unlocked.visibleEntries, '锁定与解锁的可见条目数一致')
+  equal(listFiles(mixedDir).sort(), [...mixedPlain, '.encrypted-notice.md'].sort(), '锁定态没有多出空壳文件')
+  const mixedNotice = readFileSync(join(mixedDir, '.encrypted-notice.md'), 'utf8')
+  assert(!mixedNotice.includes(plain.title) && !mixedNotice.includes(sealed.title), '占位文件不写任何条目标题')
+  assert(!listFiles(mixedDir).some((name) => name.includes('未命名')), '锁定态不再产生「未命名」空文件')
+  entries.softDelete(plain.id)
+  entries.softDelete(sealed.id)
 
   app.close()
   rmSync(dir, { recursive: true, force: true })

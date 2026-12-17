@@ -20,9 +20,13 @@
  *
  * ## 锁定时的行为
  *
- * 加密分支整段跳过，并在结果里**显式报告**「N 个分支因锁定未搜索」。
- * 与 S9 导出同一个理由：用户不该拿到一个看起来完整、实际残缺的结果，
+ * 加密分支整段跳过，并在结果里**显式报告「结果不完整」**。
+ * 与导出同一个理由：用户不该拿到一个看起来完整、实际残缺的结果，
  * 却以为库是空的。
+ *
+ * 但**不报数量、不报是哪几条**（D51）：`complete: false` 就够了。
+ * 「一个分支没搜」和「十个分支没搜」的用户提示必须长得一模一样，
+ * 否则搜索框本身成了数加密分支规模的探针。
  */
 import type { Entry, FieldValue, SecurityLevel } from '../../shared/domain'
 import { isSensitiveLevel } from '../../shared/domain'
@@ -68,11 +72,7 @@ export interface SearchResult {
   hits: SearchHit[]
   /** 搜了多少条（含加密分支解出来的） */
   scanned: number
-  /** 因锁定未搜索的分支数量 */
-  skippedBranches: number
-  /** 因锁定未搜索的条目数量（估算，按分支内的条数） */
-  skippedEntries: number
-  /** 是否完整（有锁定分支时为 false） */
+  /** 是否完整（有锁定分支或读不出来的内容时为 false）。**不给计数**——D51 */
   complete: boolean
   message: string
 }
@@ -194,8 +194,6 @@ export function search(options: SearchOptions): SearchResult {
     return {
       hits: [],
       scanned: 0,
-      skippedBranches: 0,
-      skippedEntries: 0,
       complete: true,
       message: '请输入关键词，或添加一个字段筛选条件。'
     }
@@ -211,16 +209,16 @@ export function search(options: SearchOptions): SearchResult {
 
   const hits: SearchHit[] = []
   let scanned = 0
-  let skippedBranches = 0
-  let skippedEntries = 0
+  /* 只记「有没有缺口」，不记缺多少——数出来就容易被写进提示（D51） */
+  let complete = true
 
   for (const branch of targets) {
     const sensitive = isSensitiveLevel(branch.security)
 
     if (sensitive && vaultLocked) {
-      /* 锁定的加密分支：不搜，但记下来要报告 */
-      skippedBranches += 1
-      skippedEntries += repos.entries.listByBranch(branch.id, { limit: 1000 }).length
+      /* 锁定的加密分支：整段不搜，连 listByBranch 都不调。
+       * 从前这里会数一遍条数报给用户；D51 之后那个数就是泄漏源。 */
+      complete = false
       continue
     }
 
@@ -232,9 +230,9 @@ export function search(options: SearchOptions): SearchResult {
       if (entry.primaryBranchId !== branch.id) continue
       scanned += 1
 
-      /* 已解锁却读不出来 = 内容损坏，与"锁定"分开处理 */
+      /* 已解锁却读不出来 = 内容损坏。对外同样是「结果不完整」 */
       if (entry.locked) {
-        skippedEntries += 1
+        complete = false
         continue
       }
 
@@ -261,28 +259,22 @@ export function search(options: SearchOptions): SearchResult {
   /* 按修改时间倒序：用户通常找最近的东西 */
   hits.sort((a, b) => b.createdAt - a.createdAt)
 
-  const complete = skippedBranches === 0 && skippedEntries === 0
   return {
     hits,
     scanned,
-    skippedBranches,
-    skippedEntries,
     complete,
-    message: buildMessage(hits.length, skippedBranches, skippedEntries)
+    message: buildMessage(hits.length, complete)
   }
 }
 
-function buildMessage(hits: number, skippedBranches: number, skippedEntries: number): string {
+/**
+ * 结果提示。**只允许出现命中条数**；缺口部分只说「有内容没搜到」，
+ * 不给分支数、条目数、条目 id（D51：一条和多条提示必须一样）。
+ */
+function buildMessage(hits: number, complete: boolean): string {
   const base = `找到 ${hits} 条`
-  if (skippedBranches === 0 && skippedEntries === 0) return `${base}。`
-  const parts: string[] = []
-  if (skippedBranches > 0) {
-    parts.push(`${skippedBranches} 个加密分支因保险库锁定没有搜索（解锁后重试）`)
-  }
-  if (skippedEntries > 0 && skippedBranches === 0) {
-    parts.push(`${skippedEntries} 条内容读不出来（可能已损坏），已跳过`)
-  }
-  return `${base}，但${parts.join('；')}。`
+  if (complete) return `${base}。`
+  return `${base}，但有内容因保险库锁定或读不出来没有搜到，解锁后重试。`
 }
 
 function buildPaths(branches: { id: string; name: string; parentId: string | null; roleId: string }[], roles: { id: string; name: string }[]): Map<string, string> {

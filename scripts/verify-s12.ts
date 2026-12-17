@@ -365,7 +365,7 @@ async function main(): Promise<void> {
     equal(unlockedRef[0]!.to, plain.id, '引用连到挂载分支（日常）')
     equal(unlockedRef[0]!.entryTitle, '体检报告', '解锁时连线带真实标题')
     equal(nodeById(unlocked.layout, secret.id).locked, true, '加密分支节点始终标锁（和是否解锁无关）')
-    equal(unlocked.lockedBranches, 0, '解锁时没有"标题读不出来"的分支')
+    equal(unlocked.hasLockedBranches, false, '解锁时没有因锁定而隐藏的内容')
 
     /* 锁定状态 */
     vault.lock()
@@ -373,9 +373,7 @@ async function main(): Promise<void> {
 
     const locked = buildGraph({ repos: app.repos, vaultLocked: true })
 
-    /* 先验"结构没丢"：节点数和分支名都在。
-     * 放在连线之前，是因为把加密分支整块藏掉的 bug 会连带让连线消失，
-     * 那样就分不清"结构丢了"和"线没画"这两种错。 */
+    /* D51：锁定时敏感条目不成为逐条节点，合并进分支占位；分支与角色结构仍在。 */
     equal(
       locked.layout.nodes.length,
       unlocked.layout.nodes.length,
@@ -388,12 +386,11 @@ async function main(): Promise<void> {
     )
 
     const lockedRef = locked.layout.edges.filter((e) => e.kind === 'ref')
-    equal(lockedRef.length, 1, '⑥ 锁定时引用连线**照样**画出来（引用表是明文）')
-    equal(lockedRef[0]!.entryTitle, null, '⑥ 锁定时标题是 null，不能塞「已加密」占位串')
-    equal(lockedRef[0]!.from, secret.id, '⑥ 锁定时起点分支仍然对（primary_branch_id 是明文列）')
-    assert(locked.lockedBranches >= 1, '⑥ 必须报告有几个加密分支的标题读不出来')
-    assert(/加密/.test(locked.message), `⑥ 锁定时消息要说明标题已加密：${locked.message}`)
+    equal(lockedRef.length, 0, '⑥ 锁定时指向敏感条目的引用连线不再画出（否则可反推条目标识与数量）')
+    equal(locked.hasLockedBranches, true, '⑥ 锁定时报告有内容因锁定未显示（布尔，不带数量）')
+    assert(/加密/.test(locked.message), `⑥ 锁定时消息要说明有加密内容未显示：${locked.message}`)
     assert(/解锁/.test(locked.message), `⑥ 消息要告诉用户怎么才能看到：${locked.message}`)
+    assert(!/\d+\s*(个|条)[^，。]*加密/.test(locked.message), `⑥ 锁定提示不许报加密分支或条目的数量：${locked.message}`)
 
     /* ⑧ 顺序必须稳定：sort 和创建时间都相同时按 id 兜底
      *

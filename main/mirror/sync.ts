@@ -1,10 +1,12 @@
 /**
  * 只读镜像同步（S5）。
  *
- * 规则（m1-plan S5 / D16）：
+ * 规则（m1-plan S5 / D16 / D51）：
  * - 真源 → 镜像单向；删镜像不影响真源
  * - 明文分支：`<root>/<角色>/<分支路径>/<日期>-<标题>.md` + `attachments/`
  * - 加密 / 严密分支：只写 `.encrypted-notice.md`，**不出现任何明文**
+ * - 没加密的分支里也可能有条目本身密级更高（D51）：这些条目**不论保险库锁没锁**都不写明文、
+ *   不复制附件，只在所属目录留一份 `.encrypted-notice.md` 占位
  * - 用 manifest 记录写过哪些文件，同步时清掉已经不该存在的（条目被删/分支被加密）
  */
 import { copyFile, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
@@ -23,13 +25,25 @@ const NOTICE_TEXT = [
   '打开 Second Brain 应用、输入分支密码后才能查看内容。',
   ''
 ].join('\n')
+/* 分支本身没加密、只是里面有条目密级更高（或内容读不出来）时的占位。
+ * 同一个文件名的原因：两种情况不会同时出现在一个目录里——整条分支敏感时这一层
+ * 提前 continue，条目级敏感只发生在明文分支。 */
+const ENTRY_NOTICE_TEXT = [
+  '# 这里有密级更高的记忆',
+  '',
+  '这个分支下的部分条目密级为 `encrypted` 或 `strict`，只读镜像中不出现明文。',
+  '打开 Second Brain 应用、输入分支密码后才能查看内容。',
+  ''
+].join('\n')
 
 export interface MirrorSyncResult {
   root: string
-  entries: number
+  /** 真正写进镜像的明文条目数（锁定与解锁结果一致） */
+  visibleEntries: number
   filesWritten: number
   filesRemoved: number
-  encryptedBranches: number
+  /** 是否有个别分支/条目按密级只留了占位——只说有没有，不报数量（D51） */
+  hasHidden: boolean
   at: number
 }
 
@@ -126,8 +140,8 @@ export async function syncMirror(
 
   const desired = new Map<string, string>() // 相对路径 → 文件内容（text）
   const copies = new Map<string, string>() // 相对路径 → 源文件绝对路径
-  let entryCount = 0
-  let encryptedBranches = 0
+  let visibleEntries = 0
+  let hasHidden = false
 
   for (const role of roles) {
     const roleDir = sanitize(role.name)
@@ -136,16 +150,27 @@ export async function syncMirror(
     for (const branch of branches) {
       const dirParts = [roleDir, ...branchPathOf(branch.id)]
       const branchDir = join(root, ...dirParts)
+      const noticeRel = relative(root, join(branchDir, NOTICE)).split('\\').join('/')
 
       if (isSensitiveLevel(branch.security)) {
-        desired.set(relative(root, join(branchDir, NOTICE)).split('\\').join('/'), NOTICE_TEXT)
-        encryptedBranches += 1
+        desired.set(noticeRel, NOTICE_TEXT)
+        hasHidden = true
         continue
       }
 
+      /* 明文分支里也可能有条目密级更高（D51）：entry.security 可以高于 branch.security，
+       * 保险库锁着时 hydrate 还会把 title/bodyMd 清空并置 locked。
+       * 两类都不写明文——否则解锁态会把敏感标题/正文原样落到磁盘上，
+       * 锁定态则会写出一堆「日期-未命名.md」空壳。 */
+      let hiddenInBranch = false
       const entries = repos.entries.listByBranch(branch.id, { limit: 1000 }).filter((entry) => entry.primaryBranchId === branch.id)
       for (const entry of entries) {
-        entryCount += 1
+        if (isSensitiveLevel(entry.security) || entry.locked === true) {
+          hiddenInBranch = true
+          continue
+        }
+
+        visibleEntries += 1
         const fileName = `${dateOf(entry.createdAt)}-${sanitize(entry.title).slice(0, 60)}.md`
         const rel = [...dirParts, fileName].join('/')
 
@@ -162,6 +187,13 @@ export async function syncMirror(
           const relAttach = [...dirParts, 'attachments', targetName].join('/')
           copies.set(relAttach, contentPath(attachmentsRoot, attachment.sha256))
         }
+      }
+
+      /* 占位与明文条目可以同时存在：文件名不冲突，`.encrypted-notice.md` 也不是条目。
+       * 位置在分支目录里，说明「这层还有内容没写出来」。 */
+      if (hiddenInBranch) {
+        desired.set(noticeRel, ENTRY_NOTICE_TEXT)
+        hasHidden = true
       }
     }
   }
@@ -216,10 +248,10 @@ export async function syncMirror(
 
   return {
     root,
-    entries: entryCount,
+    visibleEntries,
     filesWritten: written,
     filesRemoved: stale.length,
-    encryptedBranches,
+    hasHidden,
     at
   }
 }

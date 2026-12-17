@@ -149,11 +149,20 @@ async function main(): Promise<void> {
     const locked = search({ repos: app.repos, vaultLocked: true, query: '体检' })
     equal(locked.hits.length, 0, '③ 锁定时加密分支的内容搜不到')
 
-    /* ③ 头号断言：必须报告"有分支没搜" */
+    /* ③ 头号断言：必须报告「有不完整内容」，但**不许报数量**（D51） */
     equal(locked.complete, false, '③ 结果标记为不完整')
-    assert(locked.skippedBranches > 0, `③ 必须报告跳过了分支：实际 ${locked.skippedBranches}`)
-    assert(/锁定/.test(locked.message), `③ 消息要说清原因是锁定：${locked.message}`)
+    assert(/锁定/.test(locked.message), `③ 消息要说清原因可能是锁定：${locked.message}`)
     assert(/解锁/.test(locked.message), `③ 要告诉用户下一步怎么做：${locked.message}`)
+    /* ③b 结果对象里根本不该有计数字段；提示里除命中数之外不许再有数字 */
+    assert(!('skippedBranches' in locked), '③b 结果里不再有 skippedBranches')
+    assert(!('skippedEntries' in locked), '③b 结果里不再有 skippedEntries')
+    assert(
+      !/\d/.test(locked.message.replace(/^找到 \d+ 条/, '')),
+      `③b 缺口提示里除命中数外不许出现数字：${locked.message}`
+    )
+    /* ④b 「搜索了 N 条」必须只算真搜过的。锁定分支整段没搜，
+     * 它的条数一旦混进来，这个数就成了加密分支规模的探针。 */
+    equal(locked.scanned, 3, '④b 锁定分支的条目不许计入「搜索了 N 条」')
 
     // 明文分支照常能搜
     const plainHit = search({ repos: app.repos, vaultLocked: true, query: '拉面' })
@@ -173,6 +182,12 @@ async function main(): Promise<void> {
     assert(
       /锁定/.test(onlySecret.message),
       `④ 0 命中时必须说明可能是锁定导致的：${onlySecret.message}`
+    )
+    /* ④b 「0 命中 + 有缺口」与「0 命中 + 无缺口」的提示必须能区分，
+     * 但两条缺口提示之间不能透露规模。 */
+    assert(
+      !/\d/.test(onlySecret.message.replace(/^找到 \d+ 条/, '')),
+      `④b 0 命中时缺口提示除命中数外也不许有数字：${onlySecret.message}`
     )
   }
 

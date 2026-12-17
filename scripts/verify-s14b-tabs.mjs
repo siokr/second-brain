@@ -126,7 +126,7 @@ export async function runEditorTabChecks({ ev, sleep, check, waitFor }) {
     const roles = await window.bridge.listRoles()
     const branches = await window.bridge.listBranches(roles[0].id)
     const all = []
-    for (const branch of branches) all.push(...(await window.bridge.listEntries(branch.id)))
+    for (const branch of branches) all.push(...(await window.bridge.listEntries(branch.id)).items)
     return all.map((item) => item.title)
   })()`)
   check('「保存后关闭」的改动真的落库了', (persisted ?? []).includes(marker), (persisted ?? []).slice(0, 3).join(' / '))

@@ -37,31 +37,38 @@ export function entryRowsByBranches<T>(db: Database, branchIds: readonly string[
     .sort((a, b) => a.primary_branch_id.localeCompare(b.primary_branch_id) || b.created_at - a.created_at || a.id.localeCompare(b.id))
 }
 
-export function entryRowsByBranch<T>(db: Database, branchId: string, limit: number, offset: number): T[] {
+export function entryRowsByBranch<T>(db: Database, branchId: string, limit: number, offset: number, visibleOnly = false): T[] {
   return db.prepare(
     `SELECT * FROM entry
       WHERE primary_branch_id = :branchId AND deleted_at IS NULL
+        AND (:visibleOnly = 0 OR security IN ('public', 'shared'))
       ORDER BY created_at DESC, id ASC
       LIMIT :limit OFFSET :offset`
-  ).all<T>({ branchId, limit, offset })
+  ).all<T>({ branchId, limit, offset, visibleOnly: visibleOnly ? 1 : 0 })
 }
 
-export function entryCountByBranch(db: Database, branchId: string): number {
+export function entryCountByBranch(db: Database, branchId: string, visibleOnly = false): number {
   const row = db.prepare(
     `SELECT COUNT(*) AS n FROM entry
-      WHERE primary_branch_id = :branchId AND deleted_at IS NULL`
-  ).get<{ n: number }>({ branchId })
+      WHERE primary_branch_id = :branchId AND deleted_at IS NULL
+        AND (:visibleOnly = 0 OR security IN ('public', 'shared'))`
+  ).get<{ n: number }>({ branchId, visibleOnly: visibleOnly ? 1 : 0 })
   return row ? Number(row.n) : 0
 }
 
-export function entryCountsByBranches(db: Database, branchIds: readonly string[]): Map<string, number> {
+/**
+ * 每个分支的条目数。`visibleOnly` 时只统计 public / shared —— 保险库锁定时
+ * 只允许把可见条目当聚合数（D51）。
+ */
+export function entryCountsByBranches(db: Database, branchIds: readonly string[], visibleOnly = false): Map<string, number> {
   const counts = new Map(branchIds.map((id) => [id, 0]))
   const rows = sqlInChunks(branchIds).flatMap((chunk) => db.prepare(
       `SELECT primary_branch_id AS branchId, COUNT(*) AS n
          FROM entry
         WHERE primary_branch_id IN (${placeholders('branch', chunk)}) AND deleted_at IS NULL
+          AND (:visibleOnly = 0 OR security IN ('public', 'shared'))
         GROUP BY primary_branch_id`
-    ).all<{ branchId: string; n: number }>(paramsFor('branch', chunk)))
+    ).all<{ branchId: string; n: number }>({ ...paramsFor('branch', chunk), visibleOnly: visibleOnly ? 1 : 0 }))
   for (const row of rows) counts.set(row.branchId, Number(row.n))
   return counts
 }

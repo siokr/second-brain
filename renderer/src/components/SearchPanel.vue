@@ -7,10 +7,14 @@
  * 加密分支锁定时不参与检索。如果只显示「找到 N 条」，
  * 用户会以为库里真的只有这些——可能因此重复录入、或以为数据丢了。
  * 所以 `complete === false` 时，顶部有一条醒目的黄条，
- * 说清「N 个加密分支没搜」以及「解锁后重试」。
+ * 说清「有内容没搜到」以及「解锁后重试」。
  *
- * 这是 S9（导出）和 S10（备份）同一条原则的第三次应用：
- * 宁可显得不完整，也不要让用户以为完整。
+ * ## 但黄条里不许出现「N 个分支」（D51）
+ *
+ * 跳过的分支数、条目数都能反推加密分支的规模。所以这里只看 `complete`
+ * 布尔：「一个分支没搜」和「十个分支没搜」显示同一句话。
+ *
+ * 这是导出 / 备份同一条原则的第三次应用：宁可显得不完整，也不要让用户以为完整。
  */
 import { computed, onMounted, ref } from 'vue'
 import type { SearchFieldFilterPayload, SearchHitView } from '@shared/ipc'
@@ -45,8 +49,6 @@ const draft = ref<{ key: string; op: SearchFieldFilterPayload['op']; value: stri
 const result = ref<{
   hits: SearchHitView[]
   scanned: number
-  skippedBranches: number
-  skippedEntries: number
   complete: boolean
   message: string
 } | null>(null)
@@ -111,8 +113,6 @@ async function doSearch(): Promise<void> {
     result.value = {
       hits: res.hits,
       scanned: res.scanned,
-      skippedBranches: res.skippedBranches,
-      skippedEntries: res.skippedEntries,
       complete: res.complete,
       message: res.message
     }
@@ -197,9 +197,6 @@ onMounted(() => {
 
       <p class="stats">
         搜索了 {{ result.scanned }} 条
-        <template v-if="result.skippedBranches > 0">
-          · {{ result.skippedBranches }} 个分支未搜
-        </template>
       </p>
 
       <ul v-if="result.hits.length > 0" class="hits">

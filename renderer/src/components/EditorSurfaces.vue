@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import type { Attachment, Branch, FieldValue, Role, SecurityLevel, Template } from '@shared/domain'
+import type { Attachment, Branch, Entry, FieldValue, Role, SecurityLevel, Template } from '@shared/domain'
 import type { RefDetail, SideEntry } from '@shared/ipc'
 import DetailPane from './DetailPane.vue'
 import EditorInspector, { type InspectorTab } from './EditorInspector.vue'
 import EditorPropertiesPopover from './EditorPropertiesPopover.vue'
 import EntryProperties from './EntryProperties.vue'
+import EntryHistoryPanel from './EntryHistoryPanel.vue'
 
 defineProps<{
   popoverOpen: boolean
@@ -23,8 +24,11 @@ defineProps<{
   attachments: Attachment[]
   refs: RefDetail[]
   sideEntries: SideEntry[]
+  sideHaveLocked?: boolean
+  visibleOnly?: boolean
   branches: Branch[]
   busy: boolean
+  dirty: boolean
 }>()
 
 const emit = defineEmits<{
@@ -43,6 +47,7 @@ const emit = defineEmits<{
   (event: 'remove-ref', refId: string): void
   (event: 'set-weight', payload: { refId: string; weight: number | null }): void
   (event: 'select-entry', entry: import('@shared/domain').Entry): void
+  (event: 'history-restored', entry: Entry): void
 }>()
 </script>
 
@@ -69,9 +74,13 @@ const emit = defineEmits<{
       />
     </template>
     <template #detail>
+      <EntryHistoryPanel
+        v-if="inspectorTab === 'history'" :active="true" :entry-id :dirty :templates
+        @restored="emit('history-restored', $event)"
+      />
       <DetailPane
-        :section="inspectorTab === 'attachments' ? 'attachments' : 'references'" :entry-id :primary-branch-id
-        :attachments :refs :side-entries :branches :busy @add-files="emit('add-files', $event)"
+        v-else :section="inspectorTab === 'attachments' ? 'attachments' : 'references'" :entry-id :primary-branch-id
+        :attachments :refs :side-entries :side-have-locked :visible-only :branches :busy @add-files="emit('add-files', $event)"
         @add-ref="emit('add-ref', $event)" @remove-ref="emit('remove-ref', $event)"
         @set-weight="emit('set-weight', $event)" @select-entry="emit('select-entry', $event)"
       />

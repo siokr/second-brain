@@ -11,6 +11,7 @@ import type {
   Attachment,
   Branch,
   Entry,
+  EntryHistory,
   FieldValue,
   Role,
   SecurityLevel,
@@ -38,6 +39,7 @@ import type {
   ProcessImportPayload
 } from './import'
 import type { GraphPositionInput, GraphQuery, GraphQueryOutcome, GraphWriteOutcome } from './graph-ipc'
+import type { RestorePackagePreview, RestoreParentSelection, RestoreRunInput, RestoreRunOutcome } from './backup-restore'
 
 export const IPC = {
   APP_INFO: 'app:get-info',
@@ -55,6 +57,8 @@ export const IPC = {
   ENTRIES_LIST: 'data:entries:list',
   ENTRIES_UPDATE: 'data:entries:update',
   ENTRIES_REMOVE: 'data:entries:remove',
+  ENTRIES_HISTORY_LIST: 'data:entries:history:list',
+  ENTRIES_HISTORY_RESTORE: 'data:entries:history:restore',
   TEMPLATES_LIST: 'data:templates:list',
   TEMPLATES_CREATE: 'data:templates:create',
   TEMPLATES_UPDATE: 'data:templates:update',
@@ -109,6 +113,9 @@ export const IPC = {
   BACKUP_CLEAR_PASSWORD: 'backup:clear-password',
   BACKUP_UPDATE: 'backup:update',
   BACKUP_RUN: 'backup:run',
+  BACKUP_RESTORE_PICK_PACKAGE: 'backup:restore:pick-package',
+  BACKUP_RESTORE_PICK_PARENT: 'backup:restore:pick-parent',
+  BACKUP_RESTORE_RUN: 'backup:restore:run',
 
   SEARCH_RUN: 'search:run',
 
@@ -131,6 +138,8 @@ export interface RoleStats {
   roleId: string
   branchCount: number
   entryCount: number
+  /** 锁定时只计公开及 shared 条目，不代表该角色的全部条目。 */
+  visibleOnly: boolean
 }
 
 export interface CreateBranchPayload {
@@ -236,10 +245,10 @@ export interface RefDetail {
 
 export interface MirrorSyncResult {
   root: string
-  entries: number
+  visibleEntries: number
   filesWritten: number
   filesRemoved: number
-  encryptedBranches: number
+  hasHidden: boolean
   at: number
 }
 
@@ -257,11 +266,11 @@ export interface SideEntry {
   entry: Entry
 }
 
-export interface BranchImpact {
-  childBranches: number
-  entries: number
-  sideRefs: number
-}
+/** 锁定时只多一个布尔占位。 */
+export interface VisibleList<T> { items: T[]; hasLocked: boolean }
+
+import type { BranchImpact } from './branch-ipc'
+export type { BranchImpact }
 
 /** preload 通过 contextBridge 暴露给渲染进程的全部能力。 */
 export interface BridgeApi {
@@ -284,7 +293,9 @@ export interface BridgeApi {
   createEntry(input: CreateEntryPayload): Promise<Entry>
   updateEntry(input: UpdateEntryPayload): Promise<Entry>
   removeEntry(entryId: string): Promise<void>
-  listEntries(branchId: string): Promise<Entry[]>
+  listEntries(branchId: string): Promise<VisibleList<Entry>>
+  listEntryHistory(entryId: string): Promise<EntryHistory[]>
+  restoreEntryHistory(entryId: string, historyId: string): Promise<Entry>
 
   listTemplates(): Promise<Template[]>
   createTemplate(input: CreateTemplatePayload): Promise<Template>
@@ -299,7 +310,7 @@ export interface BridgeApi {
 
   addRef(input: AddRefPayload): Promise<RefDetail>
   listRefs(entryId: string): Promise<RefDetail[]>
-  listSideEntries(branchId: string): Promise<SideEntry[]>
+  listSideEntries(branchId: string): Promise<VisibleList<SideEntry>>
   setRefWeight(input: SetRefWeightPayload): Promise<RefDetail>
   removeRef(refId: string): Promise<void>
 
@@ -310,7 +321,6 @@ export interface BridgeApi {
   aiExtract(payload: ExtractPayload): Promise<ExtractResult>
   aiApply(payload: ApplyPayload): Promise<Entry>
 
-  /* 建议分支树（S13）：先出草稿，用户改完再 apply */
   aiSuggestTree(payload: SuggestTreePayload): Promise<SuggestTreeResult>
   applyTree(payload: ApplyTreePayload): Promise<ApplyTreeResult>
 
@@ -325,7 +335,6 @@ export interface BridgeApi {
   mirrorSync(): Promise<MirrorSyncResult | null>
   chooseMirrorRoot(): Promise<string | null>
 
-  /* 保险库（S8.3）。主密钥永不过桥，只拿状态与结果。 */
   vaultStatus(): Promise<VaultStatus>
   vaultInitialize(password: string): Promise<InitializeOutcome>
   vaultUnlock(password: string): Promise<UnlockResult>
@@ -333,11 +342,8 @@ export interface BridgeApi {
   vaultLock(): Promise<VaultSimpleOk>
   vaultChangePassword(payload: { oldPassword: string; newPassword: string }): Promise<VaultSimpleOk>
   vaultResetPassword(payload: { recovery: string; newPassword: string }): Promise<UnlockResult>
-  /** 只校验恢复码格式与校验位，不改任何东西（用于「请再输一遍」） */
   vaultVerifyRecovery(code: string): Promise<{ ok: true } | VaultFailure>
-  /** 还有多少条存量明文没加密（0 = 不需要迁移） */
   vaultPendingMigration(): Promise<{ count: number }>
-  /** 执行存量迁移：先备份、逐条加密、全量校验、通过即删明文备份 */
   vaultMigrate(): Promise<VaultMigrateResult>
 
   /* 导出（S9） */
@@ -349,6 +355,9 @@ export interface BridgeApi {
   backupClearPassword(): Promise<{ ok: true } | VaultFailure>
   backupUpdate(patch: { enabled?: boolean; hour?: number; keep?: number }): Promise<BackupUpdateOutcome>
   backupRun(): Promise<BackupRunResult>
+  backupRestorePickPackage(): Promise<RestorePackagePreview | null>
+  backupRestorePickParent(selectionToken: string): Promise<RestoreParentSelection | null>
+  backupRestoreRun(input: RestoreRunInput): Promise<RestoreRunOutcome>
 
   /* 检索（S11） */
   searchRun(payload: SearchPayload): Promise<SearchOutcome>
@@ -475,9 +484,7 @@ export interface ExportResult {
   bytes: number
   /** 实际导出条数 */
   entries: number
-  /** 未导出的条数 */
-  skipped: number
-  /** skipped === 0 时为 true。false 表示这份导出不完整 */
+  /** false 表示这份导出不完整（不报缺多少条——D51） */
   complete: boolean
   message: string
   /** 不完整时的具体原因（说人话） */
@@ -575,9 +582,7 @@ export type SearchOutcome =
       ok: true
       hits: SearchHitView[]
       scanned: number
-      skippedBranches: number
-      skippedEntries: number
-      /** false = 有加密分支因锁定未搜索 */
+      /** false = 有内容因锁定/损坏没搜到（不报数量——D51） */
       complete: boolean
       message: string
     }
@@ -628,7 +633,8 @@ export type GraphOutcome =
       /** 布局常量（渲染层按它画框，避免两边各写一套数字） */
       nodeHeight: number
       vaultLocked: boolean
-      lockedBranches: number
+      /** 有内容因锁定没画出来（布尔，不带数量——D51） */
+      hasLockedBranches: boolean
       /** 指向已删条目、没画出来的引用数 */
       skippedRefs: number
       message: string

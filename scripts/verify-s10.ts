@@ -19,7 +19,8 @@
  */
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { createHash } from 'node:crypto'
 import { openAppDatabase } from '../main/db/index'
 import { Vault } from '../main/crypto/vault'
 import { VaultStore } from '../main/crypto/store'
@@ -27,7 +28,8 @@ import { lazyEntryCrypto } from '../main/vault/entry-crypto'
 import {
   createEncryptedBackup,
   verifyPackage,
-  openBackupWithRecovery
+  openBackupWithRecovery,
+  VERIFIED_MARKER_FILENAME
 } from '../main/backup/encrypted'
 import {
   createBackupPackage,
@@ -125,6 +127,10 @@ async function main(): Promise<void> {
     assert(existsSync(result.file!), '包文件确实在磁盘上')
     backupPath = result.file!
     assert(result.bytes > 0, '包文件字节数 > 0')
+    const markerPath = join(dirname(backupPath), VERIFIED_MARKER_FILENAME)
+    assert(existsSync(markerPath), '验证成功后写入成功标记')
+    const proof = JSON.parse(readFileSync(markerPath, 'utf8')) as { sha256?: string }
+    equal(proof.sha256, createHash('sha256').update(readFileSync(backupPath)).digest('hex'), '验证标记 SHA-256 绑定当前包内容')
 
     equal(result.verify.ok, true, '① 验证结果 ok')
     equal(result.header!.counts, expectedCounts, '① 头部记录的行数与源库一致')
@@ -358,6 +364,17 @@ async function main(): Promise<void> {
     equal(info.header.hasVaultMeta, true, '⑪ 能读到"是否含 vault.json"')
     assert(info.needsRecovery === false, '⑪ 有密码包裹块时 needsRecovery = false')
     assert(text.startsWith(BACKUP_MAGIC), '⑪ 文件头是 sbbak:1')
+  }
+
+  /* ── 12. 同一毫秒重复加密备份不得复用已清空快照的目录 ── */
+  {
+    const sameRoot = join(dir, 'same-millisecond')
+    const sameNow = new Date(2026, 10, 10, 3).getTime()
+    const common = { db: app.db, sourcePath: dbPath, backupsRoot: sameRoot, vaultMetaPath, password: '同毫秒备份密码', appVersion: '0.1.0', schemaVersion: app.migration.to, now: sameNow }
+    const first = await createEncryptedBackup(common)
+    const second = await createEncryptedBackup(common)
+    assert(first.ok && second.ok, '⑫ 同一毫秒连续两次备份都验证成功')
+    assert(dirname(first.file!) !== dirname(second.file!), '⑫ 快照文件删除后仍按目录存在判碰撞，不复用旧 proof')
   }
 
   app.close()

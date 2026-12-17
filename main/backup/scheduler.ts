@@ -36,6 +36,7 @@ export interface BackupRuntime {
   /** vault.json 路径；文件不存在时返回 null */
   getVaultMetaPath: () => string | null
   getBackupsRoot: () => string
+  getAttachmentsRoot: () => string
   store: BackupConfigStore
   /** schema 版本，写进包头 */
   getSchemaVersion: () => number
@@ -144,7 +145,8 @@ export async function execute(trigger: 'timer' | 'quit' | 'manual'): Promise<Enc
       vaultMetaPath: runtime!.getVaultMetaPath(),
       password,
       appVersion: runtime!.appVersion,
-      schemaVersion: runtime!.getSchemaVersion()
+      schemaVersion: runtime!.getSchemaVersion(),
+      attachmentsRoot: runtime!.getAttachmentsRoot()
     })
 
     await runtime!.store.recordRun({

@@ -1,4 +1,5 @@
-import type { GraphAppearance, GraphContrast, GraphNodeSize, GraphNodeStyle, GraphUiPreferences } from './types'
+import type { SemanticGraphNodeView } from '@shared/graph-semantic'
+import type { GraphAppearance, GraphContrast, GraphNodeSize, GraphNodeStyle, GraphTheme, GraphUiPreferences } from './types'
 
 export interface GraphVisualPreferences {
   nodeStyle: GraphNodeStyle
@@ -11,6 +12,8 @@ export interface GraphPalette {
   readonly parentEdge: string
   readonly referenceEdge: string
   readonly selectionRing: string
+  readonly label: string
+  readonly labelBackdrop: string
 }
 
 const NODE_RADII: Record<GraphNodeSize, number> = {
@@ -25,12 +28,12 @@ function frozenPalette(palette: GraphPalette): GraphPalette {
 
 const PALETTES: Readonly<Record<GraphAppearance, Readonly<Record<GraphContrast, GraphPalette>>>> = Object.freeze({
   dark: Object.freeze({
-    balanced: frozenPalette({ canvas: '#10141d', parentEdge: '#67758b', referenceEdge: '#567d8a', selectionRing: '#8fc7ff' }),
-    high: frozenPalette({ canvas: '#090b10', parentEdge: '#d6e2f2', referenceEdge: '#79e4ff', selectionRing: '#ffffff' })
+    balanced: frozenPalette({ canvas: '#10141d', parentEdge: '#67758b', referenceEdge: '#567d8a', selectionRing: '#8fc7ff', label: '#e8edf5', labelBackdrop: '#10141dcc' }),
+    high: frozenPalette({ canvas: '#090b10', parentEdge: '#d6e2f2', referenceEdge: '#79e4ff', selectionRing: '#ffffff', label: '#ffffff', labelBackdrop: '#090b10e8' })
   }),
   paper: Object.freeze({
-    balanced: frozenPalette({ canvas: '#f4f0e8', parentEdge: '#8a8174', referenceEdge: '#66838b', selectionRing: '#245f91' }),
-    high: frozenPalette({ canvas: '#fffdf7', parentEdge: '#322f2a', referenceEdge: '#075e73', selectionRing: '#003f73' })
+    balanced: frozenPalette({ canvas: '#f4f0e8', parentEdge: '#8a8174', referenceEdge: '#66838b', selectionRing: '#245f91', label: '#25272c', labelBackdrop: '#f4f0e8d9' }),
+    high: frozenPalette({ canvas: '#fffdf7', parentEdge: '#322f2a', referenceEdge: '#075e73', selectionRing: '#003f73', label: '#111318', labelBackdrop: '#fffdf7f2' })
   })
 })
 
@@ -101,4 +104,39 @@ export function nodeHitRadiusPx(_size: GraphNodeSize): number {
 
 export function graphPalette(appearance: GraphAppearance, contrast: GraphContrast): GraphPalette {
   return PALETTES[appearance][contrast]
+}
+
+function roleHue(roleId: string): number {
+  return [...roleId].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 360
+}
+
+function readableRoleColor(value: string, appearance: GraphAppearance): string {
+  const match = /^#([0-9a-f]{6})$/i.exec(value)
+  if (!match) return value
+  const raw = Number.parseInt(match[1]!, 16)
+  let red = raw >> 16, green = raw >> 8 & 255, blue = raw & 255
+  const luminance = (red * 299 + green * 587 + blue * 114) / 255000
+  const target = appearance === 'dark' ? 230 : 28
+  const needsMix = appearance === 'dark' ? luminance < .48 : luminance > .72
+  if (needsMix) {
+    const amount = appearance === 'dark' ? .52 : .46
+    red = Math.round(red + (target - red) * amount)
+    green = Math.round(green + (target - green) * amount)
+    blue = Math.round(blue + (target - blue) * amount)
+  }
+  return `#${[red, green, blue].map(channel => channel.toString(16).padStart(2, '0')).join('')}`
+}
+
+/** Canvas, SVG and Three.js must all consume this semantic node palette. */
+export function graphNodeColorCss(node: SemanticGraphNodeView, theme: GraphTheme, appearance: GraphAppearance, roleColor?: string | null): string {
+  if (node.locked) return appearance === 'dark' ? '#aab2bf' : '#68717d'
+  if (theme === 'kind') {
+    if (node.kind === 'role') return appearance === 'dark' ? '#f0c96b' : '#8c6211'
+    if (node.kind === 'branch') return appearance === 'dark' ? '#7fbcff' : '#2868a8'
+    return appearance === 'dark' ? '#7ed9aa' : '#267a52'
+  }
+  if (node.kind === 'entry') return appearance === 'dark' ? '#b6c0ce' : '#566170'
+  if (roleColor) return readableRoleColor(roleColor, appearance)
+  const lightness = appearance === 'dark' ? (node.kind === 'role' ? 72 : 64) : (node.kind === 'role' ? 38 : 46)
+  return `hsl(${roleHue(node.roleId)}, 62%, ${lightness}%)`
 }

@@ -1,4 +1,4 @@
-import { isSensitiveLevel } from '../../shared/domain'
+import { isSensitiveLevel, type SecurityLevel } from '../../shared/domain'
 import type {
   SemanticBranchGraphNodeView,
   SemanticEntryGraphNodeView,
@@ -19,7 +19,10 @@ export interface GraphViewCounts {
   branches: number
   entries: number
   references: number
-  lockedEntries: number
+  /** 锁定时以上计数只覆盖可见（public/shared）条目，不代表全库总数。 */
+  visibleOnly: boolean
+  /** 有内容因保险库锁定没画出来（只给布尔，不给数量——D51）。 */
+  hasLocked: boolean
   skippedDeletedReferences: number
 }
 
@@ -64,7 +67,18 @@ export function buildGraphView(options: BuildGraphViewOptions): GraphView {
   const nodes: GraphViewNode[] = []
   const edges: GraphViewEdge[] = []
   const entriesById = new Map<string, EntryGraphNode>()
-  const entryCounts = repos.entries.countByBranches(branches.map((branch) => branch.id))
+  const vaultLocked = options.vaultLocked
+  const branchIds = branches.map((branch) => branch.id)
+  /* 锁定时聚合数只统计可见条目。敏感条目的数量仅用于判断「有没有缺口」，不出主进程。 */
+  const entryCounts = repos.entries.countByBranches(branchIds, vaultLocked)
+  let hasLocked = false
+  if (vaultLocked) {
+    const allEntryCounts = repos.entries.countByBranches(branchIds)
+    hasLocked = branches.some((branch) => (allEntryCounts.get(branch.id) ?? 0) > (entryCounts.get(branch.id) ?? 0))
+  }
+  /* 锁定态：敏感条目（及读不出来的条目）不成为逐条节点，合并进所属分支占位——D51。 */
+  const hiddenEntry = (entry: { security: SecurityLevel; locked?: boolean }): boolean =>
+    vaultLocked && (isSensitiveLevel(entry.security) || entry.locked === true)
   const entryReferenceCounts = new Map<string, number>()
   const branchReferenceCounts = new Map<string, number>()
   const roleReferenceCounts = new Map<string, number>()
@@ -76,10 +90,11 @@ export function buildGraphView(options: BuildGraphViewOptions): GraphView {
     weight: number
     locked: boolean
   }> = []
-  let lockedEntries = 0
   let skippedDeletedReferences = 0
 
-  const expandedEntries = repos.entries.listByBranches([...expanded])
+  const expandedEntriesRaw = repos.entries.listByBranches([...expanded])
+  const expandedEntries = expandedEntriesRaw.filter((entry) => !hiddenEntry(entry))
+  if (expandedEntries.length !== expandedEntriesRaw.length) hasLocked = true
   const visibleEntries = new Map(expandedEntries.map((entry) => [entry.id, entry]))
   const rawRefs = repos.refs.listByBranches(branches.map((branch) => branch.id))
   const referencedEntryIds = [...new Set(rawRefs.map((ref) => ref.entryId))]
@@ -96,6 +111,7 @@ export function buildGraphView(options: BuildGraphViewOptions): GraphView {
     }
     const home = branchesById.get(entry.primaryBranchId)
     if (!home || entry.primaryBranchId === ref.branchId) continue
+    if (hiddenEntry(entry)) { hasLocked = true; continue }
     references.push({ ...ref, locked: entry.locked === true })
     entryReferenceCounts.set(entry.id, (entryReferenceCounts.get(entry.id) ?? 0) + 1)
     branchReferenceCounts.set(ref.branchId, (branchReferenceCounts.get(ref.branchId) ?? 0) + 1)
@@ -107,7 +123,9 @@ export function buildGraphView(options: BuildGraphViewOptions): GraphView {
 
   if (options.includeReferencedEntries) {
     for (const entry of referencedById.values()) {
-      if (branchesById.has(entry.primaryBranchId)) visibleEntries.set(entry.id, entry)
+      if (!branchesById.has(entry.primaryBranchId)) continue
+      if (hiddenEntry(entry)) { hasLocked = true; continue }
+      visibleEntries.set(entry.id, entry)
     }
   }
   for (const entry of visibleEntries.values()) {
@@ -148,7 +166,6 @@ export function buildGraphView(options: BuildGraphViewOptions): GraphView {
         branchId: branch.id, security: entry.security, locked: entry.locked === true,
         referenceCount: entryReferenceCounts.get(entry.id) ?? 0
       }
-      if (node.locked) lockedEntries += 1
       nodes.push(node)
       entriesById.set(entry.id, node)
       if (expanded.has(branch.id) && options.showParentEdges !== false) {
@@ -176,7 +193,8 @@ export function buildGraphView(options: BuildGraphViewOptions): GraphView {
     branches: branches.length,
     entries: nodes.filter((node) => node.kind === 'entry').length,
     references: references.length,
-    lockedEntries,
+    visibleOnly: vaultLocked,
+    hasLocked,
     skippedDeletedReferences
   }
   return filterView({ nodes, edges, counts }, options)

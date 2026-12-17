@@ -4,10 +4,10 @@ import { APP_NAME, type AppInfo } from '@shared/app-info'
 import type { AiStatus, SaveAiConfigPayload } from '@shared/ai'
 import type { Attachment, Branch, Entry, Role, Template } from '@shared/domain'
 import { isSensitiveLevel } from '@shared/domain'
-import type { MirrorStatus, RefDetail, RoleStats, SideEntry, TemplateFieldPayload } from '@shared/ipc'
+import type { MirrorStatus, RefDetail, RoleStats, TemplateFieldPayload } from '@shared/ipc'
 import { roleColor } from './lib/colors'
 import { buildTreeNodes } from './lib/tree'
-import { NAV_WIDTH, type NavKey } from './lib/nav'
+import type { NavKey } from './lib/nav'
 import { lookupAttachment } from './lib/clipboard-images'
 import { usePasteImages } from './composables/usePasteImages'
 import { useEditorTabs } from './composables/useEditorTabs'
@@ -16,8 +16,11 @@ import { useTabActions } from './composables/useTabActions'
 import { useEditorSave } from './composables/useEditorSave'
 import { useEntrySession } from './composables/useEntrySession'
 import { useEditorInspectorState } from './composables/useEditorInspectorState'
+import ResizableSidebar from './components/ResizableSidebar.vue'
+import ResizableEditorShell from './components/ResizableEditorShell.vue'
 import EditorTabs from './components/EditorTabs.vue'
 import { useVaultStatus } from './composables/useVaultStatus'
+import { useEntryLists } from './composables/useEntryLists'
 import AiExtractModal from './components/AiExtractModal.vue'
 import EntryEditor from './components/EntryEditor.vue'
 import EditorSurfaces from './components/EditorSurfaces.vue'
@@ -39,22 +42,17 @@ const roles = ref<Role[]>([])
 const branches = ref<Branch[]>([])
 const branchWeights = ref<Record<string, number>>({})
 const templates = ref<Template[]>([])
-const entries = ref<Entry[]>([])
-const sideEntries = ref<SideEntry[]>([])
 const refs = ref<RefDetail[]>([])
 const attachments = ref<Attachment[]>([])
 
 const activeRoleId = ref('')
 const activeBranchId = ref('')
+const { entries, sideEntries, entriesHaveLocked, sideHaveLocked, clearLists, loadEntries, loadSide } = useEntryLists(activeBranchId)
 const collapsedIds = ref<string[]>([])
 const sortKey = ref<'title' | 'updated' | 'fields'>('updated')
 const sortDir = ref<'asc' | 'desc'>('desc')
 
-/*
- * draft / draftTemplateId / draftFields / editingEntryId 都由 useEditorTabs 持有（#8）。
- * 它内部仍是一个**单例**，切标签时交换内容 —— 所以编辑器、保存、粘贴这几处
- * 的读写代码一行都不用改。
- */
+/** 编辑草稿由 useEditorTabs 持有，切换标签时交换内容。 */
 const {
   draft,
   draftTemplateId,
@@ -71,6 +69,7 @@ const {
   ensureDraftTab,
   close: closeTab,
   markSaved,
+  replaceSaved,
   reset: resetTabs
 } = useEditorTabs(activeRoleId, activeBranchId)
 
@@ -115,12 +114,11 @@ const { vaultStatus, refreshVault, vaultLabel, vaultLocked, vaultLockTitle } = u
 
 /** 每个角色的 分支数 / 条目数，命令面板用；一次往返拿全（U20） */
 const roleStats = ref<RoleStats[]>([])
+let privacyEpoch = 0
 const paletteError = ref<string | null>(null)
 
 const paletteTrigger = ref<HTMLElement | null>(null)
 
-/** 侧栏宽度（U14） */
-const sidebarWidth = computed(() => NAV_WIDTH[activeNav.value])
 const isVaultNav = computed(() => activeNav.value === 'vault')
 const isExportNav = computed(() => activeNav.value === 'export')
 const isSearchNav = computed(() => activeNav.value === 'search')
@@ -186,38 +184,42 @@ async function loadRoles(): Promise<void> {
 
 /** 角色统计（U20）：一次往返拿全，不逐角色循环 */
 async function loadRoleStats(): Promise<void> {
+  const epoch = privacyEpoch
   try {
-    roleStats.value = await window.bridge.roleStats()
+    const next = await window.bridge.roleStats()
+    if (epoch === privacyEpoch) roleStats.value = next
   } catch {
     // 统计失败不该拦住切角色，面板里显示 "—" 就够
-    roleStats.value = []
+    if (epoch === privacyEpoch) roleStats.value = []
   }
 }
 
 async function loadBranches(): Promise<void> {
+  const epoch = privacyEpoch
   if (!activeRoleId.value) {
     branches.value = []
     branchWeights.value = {}
     return
   }
   branches.value = await window.bridge.listBranches(activeRoleId.value)
-  branchWeights.value = await window.bridge.branchWeights(activeRoleId.value)
+  const nextWeights = await window.bridge.branchWeights(activeRoleId.value)
+  if (epoch === privacyEpoch) branchWeights.value = nextWeights
   if (!branches.value.some((branch) => branch.id === activeBranchId.value)) {
     activeBranchId.value = branches.value[0]?.id ?? ''
   }
   await Promise.all([loadEntries(), loadSide()])
 }
 
-async function loadEntries(): Promise<void> {
-  const branchId = activeBranchId.value
-  const next = branchId ? await window.bridge.listEntries(branchId) : []
-  if (activeBranchId.value === branchId) entries.value = next
-}
-
-async function loadSide(): Promise<void> {
-  const branchId = activeBranchId.value
-  const next = branchId ? await window.bridge.listSideEntries(branchId) : []
-  if (activeBranchId.value === branchId) sideEntries.value = next
+async function onVaultChanged(): Promise<void> {
+  privacyEpoch += 1
+  clearLists()
+  roleStats.value = []
+  branchWeights.value = {}
+  const wasLocked = vaultLocked.value
+  await refreshVault()
+  /* 仅未锁→已锁时清编辑器；已锁定下的 changed（如导出）不能误清公开草稿 */
+  if (!wasLocked && vaultLocked.value) resetEditorForRole()
+  await Promise.all([loadRoleStats(), loadBranches()])
 }
 
 async function loadTemplates(): Promise<void> {
@@ -253,10 +255,7 @@ async function selectBranch(branchId: string): Promise<void> {
 
 /* ── S4.6 结构行为（U14–U20）────────────────────────────── */
 
-/*
- * 从搜索结果打开一条条目（S11）。三件事缺一不可，少一件用户会觉得"点了没反应"：
- * 切到它所在分支（否则列表里看不到）、切到「记忆」导航（否则搜索面板还占着侧栏）、打开编辑器。
- */
+/** 搜索命中后切分支、切记忆导航并打开编辑器。 */
 async function openFromSearch(entryId: string, branchId: string): Promise<void> {
   await selectBranch(branchId)
   const found = entries.value.find((item) => item.id === entryId)
@@ -441,7 +440,9 @@ async function moveBranch(payload: { branchId: string; parentId: string | null }
 
 async function deleteBranch(branch: Branch): Promise<void> {
   async function blocked(): Promise<boolean> {
-    const { childBranches, entries, sideRefs } = await window.bridge.branchImpact(branch.id)
+    const { childBranches, entries, sideRefs, hasLocked } = await window.bridge.branchImpact(branch.id)
+    /* 锁定时看不见加密条目：不能报数字，也不能把「可见 0 条」当成空分支（D51）。 */
+    if (hasLocked) { error.value = `“${branch.name}”还有加密内容未显示，解锁后才能确认能不能删除。`; return true }
     if (!childBranches && !entries && !sideRefs) return false
     error.value = `“${branch.name}”包含 ${childBranches} 个子分支、${entries} 条条目、${sideRefs} 个旁支引用，当前不能直接删除。`
     return true
@@ -458,10 +459,7 @@ const { onSecurityChange, onTemplateChange, onRoleToggle, onFieldUpdate } = useD
   draft, draftTemplateId, draftFields, editingEntryId, activeTemplate, ensureDraftTab
 })
 
-/**
- * 从文件选择器 / 拖拽加附件（#12 一起收进 usePasteImages）。
- * 和粘贴的区别只是"文件从哪来"，落盘那步完全一样。
- */
+/** 文件选择与拖拽附件共用 usePasteImages 落盘流程。 */
 const { paste: pasteImages, attach, prefetch: prefetchBodyAttachments } = usePasteImages({
   currentEntryId: () => currentEntryId.value,
   bodyMd: () => draft.bodyMd,
@@ -537,6 +535,13 @@ async function deleteEntry(): Promise<void> {
     if (removedTab) closeEditorTab(removedTab.id)
     await Promise.all([loadEntries(), loadSide()])
   })
+}
+
+async function onHistoryRestored(entry: Entry): Promise<void> {
+  const tabId = activeTabId.value
+  if (!tabId || editingEntryId.value !== entry.id || isTabDirty(editorTabs.value.find(tab => tab.id === tabId)!)) return
+  replaceSaved(tabId, entry)
+  await Promise.all([loadEntries(), loadEntryDetails(entry.id), loadSide()])
 }
 
 async function removeRef(refId: string): Promise<void> {
@@ -660,12 +665,7 @@ async function onImported(): Promise<void> {
   })
 }
 
-/**
- * 建议树建好之后（S13）。
- *
- * 三件事缺一不可：关面板、刷新分支、跳到第一个新建的分支——
- * 只关面板的话用户会看到一个还是空白的界面，以为没生效。
- */
+/** 建议树完成后关面板、刷新分支并选中新建分支。 */
 async function onTreeApplied(firstBranchId: string | null): Promise<void> {
   treeSuggesterOpen.value = false
   await run(async () => {
@@ -713,7 +713,7 @@ onBeforeUnmount(() => {
       <div class="spacer" />
       <div class="topmeta">
         <span class="mono">
-          {{ activeRole?.name ?? '未选角色' }} · {{ activeBranch?.name ?? '未选分支' }} · {{ entries.length }} 条
+          {{ activeRole?.name ?? '未选角色' }} · {{ activeBranch?.name ?? '未选分支' }} · {{ vaultLocked ? '可见 ' : '' }}{{ entries.length }} 条
         </span>
         <span class="lock" :class="{ 'is-locked': vaultLocked }" :title="vaultLockTitle">
           <NavIcon :name="vaultStatus?.unlocked ? 'unlocked' : 'lock'" :size="11" />{{ vaultLabel }}
@@ -731,13 +731,13 @@ onBeforeUnmount(() => {
       />
 
       <!-- 切换式侧栏：同时只显示一个面板（U14）。关系视图例外：它占满整行（S12） -->
-      <aside v-if="!isGraphNav" class="side" :style="{ width: sidebarWidth + 'px' }">
+      <ResizableSidebar v-if="!isGraphNav" :active-nav="activeNav">
         <!-- 搜索 / 导出 / 保险库：三个单一面板（拆到 OtherPanels.vue） -->
         <OtherPanels
           v-if="isSearchNav || isExportNav || isVaultNav"
           :nav="activeNav"
           @open-entry="openFromSearch"
-          @changed="refreshVault"
+          @changed="onVaultChanged"
         />
 
         <MemorySidebar
@@ -760,6 +760,7 @@ onBeforeUnmount(() => {
         >
           <EntryList
             :entries="sortedEntries"
+            :has-locked="entriesHaveLocked" :visible-only="vaultLocked"
             :active-entry-id="editingEntryId"
             :path="branchPath"
             :sort-key="sortKey"
@@ -775,10 +776,10 @@ onBeforeUnmount(() => {
             @create-branch="startCreateBranch()"
           />
         </MemorySidebar>
-      </aside>
+      </ResizableSidebar>
 
-      <main class="center" :class="{ 'insp-open': inspectorVisible && !isGraphNav }">
-        <GraphPanel v-if="isGraphNav" :active-role-id="activeRoleId" @open-branch="openFromGraph" @open-entry="openFromSearch" />
+      <ResizableEditorShell :inspector-visible="inspectorVisible" :graph="isGraphNav">
+        <GraphPanel v-if="isGraphNav" :active-role-id="activeRoleId" :vault-locked="vaultLocked" @open-branch="openFromGraph" @open-entry="openFromSearch" />
 
         <template v-else>
         <div class="editor-col">
@@ -813,6 +814,7 @@ onBeforeUnmount(() => {
           @title-change="onEditorText('title', $event)"
           @body-change="onEditorText('bodyMd', $event)"
           @paste-images="pasteImages"
+          @drop-files="attach"
           @save="saveWithFeedback"
           @cancel="cancelEdit"
           @delete="deleteEntry"
@@ -827,12 +829,14 @@ onBeforeUnmount(() => {
           :popover-open="propertiesPopoverOpen" :inspector-visible :inspector-tab :security="draft.security"
           :role-ids="draft.roleIds" :template-id="draftTemplateId" :fields="draftFields" :templates :roles
           :active-template :branch-name="editorBranch?.name ?? ''" :entry-id="currentEntryId"
-          :primary-branch-id="currentPrimaryBranchId" :attachments :refs :side-entries :branches :busy
+          :primary-branch-id="currentPrimaryBranchId" :attachments :refs :side-entries :side-have-locked :visible-only="vaultLocked" :branches :busy
+          :dirty="activeTabId !== null && dirtyTabIds.includes(activeTabId)"
           @close-popover="closePopover" @pin="pinProperties" @select-tab="inspectorTab = $event"
           @close-inspector="closeInspector" @unpin="unpinProperties" @security-change="onSecurityChange"
           @template-change="onTemplateChange" @role-toggle="onRoleToggle" @field-update="onFieldUpdate"
           @open-branch-picker="openBranchPicker" @add-files="attach" @add-ref="addRef" @remove-ref="removeRef"
           @set-weight="setRefWeight" @select-entry="selectSideEntry"
+          @history-restored="onHistoryRestored"
         />
 
         <!-- 浮层树（U16）-->
@@ -851,7 +855,7 @@ onBeforeUnmount(() => {
           @create="(name, parentId) => createBranch(name, parentId, true)"
         />
         </template>
-      </main>
+      </ResizableEditorShell>
     </div>
 
     <RolePalette
@@ -879,6 +883,7 @@ onBeforeUnmount(() => {
       :role-count="roles.length"
       :branch-count="branches.length"
       :entry-count="entries.length"
+      :visible-only="vaultLocked"
       :ai-status="aiStatus"
       :ai-busy="aiBusy"
       :mirror-status="mirrorStatus"
@@ -997,25 +1002,6 @@ font-size: var(--fs-sm);
   min-height: 0;
 }
 
-/* 切换式侧栏：宽度由 activeNav 决定（记忆 280 / 树 240） */
-.side {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  border-right: 1px solid var(--line);
-  background: var(--bg);
-  overflow: hidden;
-}
-
-.center {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  min-height: 0;
-  position: relative;
-}
-
 /* 标签栏 + 编辑器同列（#8）：`.center` 是横向 flex，这里再竖一层 */
 .editor-col {
   flex: 1;
@@ -1025,11 +1011,6 @@ font-size: var(--fs-sm);
   flex-direction: column;
   /* 左边不给 padding：`.editor` 自己已经有 14px，再加会翻倍 */
   padding-top: 8px;
-}
-
-/* inspector 打开时让出同源的 --inspector-w，避免覆盖正文 */
-.center.insp-open {
-  padding-right: var(--inspector-w);
 }
 
 .inspector {

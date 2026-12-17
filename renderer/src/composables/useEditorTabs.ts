@@ -247,6 +247,27 @@ export function useEditorTabs(activeRoleId: Ref<string>, activeBranchId: Ref<str
     }
   }
 
+  /** 历史恢复后整体采用主进程返回的版本；调用方必须先确认标签没有未保存草稿。 */
+  function replaceSaved(tabId: string, entry: Entry): void {
+    const tab = tabs.value.find((item) => item.id === tabId)
+    if (!tab || tab.entryId !== entry.id) return
+    const content: TabContent = {
+      primaryBranchId: entry.primaryBranchId,
+      title: entry.title,
+      bodyMd: entry.bodyMd,
+      security: entry.security,
+      roleIds: [...entry.roleIds],
+      templateId: entry.templateId ?? '',
+      fields: { ...entry.fields }
+    }
+    tab.content = content
+    tab.baseline = content
+    if (tabId === activeTabId.value) {
+      editingEntryId.value = entry.id
+      writeDraft(content)
+    }
+  }
+
   /** 切换角色时清空。 */
   function reset(roleId: string | null): void {
     tabs.value = []
@@ -273,6 +294,7 @@ export function useEditorTabs(activeRoleId: Ref<string>, activeBranchId: Ref<str
     ensureDraftTab,
     close,
     markSaved,
+    replaceSaved,
     reset,
     readDraft,
     writeDraft

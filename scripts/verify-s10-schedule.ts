@@ -18,13 +18,14 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import {
   BackupConfigStore,
   shouldBackupNow,
   DEFAULT_BACKUP_CONFIG,
   type SafeStorageLike
 } from '../main/backup/config'
-import { pruneEncryptedBackups, PACKAGE_FILENAME } from '../main/backup/encrypted'
+import { pruneEncryptedBackups, PACKAGE_FILENAME, VERIFIED_MARKER_FILENAME } from '../main/backup/encrypted'
 
 let checks = 0
 
@@ -38,6 +39,13 @@ function equal<T>(actual: T, expected: T, message: string): void {
     JSON.stringify(actual) === JSON.stringify(expected),
     `${message}（期望 ${JSON.stringify(expected)}，实际 ${JSON.stringify(actual)}）`
   )
+}
+
+function writeVerifiedPackage(dir: string, at: number): void {
+  mkdirSync(dir, { recursive: true })
+  const content = 'fake package'
+  writeFileSync(join(dir, PACKAGE_FILENAME), content, 'utf8')
+  writeFileSync(join(dir, VERIFIED_MARKER_FILENAME), JSON.stringify({ version: 1, at, sha256: createHash('sha256').update(content).digest('hex') }), 'utf8')
 }
 
 async function rejects(fn: () => Promise<unknown>, message: string): Promise<unknown> {
@@ -198,10 +206,9 @@ async function main(): Promise<void> {
     const root = join(dir, 'prune')
     // 造 5 个目录，名字是递增时间戳（字典序 = 时间序）
     const names = ['20261101-030000', '20261102-030000', '20261103-030000', '20261104-030000', '20261105-030000']
-    for (const name of names) {
+    for (const [index, name] of names.entries()) {
       const d = join(root, name)
-      mkdirSync(d, { recursive: true })
-      writeFileSync(join(d, PACKAGE_FILENAME), 'fake package', 'utf8')
+      writeVerifiedPackage(d, new Date(2026, 10, index + 1, 3).getTime())
     }
 
     const removed = pruneEncryptedBackups(root, 3)
@@ -225,8 +232,7 @@ async function main(): Promise<void> {
     // 6 个包目录，名字在中间
     for (let i = 0; i < 6; i += 1) {
       const d = join(root, `2026110${i}-030000`)
-      mkdirSync(d, { recursive: true })
-      writeFileSync(join(d, PACKAGE_FILENAME), 'pkg', 'utf8')
+      writeVerifiedPackage(d, new Date(2026, 10, i + 1, 3).getTime())
     }
     // 两个无关目录：一个字典序最小（会被 slice 命中），一个最大（会被保留）
     const older = join(root, '0000-user-notes')
@@ -250,8 +256,7 @@ async function main(): Promise<void> {
     const root = join(dir, 'prune-min')
     for (let i = 0; i < 3; i += 1) {
       const d = join(root, `2026110${i}-030000`)
-      mkdirSync(d, { recursive: true })
-      writeFileSync(join(d, PACKAGE_FILENAME), 'pkg', 'utf8')
+      writeVerifiedPackage(d, new Date(2026, 10, i + 1, 3).getTime())
     }
     const removed = pruneEncryptedBackups(root, 0)
     equal(removed.length, 2, '⑥ keep=0 时兜底为 1，只删 2 份')

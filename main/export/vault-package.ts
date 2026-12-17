@@ -51,6 +51,13 @@ export interface VaultPackageReadme {
   scope: string
   counts: {
     entries: number
+    /**
+     * 未导出（锁定 / 损坏）的条数。
+     *
+     * **这是 D51 明写的例外**：加密 `.vault` 包内部的摘要保留精确数量，
+     * 因为包本身已被密码保护、且这是「这份包完整吗」的唯一线索。
+     * 但普通导出完成提示、明文 Markdown / JSON、IPC 返回一律不许出现该数。
+     */
     skipped: number
   }
   /**
@@ -103,7 +110,8 @@ export async function createVaultPackage(options: PackageOptions): Promise<strin
       exportedAt: bundle.at,
       appVersion: bundle.appVersion,
       scope: bundle.scopeLabel,
-      counts: { entries: bundle.entries.length, skipped: bundle.skipped.length },
+      /* 唯一允许读 bundle.skippedCount 的地方（D51 例外，见上） */
+      counts: { entries: bundle.entries.length, skipped: bundle.skippedCount },
       containsDoubleEncryptedEntries: hasSealedContent,
       encryptedBranchCount: encryptedBranches.length
     },

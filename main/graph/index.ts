@@ -12,7 +12,8 @@ import {
 export interface GraphData {
   layout: GraphLayout
   vaultLocked: boolean
-  lockedBranches: number
+  /** 有内容因锁定没画出来。只给布尔，不给分支数或条目数——D51 */
+  hasLockedBranches: boolean
   message: string
 }
 
@@ -32,16 +33,11 @@ export function buildGraph(options: BuildGraphOptions): GraphData {
     showReferenceEdges: true
   })
   const layout = adaptGraphViewToLayout(semantic)
-  const lockedBranches = new Set(
-    semantic.nodes
-      .filter((node): node is EntryGraphNode => node.kind === 'entry' && node.locked)
-      .map((node) => node.branchId)
-  ).size
   return {
     layout,
     vaultLocked: options.vaultLocked,
-    lockedBranches,
-    message: buildMessage(semantic, layout, lockedBranches)
+    hasLockedBranches: semantic.counts.hasLocked,
+    message: buildMessage(semantic, layout, semantic.counts.hasLocked)
   }
 }
 
@@ -75,20 +71,20 @@ export function adaptGraphViewToLayout(view: GraphView): GraphLayout {
       }),
     entryHome: new Map(entries.map((node) => [node.sourceId, node.branchId])),
     entryTitles: new Map(entries.filter((node) => node.label !== null).map((node) => [node.sourceId, node.label as string])),
-    locked: view.counts.lockedEntries > 0
+    locked: view.counts.hasLocked
   })
   return { ...layout, skippedRefs: view.counts.skippedDeletedReferences }
 }
 
-function buildMessage(view: GraphView, layout: GraphLayout, lockedBranches: number): string {
+function buildMessage(view: GraphView, layout: GraphLayout, hasLocked: boolean): string {
   if (view.counts.roles === 0) return '还没有角色。先在「树」里建一个角色，这里就会出现关系图。'
   if (view.counts.branches === 0) return `${view.counts.roles} 个角色，但还没有分支。`
 
   const refEdges = layout.edges.filter((edge) => edge.kind === 'ref').length
-  const parts = [`${view.counts.roles} 个角色 · ${view.counts.branches} 个分支`]
+  const parts = [view.counts.visibleOnly ? '以下只统计可见内容' : '', `${view.counts.roles} 个角色 · ${view.counts.branches} 个分支`].filter(Boolean)
   parts.push(refEdges === 0 ? '还没有旁支引用' : `${refEdges} 条引用连线`)
   if (view.counts.skippedDeletedReferences > 0) parts.push(`${view.counts.skippedDeletedReferences} 条引用指向已删条目，未画`)
-  if (lockedBranches > 0) parts.push(`${lockedBranches} 个加密分支的标题已加密，解锁后可显示`)
+  if (hasLocked) parts.push('有加密内容未显示，解锁后可显示')
   else if (view.counts.references > 0 && refEdges === 0) parts.push('引用都指向同一分支，没有跨分支连线')
   return parts.join('，') + '。'
 }

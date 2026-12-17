@@ -14,6 +14,8 @@
  *
  * 如果保险库锁着，加密分支的内容导不出来。这个信息要在**点导出之前**告诉用户，
  * 而不是导出完成后才在一句话里提一句——那时用户已经拿到文件了。
+ *
+ * 但提示里**不写缺了多少条**（D51）：条数是可推算的敏感数量。
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import type { SecurityLevel } from '@shared/domain'
@@ -154,7 +156,7 @@ async function doExport(): Promise<void> {
     <!-- 锁定状态必须在点击之前说明 -->
     <p v-if="vaultLocked" class="warn-box">
       保险库处于<strong>锁定</strong>状态：加密分支的内容<strong>不会被导出</strong>。
-      导出文件里会写明缺了多少条。解锁后重新导出才能拿到完整内容。
+      导出文件里会写明「这份导出不完整」。解锁后重新导出才能拿到完整内容。
     </p>
     <p v-else-if="pendingCount > 0" class="warn-box">
       还有 <strong>{{ pendingCount }}</strong> 条加密分支的内容是明文。

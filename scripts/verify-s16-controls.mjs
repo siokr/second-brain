@@ -192,7 +192,7 @@ async function verifyImpact(cdp, file, ids, hasMenu) {
   const counts = await cdp.evaluate(`typeof window.bridge.branchImpact === 'function'
     ? Promise.all([window.bridge.branchImpact(${q(ids.branchId)}), window.bridge.branchImpact(${q(ids.emptyId)})]) : null`)
   check('影响统计只读并忽略已软删除的数据',
-    JSON.stringify(counts) === q([{ childBranches: 1, entries: 1, sideRefs: 1 }, { childBranches: 0, entries: 0, sideRefs: 0 }]) &&
+    JSON.stringify(counts) === q([{ childBranches: 1, entries: 1, sideRefs: 1, visibleOnly: true, hasLocked: false }, { childBranches: 0, entries: 0, sideRefs: 0, visibleOnly: true, hasLocked: false }]) &&
     q(before) === q(snapshot(file)), JSON.stringify(counts))
   if (!hasMenu || !counts) return
   accept = true
