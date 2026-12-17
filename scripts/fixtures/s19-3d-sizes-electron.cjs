@@ -178,7 +178,8 @@ app.whenReady().then(async () => {
     }
   }
 
-  const result = { sizes, hitBySize, errors: await js(`window.__errors`) }
+  const labelStyles = await js(`(()=>['role:r1','branch:b1','entry:e1'].map(id=>{const el=document.querySelector('[data-graph-node-id="'+id+'"]');return el?el.style.left+'|'+el.style.top:''}))()`)
+  const result = { sizes, labelStyles, hitBySize, errors: await js(`window.__errors`) }
   writeFileSync(resultFile, JSON.stringify(result))
   win.destroy()
   process.exit(0)

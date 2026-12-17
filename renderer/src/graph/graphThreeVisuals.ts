@@ -28,7 +28,8 @@ export function disposeMaterial(material: THREE.Material | null, counter: Graph3
 
 export function createResourceCache(counter: Graph3DResourceCounter): Graph3DResourceCache {
   const cache = {
-    sphere: trackGeometry(() => new THREE.SphereGeometry(1, 12, 8), counter),
+    /* 球面细分从 12×8 提到 24×16：低面数椭球的轮廓是折线，缩小的节点上看起来就是「糊」。 */
+    sphere: trackGeometry(() => new THREE.SphereGeometry(1, 24, 16), counter),
     degradedSphere: trackGeometry(() => new THREE.SphereGeometry(1, 6, 4), counter),
     shape: trackGeometry(() => new THREE.BoxGeometry(1.55, 1.55, 1.55), counter),
     /* 选中环：和节点外观无关的独立圆环，始终朝向镜头（见 ForceGraph3D 的 updateObjects） */

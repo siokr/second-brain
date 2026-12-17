@@ -15,6 +15,7 @@ const copied = [
   'renderer/src/graph/graphThreeInteraction.ts',
   'renderer/src/graph/graphThreePoints.ts',
   'renderer/src/graph/graphThreeVisuals.ts',
+  'renderer/src/graph/graphLabels3D.ts',
   'renderer/src/graph/graphVisuals.ts',
   'scripts/fixtures/s19-3d-sizes-electron.cjs',
   'scripts/verify-s19-3d-sizes.mjs'
@@ -49,20 +50,36 @@ try {
 
   const threeFile = join(worktree, 'renderer/src/graph/ForceGraph3D.vue')
   const threeSource = readFileSync(threeFile, 'utf8')
-  const legacyScale = threeSource.replace('nodeRadiusPx(props.nodeSize) * .48', 'nodeRadiusPx(props.nodeSize) * .68')
+  const legacyScale = threeSource.replace('nodeRadiusPx(props.nodeSize) * .29', 'nodeRadiusPx(props.nodeSize) * .68')
   assert.notEqual(legacyScale, threeSource, 'legacy 3D scale mutation was not applied')
   writeFileSync(threeFile, legacyScale)
   buildAndExpectFailure('CHECK_3D_SMALLER_THAN_LEGACY')
   writeFileSync(threeFile, threeSource)
+
+  /* 使用反馈：把放大一档的旧系数 .48 放回来，「节点太大号」的验收必须红。 */
+  const oversized = threeSource.replace('nodeRadiusPx(props.nodeSize) * .29', 'nodeRadiusPx(props.nodeSize) * .48')
+  assert.notEqual(oversized, threeSource, 'oversized 3D node mutation was not applied')
+  writeFileSync(threeFile, oversized)
+  buildAndExpectFailure('CHECK_3D_NOT_OVERSIZED')
+  writeFileSync(threeFile, threeSource)
+
+  /* 使用反馈：标签坐标不取整（半像素落点让 DOM 文字发虚）必须被抓住。 */
+  const labelsFile = join(worktree, 'renderer/src/graph/graphLabels3D.ts')
+  const labelsSource = readFileSync(labelsFile, 'utf8')
+  const blurryLabels = labelsSource.replace('x:Math.round((projected.x+1)*width/2),y:Math.round((1-projected.y)*height/2)', 'x:(projected.x+1)*width/2,y:(1-projected.y)*height/2')
+  assert.notEqual(blurryLabels, labelsSource, 'blurry 3D label mutation was not applied')
+  writeFileSync(labelsFile, blurryLabels)
+  buildAndExpectFailure('CHECK_3D_LABELS_CRISP')
+  writeFileSync(labelsFile, labelsSource)
 
   const visualsFile = join(worktree, 'renderer/src/graph/graphVisuals.ts')
   const visualsSource = readFileSync(visualsFile, 'utf8')
   const mergedTiers = visualsSource.replace('normal: 4.5,', 'normal: 3,')
   assert.notEqual(mergedTiers, visualsSource, 'merged size tiers mutation was not applied')
   writeFileSync(visualsFile, mergedTiers)
-  buildAndExpectFailure('CHECK_3D_SIZE_ORDER')
+  buildAndExpectFailure('CHECK_3D_SIZE_(ORDER|GAPS)')
 
-  console.log('PASS s19 3D size mutations 2/2 (legacy .68 scale, merged compact/normal tiers)')
+  console.log('PASS s19 3D size mutations 4/4 (legacy .68 scale, oversized .48, merged compact/normal tiers, blurry labels)')
 } finally {
   run('git', ['worktree', 'remove', '--force', worktree])
   rmSync(scratch, { recursive: true, force: true })

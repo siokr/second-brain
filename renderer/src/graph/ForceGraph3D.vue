@@ -72,7 +72,9 @@ const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)')
 const parentEdgeColor=new THREE.Color()
 const referenceEdgeColor=new THREE.Color()
 const selectionEdgeColor=new THREE.Color()
-function nodeRadius(): number { return nodeRadiusPx(props.nodeSize) * .48 }
+/* 3D 节点在屏幕上的半径要贴近 2D 的 nodeRadiusPx：之前系数 .48 让默认视距下 3D 直径约是 2D 的 1.7 倍，
+   用户反馈「节点太大号」。.29 让默认相机距离（180）下三档的屏幕直径与 2D 同档一致。 */
+function nodeRadius(): number { return nodeRadiusPx(props.nodeSize) * .29 }
 function syncResources(): void { if (host.value) host.value.dataset.resourceCounts=JSON.stringify(resources) }
 function updatePaletteResources(): void {
 const palette=graphPalette(props.appearance, props.contrast)
@@ -137,7 +139,7 @@ points.forEach((point, index)=>{
   }
   positionVector.set(point.x, point.y, point.z);matrix.compose(positionVector, rotation, scaleVector)
   mesh!.setMatrixAt(index, matrix);mesh!.setColorAt(index, pointColors[index]!)
-  if (glowMesh) { scaleVector.multiplyScalar(selected ? 1.26 : 1.55);matrix.compose(positionVector, rotation, scaleVector);glowMesh.setMatrixAt(index, matrix) }
+  if (glowMesh) { scaleVector.multiplyScalar(selected ? 1.18 : 1.3);matrix.compose(positionVector, rotation, scaleVector);glowMesh.setMatrixAt(index, matrix) }
 })
 /* 选中环跟着选中的点走，并且始终正对镜头（圆环几何在 XY 平面，复制镜头四元数即可）。 */
 if (ringMesh) { if (host.value) host.value.dataset.selectionRing=String(placeSelectionRing(ringMesh, points, props.selection, camera, nodeRadius())) }
