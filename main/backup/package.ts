@@ -342,3 +342,53 @@ function unwrapWith(kek: Buffer, wrapped: string, purpose: string): Buffer {
   decipher.setAuthTag(tag)
   return Buffer.concat([decipher.update(body), decipher.final()])
 }
+
+/**
+ * 从包文本的片段（开头 / 结尾的已解码 JSON 文本）里找出明文头与钥匙块——不解密、不整包读。
+ *
+ * 加密备份的 base64 容器里 `cipher` 占绝大部分；现在写盘时 keys / header 在 JSON 末尾，
+ * 所以只读包的结尾一段就够。找不到（格式变了或片段被截断）返回 null，调用方回退到整读。
+ */
+export function inspectBackupPackageFragments(fragments: readonly string[]): { header: BackupPackageHeader; needsRecovery: boolean } | null {
+  let header: BackupPackageHeader | null = null
+  let needsRecovery: boolean | null = null
+  for (const fragment of fragments) {
+    if (!header) {
+      const parsed = findJsonObject(fragment, '"header":')
+      if (parsed && typeof parsed === 'object' && typeof (parsed as { at?: unknown }).at === 'number') header = parsed as BackupPackageHeader
+    }
+    if (needsRecovery === null) {
+      const keys = findJsonObject(fragment, '"keys":')
+      if (keys && typeof keys === 'object' && 'byPassword' in keys) needsRecovery = (keys as { byPassword?: unknown }).byPassword === null
+    }
+    if (header && needsRecovery !== null) break
+  }
+  return header ? { header, needsRecovery: needsRecovery ?? false } : null
+}
+
+function findJsonObject(text: string, marker: string): unknown | null {
+  const at = text.indexOf(marker)
+  if (at < 0) return null
+  let index = at + marker.length
+  while (index < text.length && (text[index] === ' ' || text[index] === '\n' || text[index] === '\r' || text[index] === '\t')) index += 1
+  if (text[index] !== '{') return null
+  let depth = 0, inString = false, escaped = false
+  for (let cursor = index; cursor < text.length; cursor += 1) {
+    const ch = text[cursor]
+    if (inString) {
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') inString = true
+    else if (ch === '{') depth += 1
+    else if (ch === '}') {
+      depth -= 1
+      if (depth === 0) {
+        try { return JSON.parse(text.slice(index, cursor + 1)) as unknown } catch { return null }
+      }
+    }
+  }
+  return null
+}

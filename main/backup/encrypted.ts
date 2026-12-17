@@ -21,7 +21,7 @@
  * **不去动原来的库**：验证失败时原库必须完好——
  * 否则「备份坏了」和「库被验证过程弄坏了」就分不清了。
  */
-import { existsSync, mkdirSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createHash } from 'node:crypto'
@@ -31,6 +31,8 @@ import {
   createBackupPackage,
   openBackupPackage,
   inspectBackupPackage,
+  inspectBackupPackageFragments,
+  BACKUP_MAGIC,
   type BackupKey,
   type BackupPackageHeader,
   MAX_BACKUP_DATABASE_BYTES,
@@ -423,7 +425,7 @@ export function listEncryptedBackups(backupsRoot: string): {
       const stat = statSync(file)
       if (stat.size === 0) continue // 空文件不算备份
       /* 头部可以不解密就读出来：用它显示「这包是哪天的、含不含 vault.json」 */
-      const header = inspectBackupPackage(readBackupPackageText(file)).header
+      const header = inspectBackupFileHeader(file).header
       out.push({ dir, file, bytes: stat.size, at: header.at, header })
     } catch {
       /* 读不懂的包跳过，不让一个坏文件炸掉整个列表 */
@@ -435,6 +437,44 @@ export function listEncryptedBackups(backupsRoot: string): {
 /** All backup consumers share one bounded read, including listing and pruning. */
 export function readBackupPackageText(file: string, maxBytes = MAX_BACKUP_PACKAGE_BYTES): string {
   return readRegularFileLimited(file, { root: dirname(file), maxBytes, label: '备份包' }).toString('utf8')
+}
+
+/**
+ * 只读包开头 / 结尾各一段，解出明文头（不解密、不把整个包读进内存）。
+ *
+ * 目录里可能攒着很多大备份包：以前 listEncryptedBackups 对每个包都整包读入再做 base64
+ * 与 JSON.parse，12 个几 MB 的包就要约 1 秒，点「保险库」时整个主进程被同步卡住。
+ * 头部 / 钥匙块在容器 JSON 的末尾，所以读结尾一段就能解析；找不到（格式变了或片段被截断）
+ * 就回退到整包读取的 inspectBackupPackage，行为与以前一致。
+ */
+function inspectBackupFileHeader(file: string): { header: BackupPackageHeader; needsRecovery: boolean } {
+  const size = statSync(file).size
+  const magicBytes = Buffer.byteLength(BACKUP_MAGIC) + 1
+  if (size > magicBytes) {
+    const fd = openSync(file, 'r')
+    try {
+      const readChunk = (offset: number, length: number): string => {
+        const buffer = Buffer.alloc(length)
+        const read = readSync(fd, buffer, 0, length, offset)
+        return buffer.toString('utf8', 0, read)
+      }
+      if (readChunk(0, magicBytes) === `${BACKUP_MAGIC}\n`) {
+        /* base64 区域 = 首行之后到末尾换行之前；末尾的 '\n' 不算，否则四字符一组对不齐。 */
+        const region = size - magicBytes - 1
+        /* base64 必须从四字符一组的位置开始才解得对：长度向下取整到 4 的倍数 */
+        const headLength = Math.min(region, 64 * 1024)
+        const tailLength = Math.min(region, 128 * 1024)
+        const headBytes = headLength - (headLength % 4), tailBytes = tailLength - (tailLength % 4)
+        const head = headBytes > 0 ? Buffer.from(readChunk(magicBytes, headBytes), 'base64').toString('utf8') : ''
+        const tail = tailBytes > 0 ? Buffer.from(readChunk(magicBytes + region - tailBytes, tailBytes), 'base64').toString('utf8') : ''
+        const partial = inspectBackupPackageFragments([tail, head])
+        if (partial) return partial
+      }
+    } finally {
+      closeSync(fd)
+    }
+  }
+  return inspectBackupPackage(readBackupPackageText(file))
 }
 
 export function readVerifiedMarkerText(file: string, maxBytes = 4096): string {
