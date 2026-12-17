@@ -194,15 +194,17 @@ function registerIpc(): void {
     getRepos: () => database?.repos ?? null,
     attachmentsRoot,
     getRoot: async () => (await mirrorStore!.load()).root,
+    isLocked: () => Boolean(vault && !vault.unlocked),
     onSynced: (result) => {
       void mirrorStore?.save({ lastSyncAt: result.at })
-      console.log(`[mirror] ${result.entries} 条 · 写 ${result.filesWritten} · 删 ${result.filesRemoved} → ${result.root}`)
+      console.log(`[mirror] 可见 ${result.visibleEntries} 条 · 写 ${result.filesWritten} · 删 ${result.filesRemoved}${result.hasHidden ? ' · 有占位' : ''} → ${result.root}`)
     }
   })
 
   registerMirrorIpc({
     store: mirrorStore,
-    onRootChanged: () => scheduleMirrorSync(0)
+    onRootChanged: () => scheduleMirrorSync(0),
+    isLocked: () => Boolean(vault && !vault.unlocked)
   })
 
   /* 保险库（S8.3）。延迟取 vault：它在 openDatabase 里才创建，

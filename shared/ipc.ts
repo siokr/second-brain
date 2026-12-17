@@ -245,10 +245,10 @@ export interface RefDetail {
 
 export interface MirrorSyncResult {
   root: string
-  entries: number
+  visibleEntries: number
   filesWritten: number
   filesRemoved: number
-  encryptedBranches: number
+  hasHidden: boolean
   at: number
 }
 

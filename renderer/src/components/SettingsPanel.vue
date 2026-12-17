@@ -248,7 +248,7 @@ function submit(): void {
             <div class="value mono">{{ mirrorStatus?.root ?? '尚未初始化' }}</div>
             <div class="note">
               明文分支导出为 Markdown + 附件；加密 / 严密分支只留占位说明，不写明文。
-              删除镜像不影响真源，下次同步会重建。
+              明文分支里密级更高的条目同样只留占位。删除镜像不影响真源，下次同步会重建。
             </div>
             <div class="ai-actions">
               <button type="button" class="ctl-btn mini" :disabled="mirrorBusy" @click="emit('mirror-sync')">
@@ -260,7 +260,7 @@ function submit(): void {
               <span class="note">
                 {{
                   mirrorStatus?.lastSyncAt
-                    ? `上次同步 ${new Date(mirrorStatus.lastSyncAt).toLocaleString('zh-CN', { hour12: false })} · ${mirrorStatus.result?.entries ?? 0} 条 / ${mirrorStatus.result?.filesWritten ?? 0} 个文件`
+                    ? `上次同步 ${new Date(mirrorStatus.lastSyncAt).toLocaleString('zh-CN', { hour12: false })} · 可见 ${mirrorStatus.result?.visibleEntries ?? 0} 条 / ${mirrorStatus.result?.filesWritten ?? 0} 个文件${mirrorStatus.result?.hasHidden ? '（有占位）' : ''}`
                     : '还没同步过'
                 }}
               </span>
