@@ -25,7 +25,7 @@
  * 而且它会诱使别人以为「拿到数据了」。
  */
 import type { Role, Branch, SecurityLevel } from '../../shared/domain'
-import { SECURITY_RANK, isSensitiveLevel } from '../../shared/domain'
+import { SECURITY_RANK, isEntryUnavailable, isSensitiveLevel } from '../../shared/domain'
 import type { Repositories } from '../repos'
 
 export interface ExportEntry {
@@ -190,7 +190,7 @@ export function collectExport(options: CollectOptions): ExportBundle {
       if (entry.primaryBranchId !== branch.id) continue
       /* 已解锁但读不出来 = 内容损坏，与「锁定」是两回事；
        * 但对外同样只说「有不完整内容」，不报条数。 */
-      if (entry.locked) {
+      if (isEntryUnavailable(entry, vaultLocked)) {
         hasSkipped = true
         skippedCount += 1
         continue

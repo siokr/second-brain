@@ -22,6 +22,11 @@ export function isSensitiveLevel(level: SecurityLevel): boolean {
   return SENSITIVE_LEVELS.includes(level)
 }
 
+/** 公开分支也可能含未迁移的敏感明文。检索和导出须在计数、匹配之前检查。 */
+export function isEntryUnavailable(entry: Pick<Entry, 'security' | 'locked'>, vaultLocked: boolean): boolean {
+  return entry.locked === true || (vaultLocked && isSensitiveLevel(entry.security))
+}
+
 /**
  * 角色名 / 分支名 / 模板名的长度上限。
  *

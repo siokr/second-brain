@@ -29,6 +29,18 @@ const REUSE = '    if (row && row.model === embedder.model && row.dim === embedd
 
 const mutations = [
   {
+    name: '关键词漏过公开分支内的敏感条目',
+    file: 'main/search/index.ts',
+    before: 'isEntryUnavailable(entry, vaultLocked)',
+    after: 'isEntryUnavailable(entry, false)'
+  },
+  {
+    name: '锁定导出漏过公开分支内的敏感条目',
+    file: 'main/export/collect.ts',
+    before: 'isEntryUnavailable(entry, vaultLocked)',
+    after: 'isEntryUnavailable(entry, false)'
+  },
+  {
     name: '阈值失效：低分也通过（score + 1 >= minScore）',
     file: SEM,
     before: '    if (score >= minScore) {',

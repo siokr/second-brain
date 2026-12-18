@@ -2,6 +2,8 @@
  * S24 验收 · 检索阶段：锁定态只搜可见、阈值/排序/limit/范围、D51 一条与两条一致、
  * 解锁态敏感条目临时嵌入但不落盘、再锁定后不残留。
  */
+import { search } from '../../main/search/index'
+import { collectExport } from '../../main/export/collect'
 import {
   semanticSearch,
   SEMANTIC_EMPTY_QUERY_MESSAGE,
@@ -17,6 +19,10 @@ export async function runSearchCases(ctx: S24Context): Promise<void> {
 
   /* ── 锁定态：可见条目语义排序 / 阈值 / limit / 范围 ─────── */
   vault.lock()
+  const bundle = collectExport({ repos, vaultLocked: true, scope: { kind: 'all' }, appVersion: 'demo' })
+  equal(sortIds(bundle.entries.map((entry) => entry.id)), sortIds(visibleIds), '锁定导出排除公开分支内的敏感条目')
+  const keyword = search({ repos, vaultLocked: true, query: 'S24-LEGACY-MARKER' })
+  equal([keyword.hits.length, keyword.scanned, keyword.complete], [0, 6, false], '关键词锁定时排除公开分支内敏感条目和数量')
   fake.reset()
   const locked = await semanticSearch(searchOpts({ query: '抽卡' }))
   equal(hitIds(locked.hits), [p1, pChild, p2, s1], '锁定语义命中按相似度降序（同分新到旧）')

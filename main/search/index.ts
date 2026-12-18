@@ -29,7 +29,7 @@
  * 否则搜索框本身成了数加密分支规模的探针。
  */
 import type { Entry, FieldValue, SecurityLevel } from '../../shared/domain'
-import { isSensitiveLevel } from '../../shared/domain'
+import { isEntryUnavailable, isSensitiveLevel } from '../../shared/domain'
 import { isSealed } from '../crypto/box'
 import type { Repositories } from '../repos'
 
@@ -232,14 +232,13 @@ export function search(options: SearchOptions): SearchResult {
     const entries = repos.entries.listByBranch(branch.id, { limit: 1000 })
     for (const entry of entries) {
       if (entry.primaryBranchId !== branch.id) continue
-      scanned += 1
-
-      /* 已解锁却读不出来 = 内容损坏。对外同样是「结果不完整」 */
-      if (entry.locked) {
+      /* 公开分支也可能含未迁移的敏感条目，必须在计数前排除。 */
+      if (isEntryUnavailable(entry, vaultLocked)) {
         complete = false
         continue
       }
 
+      scanned += 1
       const matchedIn = matchesEntry(entry, q, fieldFilters)
       if (matchedIn.length === 0) continue
 
