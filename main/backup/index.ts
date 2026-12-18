@@ -35,7 +35,9 @@ const BUSINESS_TABLES = [
   'attachment',
   'weight_stat',
   'graph_node_position',
-  'graph_expansion'
+  'graph_expansion',
+  /** S24：public / shared 条目的语义向量（敏感条目永不落盘）。 */
+  'entry_embedding'
 ] as const
 
 /**
@@ -308,4 +310,3 @@ export function pruneBackups(backupsRoot: string, keep: number): string[] {
   }
   return removed
 }
-

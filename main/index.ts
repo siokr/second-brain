@@ -26,6 +26,7 @@ import {
 } from './backup/scheduler'
 import { registerBackupIpc } from './ipc/backup'
 import { registerSearchIpc } from './ipc/search'
+import { createLocalEmbedder, type SemanticEmbedder } from './search/local-embedder'
 import { registerGraphIpc } from './ipc/graph'
 import { registerStatsIpc } from './ipc/stats'
 
@@ -56,6 +57,17 @@ let mirrorStore: MirrorConfigStore | null = null
 let vault: Vault | null = null
 let vaultSession: VaultSessionStore | null = null
 let backupStore: BackupConfigStore | null = null
+/** 本地语义嵌入器（S24）：懒创建；模型在第一次 embed 时才动态加载/下载。 */
+let localEmbedder: SemanticEmbedder | null = null
+
+function getLocalEmbedder(): SemanticEmbedder {
+  if (!localEmbedder) {
+    /* 模型缓存默认放 userData/models；验收/演示可用环境变量指向已有缓存，不碰真实库 */
+    const cacheDir = process.env['SECOND_BRAIN_MODEL_CACHE'] || join(app.getPath('userData'), 'models')
+    localEmbedder = createLocalEmbedder(cacheDir)
+  }
+  return localEmbedder
+}
 
 /**
  * 镜像根目录默认值：
@@ -212,8 +224,11 @@ function registerIpc(): void {
    * 而 registerIpc 可能早于它被调用（打开库失败时 vault 为 null）。 */
   registerSearchIpc({
     getRepos: () => database?.repos ?? null,
-    /* 只报告状态，不要求解锁：锁定时加密分支会被跳过并计数 */
-    isVaultLocked: () => Boolean(vault && !vault.unlocked)
+    /* 只报告状态，不要求解锁：锁定时加密分支会被跳过并只给布尔缺口 */
+    isVaultLocked: () => Boolean(vault && !vault.unlocked),
+    getDb: () => database?.db ?? null,
+    /* 只在第一次语义检索时构造；模型加载/下载也推迟到第一次 embed */
+    getEmbedder: getLocalEmbedder
   })
 
   registerBackupIpc({

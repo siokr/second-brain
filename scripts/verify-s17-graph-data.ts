@@ -57,14 +57,14 @@ async function main(): Promise<void> {
     legacy.close()
     const upgraded = openAppDatabase(legacyPath)
     equal(upgraded.migration.from, 3, '存量 v3 库从实际旧版本升级')
-    equal(upgraded.migration.applied, [4], '存量 v3 库只应用图偏好迁移')
+    equal(upgraded.migration.applied, [4, 5], '存量 v3 库依次应用图偏好迁移（v4）与 S24 向量表（v5）')
     upgraded.close()
   }
 
   {
     const app = openAppDatabase(dbPath)
-    assert(LATEST_VERSION === 4, '图偏好迁移是当前顺延后的 schema v4')
-    equal(app.migration.to, 4, '新库迁移到 v4')
+    assert(LATEST_VERSION === 5, '图偏好迁移顺延后当前最新 schema v5（含 S24 entry_embedding）')
+    equal(app.migration.to, 5, '新库迁移到 v5')
     equal(app.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'graph_%' ORDER BY name").all(), [{ name: 'graph_expansion' }, { name: 'graph_node_position' }], 'v4 创建两张图偏好表')
     equal(
       app.db.prepare('PRAGMA table_info(graph_node_position)').all<{ name: string; type: string; notnull: number; pk: number }>().map(({ name, type, notnull, pk }) => ({ name, type, notnull, pk })),

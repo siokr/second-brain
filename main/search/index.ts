@@ -64,6 +64,10 @@ export interface SearchHit {
   snippet: string
   /** 哪些字段命中了：title / body / fields.<key> */
   matchedIn: string[]
+  /** 命中来源（S24）：关键词检索恒为 'keyword'；语义命中带 'semantic' 与 score */
+  match: 'keyword' | 'semantic'
+  /** 语义相似度（0–1 余弦）；只有语义命中才有 */
+  score?: number
   security: SecurityLevel
   createdAt: number
 }
@@ -247,6 +251,7 @@ export function search(options: SearchOptions): SearchResult {
         title: entry.title,
         snippet: buildSnippet(entry.bodyMd, q),
         matchedIn,
+        match: 'keyword',
         security: entry.security,
         createdAt: entry.createdAt
       })
@@ -271,13 +276,13 @@ export function search(options: SearchOptions): SearchResult {
  * 结果提示。**只允许出现命中条数**；缺口部分只说「有内容没搜到」，
  * 不给分支数、条目数、条目 id（D51：一条和多条提示必须一样）。
  */
-function buildMessage(hits: number, complete: boolean): string {
+export function buildMessage(hits: number, complete: boolean): string {
   const base = `找到 ${hits} 条`
   if (complete) return `${base}。`
   return `${base}，但有内容因保险库锁定或读不出来没有搜到，解锁后重试。`
 }
 
-function buildPaths(branches: { id: string; name: string; parentId: string | null; roleId: string }[], roles: { id: string; name: string }[]): Map<string, string> {
+export function buildPaths(branches: { id: string; name: string; parentId: string | null; roleId: string }[], roles: { id: string; name: string }[]): Map<string, string> {
   const byId = new Map(branches.map((b) => [b.id, b]))
   const roleName = new Map(roles.map((r) => [r.id, r.name]))
   const cache = new Map<string, string>()
@@ -296,7 +301,7 @@ function buildPaths(branches: { id: string; name: string; parentId: string | nul
   return cache
 }
 
-function isDescendantOf(
+export function isDescendantOf(
   branch: { id: string; parentId: string | null },
   roots: string[],
   all: { id: string; parentId: string | null }[]

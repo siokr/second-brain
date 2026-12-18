@@ -202,7 +202,9 @@ async function main(): Promise<void> {
   const v3DatabasePath = join(drillRoot, 'legacy-v3.db')
   writeFileSync(v3DatabasePath, offlineDatabaseBytes)
   const v3Raw = openDatabase(v3DatabasePath)
-  v3Raw.exec('DROP TABLE graph_expansion; DROP TABLE graph_node_position; DELETE FROM schema_version WHERE version = 4;')
+  v3Raw.exec(
+    'DROP TABLE entry_embedding; DROP TABLE graph_expansion; DROP TABLE graph_node_position; DELETE FROM schema_version WHERE version IN (4, 5);'
+  )
   const v3Tables = v3Raw.prepare(`
     SELECT name FROM sqlite_master
     WHERE type = 'table' AND name <> 'schema_version' AND name NOT LIKE 'sqlite_%'

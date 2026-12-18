@@ -41,6 +41,7 @@ import type {
 import type { GraphPositionInput, GraphQuery, GraphQueryOutcome, GraphWriteOutcome } from './graph-ipc'
 import type { RestorePackagePreview, RestoreParentSelection, RestoreRunInput, RestoreRunOutcome } from './backup-restore'
 import type { StatsSnapshot } from './stats-ipc'
+import type { SearchPayload, SearchOutcome } from './search-ipc'
 
 export const IPC = {
   APP_INFO: 'app:get-info',
@@ -557,43 +558,9 @@ export type BackupRunResult =
   | { ok: true; message: string; file: string | null; verifyOk: boolean; verifyProblem: string | null }
   | VaultFailure
 
-/* ── 检索（S11）────────────────────────────────────────── */
-
-export interface SearchFieldFilterPayload {
-  key: string
-  op: 'eq' | 'gt' | 'lt' | 'gte' | 'lte' | 'contains'
-  value: string | number | boolean
-}
-
-export interface SearchPayload {
-  query: string
-  fieldFilters?: SearchFieldFilterPayload[]
-  limit?: number
-  branchIds?: string[]
-}
-
-export interface SearchHitView {
-  entryId: string
-  branchId: string
-  branchPath: string
-  roleName: string
-  title: string
-  snippet: string
-  matchedIn: string[]
-  security: SecurityLevel
-  createdAt: number
-}
-
-export type SearchOutcome =
-  | {
-      ok: true
-      hits: SearchHitView[]
-      scanned: number
-      /** false = 有内容因锁定/损坏没搜到（不报数量——D51） */
-      complete: boolean
-      message: string
-    }
-  | VaultFailure
+/* ── 检索（S11 / S24）────────────────────────────────────────
+ * 载荷与结果在 search-ipc.ts（文件大小的硬上限）；这里只管通道与转发。
+ */
 
 /* ── 关系视图（S12）─────────────────────────────────────────
  * 坐标在主进程算完再过来：布局是纯数学，有测试守；
@@ -652,3 +619,4 @@ export type GraphOutcome =
 export * from './graph-semantic'
 export * from './graph-ipc'
 export * from './stats-ipc'
+export * from './search-ipc'

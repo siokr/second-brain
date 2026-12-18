@@ -214,6 +214,25 @@ export const MIGRATIONS: readonly Migration[] = [
         PRIMARY KEY (scope_key, branch_id)
       );
     `
+  },
+  /**
+   * v5（S24 本地语义检索，D53）：只持久化 public / shared 条目的向量。
+   * encrypted / strict 的向量永不落盘；锁定时它们完全不参与。只增表，不重建库。
+   */
+  {
+    version: 5,
+    name: 'entry-embedding',
+    sql: `
+      CREATE TABLE entry_embedding (
+        entry_id     TEXT PRIMARY KEY REFERENCES entry (id) ON DELETE CASCADE,
+        model        TEXT NOT NULL,
+        dim          INTEGER NOT NULL CHECK (dim > 0),
+        content_hash TEXT NOT NULL,
+        vector       BLOB NOT NULL,
+        updated_at   INTEGER NOT NULL
+      );
+      CREATE INDEX ix_entry_embedding_model ON entry_embedding (model, dim);
+    `
   }
 ]
 
