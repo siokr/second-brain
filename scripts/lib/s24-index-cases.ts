@@ -1,3 +1,4 @@
+import { migrate } from '../../main/db/migrations'
 /**
  * S24 验收 · 索引阶段：增量（新增 / 改标题 / 换模型 / 换维度 / 哈希不符）、
  * 清理（软删 / 变敏感）、重建恢复、关键词旧行为。
@@ -77,6 +78,10 @@ export async function runIndexCases(ctx: S24Context): Promise<void> {
 
   /* ── 清理：软删 / 变敏感 → 删掉持久化行，不重嵌入 ─────── */
   repos.entries.softDelete(p3)
+  assert(!rowIds().includes(p3), '软删提交即清理，不等下一次检索')
+  // 模拟外部遗留的旧索引，独立验证同步兜底。
+  db.prepare(`INSERT INTO entry_embedding SELECT :id, model, dim, content_hash, vector, updated_at
+    FROM entry_embedding WHERE entry_id = :source`).run({ id: p3, source: p1 })
   fake.reset()
   const deleted = await syncSemanticIndex(db, repos, fake)
   equal({ e: deleted.embedded, r: deleted.reused, x: deleted.removed, t: deleted.total }, { e: 0, r: 6, x: 1, t: 6 }, '软删条目只清理行、不重嵌入')
@@ -84,10 +89,11 @@ export async function runIndexCases(ctx: S24Context): Promise<void> {
   assert(!rowIds().includes(p3), '软删条目的持久化行被移除')
 
   const upgraded = repos.entries.update(later, { security: 'encrypted' })
+  assert(!rowIds().includes(later), '升级敏感提交即清理，不依赖模型可用')
   equal(upgraded.security, 'encrypted', '公开条目升级为加密成功')
   fake.reset()
   const hidden = await syncSemanticIndex(db, repos, fake)
-  equal({ e: hidden.embedded, r: hidden.reused, x: hidden.removed, t: hidden.total }, { e: 0, r: 5, x: 1, t: 5 }, '变敏感后持久化行被移除')
+  equal({ e: hidden.embedded, r: hidden.reused, x: hidden.removed, t: hidden.total }, { e: 0, r: 5, x: 0, t: 5 }, '变敏感后持久化行被移除')
   equal(fake.calls.length, 0, '变敏感清理不调用嵌入器')
   const indexNow = [p1, p2, pChild, s1, pNew.id]
   equal(sortIds(rowIds()), sortIds(indexNow), '索引只剩仍为 public/shared 的条目')
@@ -193,4 +199,15 @@ export async function runIndexCases(ctx: S24Context): Promise<void> {
   equal(hitIds(pagedSearch.hits), [p1, pChild, s1], '分页后检索仍按相似度返回原命中')
   equal(pagedSearch.scanned, 530, '分页后 scanned = 可见 525 + 临时敏感 5（520 条低分也实际比较）')
   equal(pagedSearch.complete, true, '分页后解锁检索仍完整')
+
+  db.prepare("UPDATE branch SET security = 'strict' WHERE id = :id").run({ id: many.id })
+  assert(!rowIds().includes(created[0]!), '公开条目所在分支变敏感即清掉向量')
+  // 退回真实 v5 表结构，构造已变敏感却还没再次检索的旧行。
+  db.exec(`DROP TRIGGER embedding_entry; DROP TRIGGER embedding_branch; DROP TRIGGER embedding_role;
+    DELETE FROM schema_version WHERE version = 6;`)
+  db.prepare("UPDATE entry SET security = 'strict' WHERE id = :id").run({ id: pNew.id })
+  migrate(db)
+  assert(!rowIds().includes(pNew.id) && rowIds().includes(p2), 'v5 升级仅清除失效向量')
+  db.prepare('UPDATE role SET deleted_at = 1 WHERE id = :role').run({ role })
+  assert(!rowIds().includes(p2), '角色软删即清掉子分支向量')
 }

@@ -6,6 +6,12 @@ const ROOT = resolve(import.meta.dirname, '..')
 const target = resolve(ROOT, 'main/backup/restore.ts')
 const mutations = [
   {
+    name: '旧向量清理后仍要求 v5 原始行数',
+    old: 'if (databaseVersion === 5) {',
+    next: 'if (false && databaseVersion === 5) {',
+    expect: '迁移改变了原表 entry_embedding 的行数'
+  },
+  {
     name: '允许覆盖已有恢复目标',
     old: 'mkdirSync(targetDir)',
     next: 'mkdirSync(targetDir, { recursive: true })',

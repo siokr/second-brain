@@ -20,6 +20,14 @@ export interface MigrateResult {
   applied: number[]
 }
 
+// v5 备份迁移前也用同一条件计算应保留的向量数。此 SQL 属于 v6，发布后冻结。
+export const V6_INDEXABLE_ENTRY = `
+  SELECT 1 FROM entry e JOIN branch b ON b.id = e.primary_branch_id JOIN role r ON r.id = b.role_id
+  WHERE e.id = entry_embedding.entry_id AND e.deleted_at IS NULL
+    AND b.deleted_at IS NULL AND r.deleted_at IS NULL
+    AND e.security IN ('public','shared') AND b.security IN ('public','shared')
+`
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -232,6 +240,30 @@ export const MIGRATIONS: readonly Migration[] = [
         updated_at   INTEGER NOT NULL
       );
       CREATE INDEX ix_entry_embedding_model ON entry_embedding (model, dim);
+    `
+  },
+  {
+    version: 6,
+    name: 'invalidate-private-embeddings',
+    sql: `
+      DELETE FROM entry_embedding WHERE NOT EXISTS (${V6_INDEXABLE_ENTRY});
+      CREATE TRIGGER embedding_entry AFTER UPDATE OF security, deleted_at, primary_branch_id ON entry
+      WHEN NEW.deleted_at IS NOT NULL OR NEW.security NOT IN ('public','shared')
+        OR NEW.primary_branch_id <> OLD.primary_branch_id
+      BEGIN
+        DELETE FROM entry_embedding WHERE entry_id = NEW.id;
+      END;
+      CREATE TRIGGER embedding_branch AFTER UPDATE OF security, deleted_at, role_id ON branch
+      WHEN NEW.deleted_at IS NOT NULL OR NEW.security NOT IN ('public','shared') OR NEW.role_id <> OLD.role_id
+      BEGIN
+        DELETE FROM entry_embedding WHERE entry_id IN (SELECT id FROM entry WHERE primary_branch_id = NEW.id);
+      END;
+      CREATE TRIGGER embedding_role AFTER UPDATE OF deleted_at ON role WHEN NEW.deleted_at IS NOT NULL
+      BEGIN
+        DELETE FROM entry_embedding WHERE entry_id IN (
+          SELECT e.id FROM entry e JOIN branch b ON b.id = e.primary_branch_id WHERE b.role_id = NEW.id
+        );
+      END;
     `
   }
 ]

@@ -203,7 +203,9 @@ async function main(): Promise<void> {
   writeFileSync(v3DatabasePath, offlineDatabaseBytes)
   const v3Raw = openDatabase(v3DatabasePath)
   v3Raw.exec(
-    'DROP TABLE entry_embedding; DROP TABLE graph_expansion; DROP TABLE graph_node_position; DELETE FROM schema_version WHERE version IN (4, 5);'
+    `DROP TRIGGER embedding_entry; DROP TRIGGER embedding_branch; DROP TRIGGER embedding_role;
+     DROP TABLE entry_embedding; DROP TABLE graph_expansion; DROP TABLE graph_node_position;
+     DELETE FROM schema_version WHERE version > 3;`
   )
   const v3Tables = v3Raw.prepare(`
     SELECT name FROM sqlite_master
@@ -235,6 +237,30 @@ async function main(): Promise<void> {
     equal(Number(got), expected.count, `v3 原表 ${expected.table} 迁移后行数不变`)
   }
   migratedV3.close()
+
+  // v5 可能把升级为敏感之前的向量带进备份。原清单要完整验证，迁移后只允许清掉失效行。
+  const v5Path = join(drillRoot, 'legacy-v5.db')
+  writeFileSync(v5Path, offlineDatabaseBytes)
+  const v5 = openDatabase(v5Path)
+  v5.exec(`DROP TRIGGER embedding_entry; DROP TRIGGER embedding_branch; DROP TRIGGER embedding_role;
+    DELETE FROM schema_version WHERE version > 5;
+    INSERT INTO entry_embedding SELECT id, 'demo', 1, 'demo', zeroblob(4), 1 FROM entry;`)
+  const counts = countAll(v5)
+  v5.close()
+  const v5Package = join(drillRoot, 'legacy-v5.sbbak')
+  writeFileSync(v5Package, await createBackupPackage({
+    password: '演练备份密码 2026', appVersion: 'legacy', schemaVersion: 5,
+    counts, databaseBytes: readFileSync(v5Path), vaultMeta: offlineVaultMeta
+  }))
+  const v5Result = await restoreEncryptedBackupToDirectory({
+    packagePath: v5Package, targetDir: join(restoreParent, 'legacy-v5'),
+    key: { kind: 'password', password: '演练备份密码 2026' }
+  })
+  const restoredV5 = openDatabase(v5Result.databasePath)
+  equal(restoredV5.prepare('SELECT entry_id FROM entry_embedding').all(), [{ entry_id:
+    restoredV5.prepare("SELECT id FROM entry WHERE security = 'public'").get()?.['id']
+  }], 'v5 恢复只留下公开条目向量')
+  restoredV5.close()
 
   const restoreSource = readFileSync(join(process.cwd(), 'main/backup/restore.ts'), 'utf8')
   const vaultMoveAt = restoreSource.indexOf("renameSync(stagingVaultPath, join(targetDir, 'vault.json'))")

@@ -10,7 +10,7 @@ import {
 } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { openAppDatabase, openDatabase } from '../db/index'
-import { currentVersion, LATEST_VERSION } from '../db/migrations'
+import { currentVersion, LATEST_VERSION, V6_INDEXABLE_ENTRY } from '../db/migrations'
 import { MAX_BACKUP_PACKAGE_BYTES, openBackupPackage, type BackupKey, type BackupPackageHeader } from './package'
 import { attachmentStats, materializeBackupAttachments, validateDatabaseAttachmentManifest } from './attachments'
 import { readRegularFileLimited } from './safe-file'
@@ -99,6 +99,12 @@ export async function restoreEncryptedBackupToDirectory(
           return `${expected.table}（备份记录 ${expected.count}，恢复后 ${originalCounts.get(expected.table) ?? '缺失'}）`
         }).join('；')
         throw new Error(`恢复后行数对不上：${detail}`)
+      }
+      // 原始清单已逐表核对。只有 v5 → v6 会按固定条件移除失效的派生向量。
+      if (databaseVersion === 5) {
+        const kept = raw.prepare(`SELECT COUNT(*) AS n FROM entry_embedding WHERE EXISTS (${V6_INDEXABLE_ENTRY})`)
+          .get<{ n: number }>()!
+        originalCounts.set('entry_embedding', kept.n)
       }
       if (opened.header.hasVaultMeta && opened.vaultMeta === null) {
         throw new Error('备份声明包含 vault.json，但恢复载荷中缺失')

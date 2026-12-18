@@ -40,6 +40,11 @@ const mutations = [
     before: 'isEntryUnavailable(entry, vaultLocked)',
     after: 'isEntryUnavailable(entry, false)'
   },
+  {"name": "软删留旧行", "file": "main/db/migrations.ts", "before": "primary_branch_id ON entry\n      WHEN NEW.deleted_at IS NOT NULL OR NEW.security", "after": "primary_branch_id ON entry\n      WHEN NEW.security"},
+  {"name": "升级敏感留旧行", "file": "main/db/migrations.ts", "before": "OR NEW.security NOT IN ('public','shared')\n        OR NEW.primary", "after": "\n        OR NEW.primary"},
+  {"name": "分支变敏感留旧行", "file": "main/db/migrations.ts", "before": "OR NEW.security NOT IN ('public','shared') OR NEW.role_id", "after": "OR NEW.role_id"},
+  {"name": "角色软删留旧行", "file": "main/db/migrations.ts", "before": "ON role WHEN NEW.deleted_at IS NOT NULL", "after": "ON role WHEN 0"},
+  {"name": "跳过存量修复", "file": "main/db/migrations.ts", "before": "DELETE FROM entry_embedding WHERE NOT EXISTS", "after": "DELETE FROM entry_embedding WHERE 0 AND NOT EXISTS"},
   {
     name: '阈值失效：低分也通过（score + 1 >= minScore）',
     file: SEM,
