@@ -33,9 +33,27 @@ const PAGE = 'main/mobile/phone-page.ts'
 
 const mutations = [
   {
+    name: '大分支只读第一页',
+    file: 'main/export/collect.ts',
+    before: 'if (!snapshot || page.length < limit) return',
+    after: 'if (page.length <= limit) return'
+  },
+  {
+    name: '恢复全局 5000 条截断',
+    file: 'main/export/collect.ts',
+    before: 'snapshot ? Infinity',
+    after: 'snapshot ? 5000'
+  },
+  {
+    name: '公开分支未先按密级过滤',
+    file: 'main/export/collect.ts',
+    before: 'visibleOnly: snapshot',
+    after: 'visibleOnly: false'
+  },
+  {
     name: '解锁态导出混进敏感条目（vaultLocked 不再固定为 true）',
     file: BUNDLE,
-    before: '    vaultLocked: true,',
+    before: '    vaultLocked: true,\n    publicSnapshot: true,',
     after: '    vaultLocked: false,'
   },
   {

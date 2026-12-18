@@ -254,6 +254,25 @@ async function main(): Promise<void> {
     }
     assert(nastyOk, '转义后内联脚本仍可解析')
 
+    // 真实仓储，同时间戳跨页，既超过单分支旧上限也超过全局旧上限。
+    const largeBranch = repos.branches.create({ roleId: role.id, name: '分页测试' })
+    const insert = db.prepare(`INSERT INTO entry (id,primary_branch_id,title,created_at,updated_at)
+      VALUES (:id,:branch,'演示',1234,1234)`)
+    db.transaction(() => {
+      for (let n = 0; n < 5001; n++) insert.run({ id: 'demo-' + n, branch: largeBranch.id })
+    })
+    let unsafeReads = 0
+    const observed = { ...repos, entries: { ...repos.entries,
+      listByBranch(id: string, options?: Parameters<typeof repos.entries.listByBranch>[1]) {
+        if (id === enc.id || id === strict.id || !options?.visibleOnly) unsafeReads++
+        return repos.entries.listByBranch(id, options)
+      }
+    } }
+    const large = buildPhoneBundle({ repos: observed, appVersion: 'demo' })
+    const ids = large.entries.filter((e) => e.branchId === largeBranch.id).map((e) => e.id)
+    equal([ids.length, new Set(ids).size, large.entries.length], [5001, 5001, 5007], '大分支和全库不截断、不重复')
+    equal(unsafeReads, 0, '手机快照不读取敏感分支正文，公开分支先过滤再取内容')
+
     /* ── 7. 体积：演示库（6 条可见条目）的只读包 ── */
     const bytes = Buffer.byteLength(html, 'utf8')
     assert(bytes > 5000 && bytes < 400000, `手机只读包体积合理（${bytes} B）`)

@@ -82,6 +82,7 @@ export function buildPhoneBundle(options: BuildPhoneBundleOptions): PhoneBundle 
     repos,
     /* 关键：不是「现在锁没锁」，而是「以锁定态的可见集为准」。 */
     vaultLocked: true,
+    publicSnapshot: true,
     scope: { kind: 'all' },
     appVersion: options.appVersion
   })

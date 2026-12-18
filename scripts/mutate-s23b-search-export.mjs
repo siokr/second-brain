@@ -36,12 +36,12 @@ const mutations = [
     name: 'collect leaks locked branch entryCount',
     file: 'collect',
     before: '        entryCount: 0,',
-    after: '        entryCount: own.length,'
+    after: '        entryCount: hidden,'
   },
   {
     name: 'collect drops hasSkipped flag',
     file: 'collect',
-    before: '        hasSkipped: own.length > 0',
+    before: '        hasSkipped: hidden > 0',
     after: '        hasSkipped: false'
   },
   {
@@ -61,9 +61,9 @@ const mutations = [
   {
     name: 'export ipc message appends the skipped count',
     file: 'ipc',
-    before: "        message: buildMessage(payload.format, bundle.entries.length, hasSkipped),",
+    before: "        message: buildMessage(payload.format, entryCount, hasSkipped),",
     after:
-      "        message:\n          buildMessage(payload.format, bundle.entries.length, hasSkipped) +\n          (hasSkipped ? `漏了 ${bundle.skippedCount} 条` : ''),"
+      "        message:\n          buildMessage(payload.format, entryCount, hasSkipped) +\n          (hasSkipped ? `漏了 ${skippedCount} 条` : ''),"
   }
 ]
 
@@ -73,7 +73,11 @@ try {
     const source = original[mutation.file]
     const occurrences = source.split(mutation.before).length - 1
     assert.equal(occurrences, 1, `${mutation.name}: target must occur exactly once, found ${occurrences}`)
-    const mutated = source.replace(mutation.before, mutation.after)
+    let mutated = source.replace(mutation.before, mutation.after)
+    if (mutation.file === 'ipc') {
+      mutated = mutated.replace('let entryCount: number', 'let entryCount: number\n      let skippedCount = 0')
+        .replace('entryCount = bundle.entries.length', 'entryCount = bundle.entries.length\n        skippedCount = bundle.skippedCount')
+    }
     assert.notEqual(mutated, source, `${mutation.name}: mutation must change the source`)
     writeFileSync(files[mutation.file], mutated)
     try {

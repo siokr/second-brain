@@ -93,6 +93,8 @@ export interface CollectOptions {
   appVersion: string
   /** 单次导出条数上限，防止用户误点导出整个巨大的库把内存打满 */
   limit?: number
+  /** 手机只读快照要求完整分页，且在仓储层就排除敏感内容。 */
+  publicSnapshot?: boolean
 }
 
 /** 分支 id 的可读路径：`角色 / 父 / 子` */
@@ -123,7 +125,9 @@ function buildBranchPaths(branches: Branch[], roles: Role[]): Map<string, string
 export function collectExport(options: CollectOptions): ExportBundle {
   const { repos, scope, appVersion } = options
   const vaultLocked = options.vaultLocked
-  const limit = options.limit ?? 5000
+  const snapshot = options.publicSnapshot === true
+  if (snapshot && !vaultLocked) throw new Error('只读快照必须使用锁定态可见范围。')
+  const limit = snapshot ? Infinity : options.limit ?? 5000
 
   const roles = repos.roles.list()
   const allBranches = roles.flatMap((role) => repos.branches.listByRole(role.id))
@@ -167,26 +171,27 @@ export function collectExport(options: CollectOptions): ExportBundle {
      * - 顺手用它判断「这个分支到底有没有内容」，避免给空分支发假的缺失提示。
      * 这个数字只活在主进程与加密包内部，不进明文 Markdown / JSON / IPC。 */
     if (sensitive && vaultLocked) {
-      const own = repos.entries
-        .listByBranch(branch.id, { limit: 1000 })
-        .filter((e) => e.primaryBranchId === branch.id)
+      const hidden = repos.entries.countByBranch(branch.id)
       branchSummaries.push({
         id: branch.id,
         path,
         roleName,
         security: branch.security,
         entryCount: 0,
-        hasSkipped: own.length > 0
+        hasSkipped: hidden > 0
       })
-      skippedCount += own.length
+      skippedCount += hidden
       continue
     }
 
-    const list = repos.entries.listByBranch(branch.id, { limit: 1000 })
+    const hidden = snapshot
+      ? repos.entries.countByBranch(branch.id) - repos.entries.countByBranch(branch.id, true)
+      : 0
+    skippedCount += hidden
     let count = 0
-    let hasSkipped = false
+    let hasSkipped = hidden > 0
 
-    for (const entry of list) {
+    for (const entry of exportEntries(repos, branch.id, snapshot)) {
       if (entry.primaryBranchId !== branch.id) continue
       /* 已解锁但读不出来 = 内容损坏，与「锁定」是两回事；
        * 但对外同样只说「有不完整内容」，不报条数。 */
@@ -232,6 +237,15 @@ export function collectExport(options: CollectOptions): ExportBundle {
     skippedCount,
     vaultLocked,
     scopeLabel
+  }
+}
+
+function* exportEntries(repos: Repositories, id: string, snapshot: boolean) {
+  const limit = 1000
+  for (let offset = 0; ; offset += limit) {
+    const page = repos.entries.listByBranch(id, { limit, offset, visibleOnly: snapshot })
+    yield* page
+    if (!snapshot || page.length < limit) return
   }
 }
 
