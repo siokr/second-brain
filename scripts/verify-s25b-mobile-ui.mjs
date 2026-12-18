@@ -95,7 +95,7 @@ async function searchFor(cdp, query, name) {
   })()`
   const filled = await cdp.evaluate(expression)
   ok(filled, `${name}_SUBMIT`)
-  await wait(cdp, `location.hash.startsWith('#/q/') && !!document.querySelector('[data-test="phone-search-summary"]')`, `${name}_ROUTED`, 4000)
+  await wait(cdp, `location.hash === '#/q/' + encodeURIComponent(${JSON.stringify(query)}) && !!document.querySelector('[data-test="phone-search-summary"]')`, `${name}_ROUTED`, 4000)
 }
 
 let loadMs = 0
@@ -115,12 +115,12 @@ await withElectronFixture({
   /* ── 1. 目录页 ── */
   const home = await readView(cdp)
   eq(home.heading, '第二大脑', 'HOME_HEADING')
-  ok(/^手机只读 · 公开与可共享的内容 · 7 条 · 生成于 \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(home.summary), `HOME_SUMMARY: ${home.summary}`)
+  ok(/^公开与可共享 · 7 条 · 生成于 \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(home.summary), `HOME_SUMMARY: ${home.summary}`)
   eq(home.hiddenNote, '有内容因密级没有放进这份只读包。', 'HOME_HIDDEN_NOTE')
   eq(home.roles, ['我自己', '工作'], 'HOME_ROLES')
-  eq(home.branches.map((b) => b.path), ['我自己 / 日常', '我自己 / 心情', '工作 / 项目'], 'HOME_BRANCH_PATHS')
+  eq(home.branches.map((b) => b.path), ['日常', '心情', '项目'], 'HOME_BRANCH_PATHS')
   eq(home.branches.map((b) => b.meta), ['4 条', '1 条', '2 条'], 'HOME_BRANCH_COUNTS')
-  eq(home.footer, '只读快照：没有修改、新建或删除入口。', 'HOME_FOOTER')
+  eq(home.footer, '只读快照 · 更新请从电脑重新导出', 'HOME_FOOTER')
   eq(home.empty, null, 'HOME_NO_EMPTY')
 
   const controls = await cdp.evaluate(`(() => {
@@ -199,9 +199,14 @@ await withElectronFixture({
   eq(tplEntry.fieldLabels, ['阶段', '负责人'], 'TEMPLATE_FIELD_LABELS')
   eq(tplEntry.fieldValues, ['上线前', '王小明'], 'TEMPLATE_FIELD_VALUES')
 
+  eq(tplEntry.back, '← 返回搜索结果', 'SEARCH_RETURN_LINK')
+  await cdp.evaluate(`document.querySelector('.back').click()`)
+  await wait(cdp, `document.querySelector('.search input')?.value === '王小明' && !!document.querySelector('.hit')`, 'SEARCH_RESTORED')
+  eq((await readView(cdp)).hits, fieldHit.hits, 'SEARCH_SAME_HITS')
+
   /* ── 5. 正文与标题命中：番茄 ── */
   await cdp.evaluate(`location.hash = '#/'`)
-  await wait(cdp, `!!document.querySelector('[data-test="phone-search"]')`, 'HOME_AGAIN')
+  await wait(cdp, `!!document.querySelector('[data-test="phone-search"]') && !!document.querySelector('.role')`, 'HOME_AGAIN')
   await searchFor(cdp, '番茄', 'SEARCH_TEXT')
   const textHit = await readView(cdp)
   eq(textHit.searchSummary, '找到 1 条', 'SEARCH_TEXT_SUMMARY')
@@ -263,12 +268,15 @@ await withElectronFixture({
   await wait(cdp, `getComputedStyle(document.body).backgroundColor === '${lightBg}'`, 'BACK_TO_LIGHT', 3000)
 
   /* ── 9. 没有隐藏内容的包：不出现密级提示 ── */
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 640, deviceScaleFactor: 1, mobile: true })
   const nohidden = pathToFileURL(join(paths.workspace, 'phone-nohidden.html')).href
   await cdp.evaluate(`location.href = ${JSON.stringify(nohidden)}`)
-  await wait(cdp, `!!document.querySelector('[data-test="phone-branch-list"]') && !!document.querySelector('[data-test="phone-summary"]')`, 'NOHIDDEN_RENDERED', 8000)
+  await wait(cdp, `location.pathname.endsWith('phone-nohidden.html') && !!document.querySelector('.role')`, 'NOHIDDEN_RENDERED', 8000)
   const clean = await readView(cdp)
+  eq(clean.roles[0], 'constructor', 'RESERVED_ROLE_NAME')
+  ok(await cdp.evaluate(`document.documentElement.scrollWidth <= 320 && document.querySelector('.row-title').scrollWidth <= document.querySelector('.row-title').clientWidth`), 'NARROW_LONG_PATH')
   eq(clean.hiddenNote, null, 'NOHIDDEN_NO_NOTE')
-  ok(/^手机只读 · 公开与可共享的内容 · 7 条/.test(clean.summary), 'NOHIDDEN_SUMMARY')
+  ok(/^公开与可共享 · 7 条/.test(clean.summary), 'NOHIDDEN_SUMMARY')
 
   /* ── 10. 重载耗时 + 控制台 ── */
   const t0 = Date.now()

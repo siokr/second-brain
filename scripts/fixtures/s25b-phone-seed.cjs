@@ -111,7 +111,7 @@ async function seedPhone({ workspace }) {
 
     const bundle = buildPhoneBundle({ repos: app.repos, appVersion: '0.1.0' })
     writeFileSync(join(workspace, 'phone.html'), renderPhonePackage(bundle), 'utf8')
-    writeFileSync(join(workspace, 'phone-nohidden.html'), renderPhonePackage({ ...bundle, hasHidden: false }), 'utf8')
+    writeFileSync(join(workspace, 'phone-nohidden.html'), renderPhonePackage({ ...bundle, hasHidden: false, branches: bundle.branches.map(b => ({ ...b, roleName: 'constructor', path: 'constructor / ' + 'A'.repeat(150) })) }), 'utf8')
     return { bundle }
   } finally {
     app.close()

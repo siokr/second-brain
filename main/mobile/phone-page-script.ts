@@ -16,8 +16,8 @@ export const PHONE_PAGE_SCRIPT = `
 
   var data = JSON.parse(document.getElementById('phone-data').textContent)
   var app = document.getElementById('app')
-  var entryById = {}
-  var branchById = {}
+  var entryById = Object.create(null)
+  var branchById = Object.create(null)
   var i
   for (i = 0; i < data.entries.length; i += 1) entryById[data.entries[i].id] = data.entries[i]
   for (i = 0; i < data.branches.length; i += 1) branchById[data.branches[i].id] = data.branches[i]
@@ -119,7 +119,7 @@ export const PHONE_PAGE_SCRIPT = `
     top.appendChild(h('p', {
       class: 'sub',
       test: 'phone-summary',
-      text: '手机只读 · 公开与可共享的内容 · ' + data.entries.length + ' 条 · 生成于 ' + timeText(data.at)
+      text: '公开与可共享 · ' + data.entries.length + ' 条 · 生成于 ' + timeText(data.at)
     }))
     if (data.hasHidden) {
       top.appendChild(h('p', { class: 'note', test: 'phone-hidden-note', text: '有内容因密级没有放进这份只读包。' }))
@@ -128,7 +128,7 @@ export const PHONE_PAGE_SCRIPT = `
   }
 
   function footer() {
-    return h('footer', { test: 'phone-footer', text: '只读快照：没有修改、新建或删除入口。' })
+    return h('footer', { test: 'phone-footer', text: '只读快照 · 更新请从电脑重新导出' })
   }
 
   function searchForm(value) {
@@ -161,7 +161,7 @@ export const PHONE_PAGE_SCRIPT = `
     app.innerHTML = ''
     app.appendChild(header())
     app.appendChild(searchForm(''))
-    var groups = {}
+    var groups = Object.create(null)
     var order = []
     var n
     for (n = 0; n < data.branches.length; n += 1) {
@@ -175,7 +175,7 @@ export const PHONE_PAGE_SCRIPT = `
       var rows = groups[order[n]]
       for (var b = 0; b < rows.length; b += 1) {
         var row = h('a', { href: '#/b/' + rows[b].id, class: 'row', test: 'phone-branch' })
-        row.appendChild(h('span', { class: 'row-title', text: rows[b].path }))
+        row.appendChild(h('span', { class: 'row-title', text: rows[b].path.replace(order[n] + ' / ', '') }))
         row.appendChild(h('span', { class: 'row-meta', text: rows[b].entryCount + ' 条' }))
         list.appendChild(row)
       }
@@ -189,13 +189,11 @@ export const PHONE_PAGE_SCRIPT = `
 
   function renderBranch(id) {
     app.innerHTML = ''
-    app.appendChild(header())
-    app.appendChild(searchForm(''))
     app.appendChild(back('#/', '目录'))
+    app.appendChild(searchForm(''))
     var branch = branchById[id]
     if (!branch) {
       app.appendChild(h('p', { class: 'empty', test: 'phone-empty', text: '没有找到这个分支。' }))
-      app.appendChild(footer())
       return
     }
     app.appendChild(h('h2', { class: 'path', test: 'phone-branch-path', text: branch.path }))
@@ -207,18 +205,15 @@ export const PHONE_PAGE_SCRIPT = `
       list.appendChild(row)
     })
     app.appendChild(list)
-    app.appendChild(footer())
   }
 
-  function renderEntry(id) {
+  function renderEntry(id, query) {
     app.innerHTML = ''
-    app.appendChild(header())
     var entry = entryById[id]
     var branch = entry ? branchById[entry.branchId] : null
-    app.appendChild(back(branch ? '#/b/' + branch.id : '#/', branch ? '返回分支' : '返回目录'))
+    app.appendChild(query ? back('#/q/' + encodeURIComponent(query), '返回搜索结果') : back(branch ? '#/b/' + branch.id : '#/', branch ? '返回分支' : '返回目录'))
     if (!entry) {
       app.appendChild(h('p', { class: 'empty', test: 'phone-empty', text: '没有找到这个条目。' }))
-      app.appendChild(footer())
       return
     }
     app.appendChild(h('h2', { class: 'title', test: 'phone-detail-title', text: entry.title || '未命名' }))
@@ -238,7 +233,6 @@ export const PHONE_PAGE_SCRIPT = `
     var body = h('div', { class: 'body', test: 'phone-detail-body' })
     renderMarkdown(body, entry.bodyMd)
     app.appendChild(body)
-    app.appendChild(footer())
   }
 
   function matches(entry, needle) {
@@ -261,9 +255,8 @@ export const PHONE_PAGE_SCRIPT = `
 
   function renderSearch(query) {
     app.innerHTML = ''
-    app.appendChild(header())
-    app.appendChild(searchForm(query))
     app.appendChild(back('#/', '目录'))
+    app.appendChild(searchForm(query))
     var needle = query.toLowerCase()
     var hits = []
     data.entries.forEach(function (entry) {
@@ -273,12 +266,11 @@ export const PHONE_PAGE_SCRIPT = `
     app.appendChild(h('p', { class: 'sub', test: 'phone-search-summary', text: '找到 ' + hits.length + ' 条' }))
     if (!hits.length) {
       app.appendChild(h('p', { class: 'empty', test: 'phone-empty', text: '没有找到相关条目。' }))
-      app.appendChild(footer())
       return
     }
     var list = h('div', { class: 'list', test: 'phone-hit-list' })
     hits.forEach(function (item) {
-      var row = h('a', { href: '#/e/' + item.entry.id, class: 'hit', test: 'phone-hit' })
+      var row = h('a', { href: '#/e/' + item.entry.id + '?q=' + encodeURIComponent(query), class: 'hit', test: 'phone-hit' })
       row.appendChild(h('span', { class: 'hit-title', text: item.entry.title || '未命名' }))
       var parts = []
       if (item.hit.inTitle) parts.push('标题')
@@ -290,18 +282,33 @@ export const PHONE_PAGE_SCRIPT = `
       list.appendChild(row)
     })
     app.appendChild(list)
-    app.appendChild(footer())
   }
 
   function route() {
     var hash = location.hash || '#/'
     if (hash.indexOf('#/b/') === 0) { renderBranch(decodeURIComponent(hash.slice(4))); return }
-    if (hash.indexOf('#/e/') === 0) { renderEntry(decodeURIComponent(hash.slice(4))); return }
+    if (hash.indexOf('#/e/') === 0) {
+      var parts = hash.slice(4).split('?q=')
+      renderEntry(decodeURIComponent(parts[0]), decodeURIComponent(parts[1] || ''))
+      return
+    }
     if (hash.indexOf('#/q/') === 0) { renderSearch(decodeURIComponent(hash.slice(4))); return }
     renderHome()
   }
 
-  window.addEventListener('hashchange', route)
-  route()
+  var positions = Object.create(null)
+  history.scrollRestoration = 'manual'
+  app.addEventListener('click', function (event) {
+    if (event.target.closest('a')) positions[location.hash || '#/'] = window.scrollY
+  })
+  function navigate() {
+    try { route() } catch (error) {
+      if (!(error instanceof URIError)) throw error
+      renderHome()
+    }
+    window.scrollTo(0, positions[location.hash || '#/'] || 0)
+  }
+  window.addEventListener('hashchange', navigate)
+  navigate()
 })()
 `

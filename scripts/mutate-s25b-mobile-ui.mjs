@@ -29,7 +29,17 @@ const verifyUi = () => run(process.execPath, ['scripts/verify-s25b-mobile-ui.mjs
 const SCRIPT = 'main/mobile/phone-page-script.ts'
 const STYLE = 'main/mobile/phone-page-style.ts'
 
+const PANEL = 'renderer/src/components/ExportPanel.vue'
+function buildApp() {
+  const result = run(process.execPath, ['node_modules/electron-vite/bin/electron-vite.js', 'build'], 120000)
+  assert.equal(result.status, 0, tail(result.stderr))
+}
+
 const mutations = [
+  { name: '角色名与对象属性重名', file: SCRIPT, before: 'var groups = Object.create(null)', after: 'var groups = {}', expected: /NOHIDDEN_RENDERED/ },
+  { name: '搜索详情返回分支', file: SCRIPT, before: 'query ? back(', after: 'false ? back(', expected: /SEARCH_RETURN_LINK/ },
+  { name: '窄屏路径禁止换行', file: STYLE, before: '.row-title { flex:', after: '.row-title { white-space: nowrap; flex:', expected: /NARROW_LONG_PATH/ },
+  { name: '手机只读仍显示解锁提示', file: PANEL, before: `<template v-if="format !== 'phone'">`, after: '<template v-if="true">', expected: /PHONE_FIXED_SCOPE/ },
   {
     name: '密级提示不画（hasHidden 不再决定提示）',
     file: SCRIPT,
@@ -84,10 +94,11 @@ try {
     writeFileSync(join(root, mutation.file), original.replace(mutation.before, mutation.after), 'utf8')
     try {
       compile(label)
+      if (mutation.file === PANEL) buildApp()
       const result = verifyUi()
       const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`
       assert.notEqual(result.status, 0, `${mutation.name}: old behavior unexpectedly passed`)
-      assert.match(output, /AssertionError|ERR_ASSERTION|断言/, `${mutation.name}: failed at the wrong assertion:\n${tail(output)}`)
+      assert.match(output, mutation.expected ?? /AssertionError|ERR_ASSERTION|断言/, `${mutation.name}: failed at the wrong assertion:\n${tail(output)}`)
       caught += 1
       const line =
         output
@@ -97,6 +108,7 @@ try {
       console.log(`PASS ${label} [${mutation.name}] (${((Date.now() - at) / 1000).toFixed(1)}s) -> ${line.slice(0, 160)}`)
     } finally {
       restore()
+      if (mutation.file === PANEL) buildApp()
     }
   }
   for (const [file, content] of originals) {

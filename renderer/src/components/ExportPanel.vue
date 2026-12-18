@@ -129,7 +129,7 @@ async function doExport(): Promise<void> {
   try {
     const res = await window.bridge.exportData({
       format: format.value,
-      scope: scope.value,
+      scope: format.value === 'phone' ? { kind: 'all' } : scope.value,
       packagePassword: format.value === 'vault' ? packagePassword.value : undefined
     })
     if (!res.ok) {
@@ -154,15 +154,17 @@ async function doExport(): Promise<void> {
       <h3>导出</h3>
     </div>
 
-    <!-- 锁定状态必须在点击之前说明 -->
-    <p v-if="vaultLocked" class="warn-box">
-      保险库处于<strong>锁定</strong>状态：加密分支的内容<strong>不会被导出</strong>。
-      导出文件里会写明「这份导出不完整」。解锁后重新导出才能拿到完整内容。
-    </p>
-    <p v-else-if="pendingCount > 0" class="warn-box">
-      还有 <strong>{{ pendingCount }}</strong> 条加密分支的内容是明文。
-      建议先在保险库里完成迁移，再导出。
-    </p>
+    <template v-if="format !== 'phone'">
+      <!-- 锁定状态必须在点击之前说明 -->
+      <p v-if="vaultLocked" class="warn-box">
+        保险库处于<strong>锁定</strong>状态：加密分支的内容<strong>不会被导出</strong>。
+        导出文件里会写明「这份导出不完整」。解锁后重新导出才能拿到完整内容。
+      </p>
+      <p v-else-if="pendingCount > 0" class="warn-box">
+        还有 <strong>{{ pendingCount }}</strong> 条加密分支的内容是明文。
+        建议先在保险库里完成迁移，再导出。
+      </p>
+    </template>
 
     <label v-if="format !== 'phone'" class="field">
       <span>导出范围</span>
@@ -183,6 +185,8 @@ async function doExport(): Promise<void> {
       <span>格式</span>
       <div class="formats">
         <button
+          :disabled="running"
+          :aria-pressed="format === 'markdown'"
           :class="format === 'markdown' ? 'btn-secondary is-active' : 'btn-ghost'"
           @click="format = 'markdown'"
         >
@@ -190,6 +194,8 @@ async function doExport(): Promise<void> {
           <em>明文</em>
         </button>
         <button
+          :disabled="running"
+          :aria-pressed="format === 'json'"
           :class="format === 'json' ? 'btn-secondary is-active' : 'btn-ghost'"
           @click="format = 'json'"
         >
@@ -197,6 +203,8 @@ async function doExport(): Promise<void> {
           <em>明文</em>
         </button>
         <button
+          :disabled="running"
+          :aria-pressed="format === 'vault'"
           :class="format === 'vault' ? 'btn-secondary is-active' : 'btn-ghost'"
           @click="format = 'vault'"
         >
@@ -204,6 +212,8 @@ async function doExport(): Promise<void> {
           <em>需密码</em>
         </button>
         <button
+          :disabled="running"
+          :aria-pressed="format === 'phone'"
           :class="format === 'phone' ? 'btn-secondary is-active' : 'btn-ghost'"
           data-test="export-format-phone"
           @click="format = 'phone'"
@@ -216,14 +226,14 @@ async function doExport(): Promise<void> {
 
     <p class="lede">
       <template v-if="format === 'markdown'">
-        Markdown 包：按角色 / 分支分组，可直接粘贴给 AI。**是明文**。
+        Markdown 包：按角色 / 分支分组，可直接粘贴给 AI。
       </template>
       <template v-else-if="format === 'json'">
-        JSON：含 schema 版本与完整性字段，供程序读取。**是明文**。
+        JSON：含 schema 版本与完整性字段，供程序读取。
       </template>
       <template v-else-if="format === 'phone'">
-        手机只读包：一个用手机浏览器直接打开的 HTML 文件，可以浏览、搜索、看条目详情。
-        只含「公开 / 可共享」的条目，不含加密 / 严密分支，也不含附件；断网可看，是明文。
+        手机只读包仅含公开 / 可共享条目，不含附件，解锁后范围不变。
+        用浏览器离线打开 HTML，更新时需重新导出。
       </template>
       <template v-else>
         加密包：整个文件用独立密码加密，可以安全地放到网盘或交给别人。
@@ -239,8 +249,7 @@ async function doExport(): Promise<void> {
     <div v-if="confirmOpen" class="confirm-box">
       <p class="danger-lede">
         <template v-if="format === 'phone'">
-          手机只读包是<strong>明文</strong>文件：拿到它的人可以直接打开看到里面的内容。
-          请不要放进公共目录或公开的网盘链接，用完及时删除。
+          手机只读包是<strong>明文</strong>文件，不受保险库保护。任何拿到文件的人都能阅读，请勿公开分享。
         </template>
         <template v-else>
         你选的是<strong>明文</strong>格式。导出的文件<strong>不再受保险库保护</strong>——任何人都能直接打开。
@@ -273,7 +282,7 @@ async function doExport(): Promise<void> {
       </p>
       <p class="hint">文件：{{ result.path }}</p>
       <p v-if="!result.complete" class="error">
-        <strong>这份导出不完整。</strong>{{ result.incompleteReason }}
+        <strong v-if="format !== 'phone'">这份导出不完整。</strong>{{ result.incompleteReason }}
       </p>
     </div>
   </div>
@@ -353,6 +362,12 @@ async function doExport(): Promise<void> {
   color: var(--dim);
 }
 
+.formats .is-active {
+  background: var(--opt-on-bg);
+  border-color: var(--accent-line);
+  color: var(--text);
+}
+
 .formats .is-active em {
   color: var(--warn);
 }
@@ -369,16 +384,16 @@ async function doExport(): Promise<void> {
   flex-direction: column;
   gap: 8px;
   padding: 10px;
-  border: 1px solid rgba(217, 122, 122, 0.5);
+  border: 1px solid var(--danger-line);
   border-radius: 4px;
-  background: rgba(217, 122, 122, 0.08);
+  background: var(--danger-bg);
 }
 
 .danger-lede {
   margin: 0;
   font-size: var(--fs-sm);
   line-height: 1.8;
-  color: var(--danger);
+  color: var(--danger-fg);
 }
 
 .row {
@@ -412,7 +427,7 @@ async function doExport(): Promise<void> {
   margin: 0;
   font-size: var(--fs-sm);
   line-height: 1.7;
-  color: var(--danger);
+  color: var(--danger-fg);
 }
 
 .hint {

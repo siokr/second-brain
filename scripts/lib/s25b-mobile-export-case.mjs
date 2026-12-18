@@ -42,6 +42,7 @@ export async function runExportCase({ ok, eq, shot }) {
       lede: __q('.export .lede').textContent.replace(/\\s+/g, ' ').trim(),
       submit: __q('.export .btn-primary').textContent.trim()
     }))()`)
+    ok(await cdp.evaluate(`!__q('.export .warn-box') && __q('[data-test="export-format-phone"]').getAttribute('aria-pressed') === 'true'`), 'PHONE_FIXED_SCOPE')
     eq(phoneUi.fields, ['格式'], 'PHONE_FORMAT_HIDES_SCOPE')
     ok(phoneUi.lede.includes('手机只读包') && phoneUi.lede.includes('公开 / 可共享') && phoneUi.lede.includes('不含附件'), `PHONE_LEDE: ${phoneUi.lede}`)
     eq(phoneUi.submit, '导出', 'PHONE_SUBMIT_LABEL')
@@ -59,8 +60,8 @@ export async function runExportCase({ ok, eq, shot }) {
       reason: __q('.export .result .error') ? __q('.export .result .error').textContent.replace(/\\s+/g, ' ').trim() : null,
       path: __q('.export .result .hint') ? __q('.export .result .hint').textContent.trim() : null
     }))()`)
-    eq(result.message, '已导出 3 条（手机只读包），但没有导全，有内容未导出。', 'PHONE_EXPORT_MESSAGE')
-    ok(result.reason && result.reason.includes('这份导出不完整'), `PHONE_EXPORT_REASON: ${result.reason}`)
+    eq(result.message, '已导出 3 条（手机只读包）', 'PHONE_EXPORT_MESSAGE')
+    ok(result.reason && result.reason.includes('解锁保险库不会扩大手机包范围'), `PHONE_EXPORT_REASON: ${result.reason}`)
     ok(result.path && result.path.includes('export-1.html'), `PHONE_EXPORT_PATH: ${result.path}`)
 
     const file = join(paths.workspace, 'export-1.html')
