@@ -40,6 +40,7 @@ import type {
 } from './import'
 import type { GraphPositionInput, GraphQuery, GraphQueryOutcome, GraphWriteOutcome } from './graph-ipc'
 import type { RestorePackagePreview, RestoreParentSelection, RestoreRunInput, RestoreRunOutcome } from './backup-restore'
+import type { StatsSnapshot } from './stats-ipc'
 
 export const IPC = {
   APP_INFO: 'app:get-info',
@@ -118,6 +119,9 @@ export const IPC = {
   BACKUP_RESTORE_RUN: 'backup:restore:run',
 
   SEARCH_RUN: 'search:run',
+
+  /* 统计（S23C） */
+  STATS_QUERY: 'stats:query',
 
   GRAPH_LAYOUT: 'graph:layout',
   GRAPH_QUERY: 'graph:query',
@@ -361,6 +365,9 @@ export interface BridgeApi {
 
   /* 检索（S11） */
   searchRun(payload: SearchPayload): Promise<SearchOutcome>
+
+  /* 统计（S23C） */
+  statsQuery(): Promise<StatsSnapshot>
 
   /* 关系视图（S12） */
   graphLayout(): Promise<GraphOutcome>
@@ -644,8 +651,4 @@ export type GraphOutcome =
 /* Renderer-neutral S17 contract lives separately to keep this transport file bounded. */
 export * from './graph-semantic'
 export * from './graph-ipc'
-
-/** Explicit legacy names keep downstream code readable during the staged migration. */
-export type LegacyGraphNodeView = GraphNodeView
-export type LegacyGraphEdgeView = GraphEdgeView
-export type LegacyGraphOutcome = GraphOutcome
+export * from './stats-ipc'

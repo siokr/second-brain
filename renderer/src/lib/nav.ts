@@ -11,6 +11,7 @@ export type NavIconName =
   | 'graph'
   | 'vault'
   | 'export'
+  | 'stats'
   | 'settings'
   | 'chevron'
   | 'plus'
@@ -25,7 +26,7 @@ export type NavIconName =
   | 'unlocked'
   | 'grip'
 
-export type NavKey = 'memory' | 'search' | 'graph' | 'vault' | 'export'
+export type NavKey = 'memory' | 'search' | 'graph' | 'vault' | 'export' | 'stats'
 
 export interface NavItem {
   key: NavKey
@@ -36,7 +37,7 @@ export interface NavItem {
 }
 
 /**
- * 左栏从上到下的顺序：记忆 / 搜索 / 关系视图 ─分隔─ 保险库 / 导出
+ * 左栏从上到下的顺序：记忆 / 搜索 / 关系视图 ─分隔─ 保险库 / 导出 / 统计
  *
  * **「分支树」不再是独立导航项**（#9，与用户讨论后合并）：
  * 它和「记忆」是同一个轴上的两种视图，拆成两个互斥面板的代价是
@@ -76,6 +77,13 @@ export const NAV_ITEMS: readonly NavItem[] = [
     label: '导出',
     // S9 起是真实面板
     detail: '三种格式：Markdown 包（给 AI 用）、JSON（含 schema）、.vault 加密包（凭密码可在别处还原）。明文导出需二次确认。'
+  },
+  {
+    key: 'stats',
+    icon: 'stats',
+    label: '统计',
+    // S23D 起是真实页面（全页，不进左栏）
+    detail: '现存条目按录入月分布（北京时间），外加角色占比与分支热度。保险库锁定时只统计可见条目。'
   }
 ]
 
@@ -90,11 +98,11 @@ export const NAV_WIDTH: Record<NavKey, number> = {
   search: 280,
   graph: 280,
   vault: 280,
-  export: 280
+  export: 280,
+  stats: 280
 }
 
 /** 浮层树的显示样式（U16：内部可切换，选择持久化） */
 export type FloatTreeStyle = 'vertical' | 'wide'
 
 export const FLOAT_TREE_STYLE_KEY = 'second-brain:float-tree-style'
-

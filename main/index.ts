@@ -27,6 +27,7 @@ import {
 import { registerBackupIpc } from './ipc/backup'
 import { registerSearchIpc } from './ipc/search'
 import { registerGraphIpc } from './ipc/graph'
+import { registerStatsIpc } from './ipc/stats'
 
 /** electron-vite 在 dev 模式下注入；打包后为空。 */
 const DEV_SERVER_URL = process.env['ELECTRON_RENDERER_URL']
@@ -222,6 +223,12 @@ function registerIpc(): void {
 
   /* 关系视图（S12）：只读。锁定时节点照画，只是引用连线上没有标题 */
   registerGraphIpc({
+    getRepos: () => database?.repos ?? null,
+    isVaultLocked: () => Boolean(vault && !vault.unlocked)
+  })
+
+  /* 统计（S23C）：本地只读聚合，锁定时主进程直接给可见口径（D51） */
+  registerStatsIpc({
     getRepos: () => database?.repos ?? null,
     isVaultLocked: () => Boolean(vault && !vault.unlocked)
   })

@@ -35,6 +35,7 @@ import GraphPanel from './components/GraphPanel.vue'
 import TreeSuggester from './components/TreeSuggester.vue'
 import RolePalette from './components/RolePalette.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
+import StatsPanel from './components/StatsPanel.vue'
 import TemplateModal from './components/TemplateModal.vue'
 
 const info = ref<AppInfo | null>(null)
@@ -96,7 +97,6 @@ const creatingBranch = ref(false)
 const newBranchName = ref('')
 const creatingBranchParentId = ref<string | null>(null)
 
-/* ── S4.6 结构（U14–U20）────────────────────────────────── */
 /** 左栏当前选中的功能；侧栏内容由它决定，同时只显示一个面板 */
 const activeNav = ref<NavKey>('memory')
 /** 角色命令面板（U15）：Ctrl+K / 点头像 */
@@ -124,6 +124,7 @@ const isExportNav = computed(() => activeNav.value === 'export')
 const isSearchNav = computed(() => activeNav.value === 'search')
 const isMemoryNav = computed(() => activeNav.value === 'memory')
 const isGraphNav = computed(() => activeNav.value === 'graph')
+const isStatsNav = computed(() => activeNav.value === 'stats')
 
 const activeRole = computed(() => roles.value.find((role) => role.id === activeRoleId.value) ?? null)
 const activeBranch = computed(() => branches.value.find((branch) => branch.id === activeBranchId.value) ?? null)
@@ -252,8 +253,6 @@ async function selectBranch(branchId: string): Promise<void> {
     await window.bridge.touchVisit('branch', branchId)
   })
 }
-
-/* ── S4.6 结构行为（U14–U20）────────────────────────────── */
 
 /** 搜索命中后切分支、切记忆导航并打开编辑器。 */
 async function openFromSearch(entryId: string, branchId: string): Promise<void> {
@@ -731,7 +730,7 @@ onBeforeUnmount(() => {
       />
 
       <!-- 切换式侧栏：同时只显示一个面板（U14）。关系视图例外：它占满整行（S12） -->
-      <ResizableSidebar v-if="!isGraphNav" :active-nav="activeNav">
+      <ResizableSidebar v-if="!isGraphNav && !isStatsNav" :active-nav="activeNav">
         <!-- 搜索 / 导出 / 保险库：三个单一面板（拆到 OtherPanels.vue） -->
         <OtherPanels
           v-if="isSearchNav || isExportNav || isVaultNav"
@@ -778,8 +777,9 @@ onBeforeUnmount(() => {
         </MemorySidebar>
       </ResizableSidebar>
 
-      <ResizableEditorShell :inspector-visible="inspectorVisible" :graph="isGraphNav">
+      <ResizableEditorShell :inspector-visible="inspectorVisible" :graph="isGraphNav || isStatsNav">
         <GraphPanel v-if="isGraphNav" :active-role-id="activeRoleId" :vault-locked="vaultLocked" @open-branch="openFromGraph" @open-entry="openFromSearch" />
+        <StatsPanel v-else-if="isStatsNav" :vault-locked="vaultLocked" />
 
         <template v-else>
         <div class="editor-col">

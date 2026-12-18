@@ -69,6 +69,12 @@ const props = defineProps<{
       <path d="M8 10V2M8 2 5 5M8 2l3 3M2.5 12.5h11" />
     </template>
 
+    <!-- 统计（S23D）：柱状图 -->
+    <template v-else-if="name === 'stats'">
+      <path d="M2.5 13.5h11" />
+      <path d="M4.5 13V9.2M8 13V4.2M11.5 13V7" />
+    </template>
+
     <!-- 设置 -->
     <template v-else-if="name === 'settings'">
       <circle cx="8" cy="8" r="2.2" />

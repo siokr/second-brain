@@ -7,7 +7,7 @@ import { withElectronFixture } from './electron-ui-fixture.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const require = createRequire(import.meta.url)
-const NAV_LABELS = ['记忆', '搜索', '关系视图', '保险库', '导出']
+const NAV_LABELS = ['记忆', '搜索', '关系视图', '保险库', '导出', '统计']
 const NAV_TOGGLE = '[data-test="nav-toggle"]'
 const TREE = '.side .tree-part'
 const LIST = '.side .list-part'
@@ -107,7 +107,7 @@ async function verifyNavigation(cdp) {
   const expanded = await navLayout(cdp)
   const hasToggle = expanded.expanded !== null
   check('主导航有带展开状态的开关', hasToggle)
-  check('默认展开并显示五个功能名称', expanded.expanded === 'true' && q(expanded.labels) === q(NAV_LABELS), q(expanded.labels))
+  check('默认展开并显示六个功能名称', expanded.expanded === 'true' && q(expanded.labels) === q(NAV_LABELS), q(expanded.labels))
 
   await setIcon(cdp, 22)
   const biggerExpanded = await navLayout(cdp)
@@ -116,7 +116,7 @@ async function verifyNavigation(cdp) {
   if (!hasToggle) return
   await click(cdp, NAV_TOGGLE)
   const biggerCollapsed = await navLayout(cdp)
-  check('收起仅隐去文字，五个功能仍可点击', biggerCollapsed.expanded === 'false' && biggerCollapsed.labels.length === 0 && q(biggerCollapsed.keys) === q(expanded.keys) && biggerCollapsed.keys.length === 5, q(biggerCollapsed))
+  check('收起仅隐去文字，六个功能仍可点击', biggerCollapsed.expanded === 'false' && biggerCollapsed.labels.length === 0 && q(biggerCollapsed.keys) === q(expanded.keys) && biggerCollapsed.keys.length === 6, q(biggerCollapsed))
   check('收起为编辑区腾出宽度', biggerCollapsed.width < biggerExpanded.width && biggerCollapsed.editor > biggerExpanded.editor && biggerCollapsed.sidebar === biggerExpanded.sidebar, `编辑区 ${biggerExpanded.editor} → ${biggerCollapsed.editor}，侧栏 ${biggerCollapsed.sidebar}`)
   await click(cdp, '[data-nav="search"]')
   check('收起后功能导航仍可切换页面', await cdp.waitFor(`${select('[data-nav="search"]')}?.getAttribute('aria-current') === 'page'`))

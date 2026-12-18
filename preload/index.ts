@@ -86,6 +86,8 @@ const bridge: BridgeApi = {
 
   searchRun: (payload) => ipcRenderer.invoke(IPC.SEARCH_RUN, payload),
 
+  statsQuery: () => ipcRenderer.invoke(IPC.STATS_QUERY),
+
   graphLayout: () => ipcRenderer.invoke(IPC.GRAPH_LAYOUT),
   graphQuery: (input) => ipcRenderer.invoke(IPC.GRAPH_QUERY, input),
   graphSavePosition: (input) => ipcRenderer.invoke(IPC.GRAPH_SAVE_POSITION, input),
