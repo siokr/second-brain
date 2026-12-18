@@ -1,6 +1,6 @@
 # M2 状态与后续排期
 
-当前项目交接入口：[`handoff-2026-12-13.md`](handoff-2026-12-13.md)。
+当前项目交接入口：[`handoff-s23d-current.md`](handoff-s23d-current.md)（2026-12-18 · S23C/S23D 完成后）。
 后续切片的已确认推进框架和决策门槛见 [`m2-plan.md`](m2-plan.md)；本文件只记录实施状态。
 
 ## 已实施
