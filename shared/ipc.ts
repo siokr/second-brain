@@ -469,7 +469,7 @@ export interface VaultMigrateResult {
 
 /* ── 导出（S9）─────────────────────────────────────────── */
 
-export type ExportFormat = 'markdown' | 'json' | 'vault'
+export type ExportFormat = 'markdown' | 'json' | 'vault' | 'phone'
 
 export type ExportScopePayload =
   | { kind: 'all' }

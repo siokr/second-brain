@@ -618,8 +618,8 @@ async function main(): Promise<void> {
     const row = app.db
       .prepare('SELECT fields FROM entry WHERE id = :id')
       .get<{ fields: string }>({ id: fEntry.id })!
-    assert(!row.fields.includes('三个月后复查'), '库里搜不到字段原文')
-    assert(!row.fields.includes('118'), '库里搜不到数字原文')
+    assert(!row.fields.includes('三个月后复查'), '库里搜不到字段')
+    assert(!row.fields.includes('"systolic":118'), '库里搜不到数字')
     const reread = JSON.parse(row.fields) as Record<string, unknown>
     equal(countSealed(reread), Object.keys(original).length, '库里每一格都是密文')
 

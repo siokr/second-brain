@@ -62,11 +62,11 @@ Electron + Vue 3，本地 SQLite 真源，敏感内容字段级加密；AI 只�
 
 ## 6. 当前状态
 
-- 已交付并验证至 S24（S23B 六片、S23C 本地统计查询、S23D 统计界面、S24 本地语义检索）；状态、tag 与验收口径以 `docs/m1-plan.md` 为唯一入口，逐片记录见 `docs/m2-status.md`。
+- 已交付并验证至 S25（S23B 六片、S23C 本地统计查询、S23D 统计界面、S24 本地语义检索、S25 手机只读包）；状态、tag 与验收口径以 `docs/m1-plan.md` 为唯一入口，逐片记录见 `docs/m2-status.md`。
 - 当前主题为纸白默认 + 中性暗色；旧暖金方向已废止。
 - 关系视图已具备真 3D / 2D 力导向、四种结构布局、右侧工作台与会话拖动；边界以 S17/S18 规格和决策为准。
 - S20 已补齐条目版本预览 / 恢复界面；S21 已补齐最近 12 个成功月份的月末备份归档，专项边界分别见 `docs/decisions-m2-history.md` 与 `docs/decisions-backup.md`。
-- S22 已补齐隔离恢复演练、隔离还原工作流、恢复码还原与附件入备份；S23B 已把锁定态数量隐私投影到角色统计、分支热度、列表与侧栏、搜索与导出、关系图、只读镜像与设置面板同步计数，出口清单见 `docs/s23b-privacy-projection.md`。S23C / S23D 已交付本地只读统计查询与「统计」页（现存条目按录入月分布、角色占比、分支热度，chart.js），口径见 `docs/decisions-m2-statistics.md`；S24 已交付本地语义检索（`entry_embedding` 持久化索引仅 public/shared，bge-small-zh-v1.5 本地嵌入，搜索面板「关键词 / 语义」切换，口径见 `docs/decisions-m2-search.md`）；S25 手机只读尚未开始。
+- S22 已补齐隔离恢复演练、隔离还原工作流、恢复码还原与附件入备份；S23B 已把锁定态数量隐私投影到角色统计、分支热度、列表与侧栏、搜索与导出、关系图、只读镜像与设置面板同步计数，出口清单见 `docs/s23b-privacy-projection.md`。S23C / S23D 已交付本地只读统计查询与「统计」页（现存条目按录入月分布、角色占比、分支热度，chart.js），口径见 `docs/decisions-m2-statistics.md`；S24 已交付本地语义检索（`entry_embedding` 持久化索引仅 public/shared，bge-small-zh-v1.5 本地嵌入，搜索面板「关键词 / 语义」切换，口径见 `docs/decisions-m2-search.md`）；S25 已交付手机只读包（导出面板「手机只读」生成单文件 HTML，只含 public / shared，无服务端与写入入口；Q26 三点待用户确认，见 `docs/decisions-m2-mobile.md`）。
 - 本机若 Electron GPU 因 Low 完整性标签启动失败，按决策 D26 处理。
 
 ## 7. 不确定时

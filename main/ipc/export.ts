@@ -20,6 +20,8 @@ import { collectExport, type CollectOptions } from '../export/collect'
 import { renderMarkdown } from '../export/markdown'
 import { renderJson } from '../export/json'
 import { createVaultPackage } from '../export/vault-package'
+import { buildPhoneBundle, type PhoneBundle } from '../mobile/phone-bundle'
+import { renderPhonePackage } from '../mobile/phone-page'
 import type { MigrationContext } from './vault'
 
 export interface ExportIpcOptions {
@@ -48,6 +50,9 @@ function defaultFileName(format: ExportPayload['format'], at: number): string {
       return `second-brain-${stamp}.json`
     case 'vault':
       return `second-brain-${stamp}.vault`
+    /* 手机只读包：一个可以在手机浏览器直接打开的 HTML（S25B） */
+    case 'phone':
+      return `second-brain-phone-${stamp}.html`
   }
 }
 
@@ -79,6 +84,8 @@ export function registerExportIpc(options: ExportIpcOptions): void {
       })
 
       let content: string
+      /** 只有 phone 格式才用：手机只读包是「可见集」的独立收集，不走导出范围 */
+      let phone: PhoneBundle | null = null
       if (payload.format === 'vault') {
         content = await createVaultPackage({
           password: payload.packagePassword as string,
@@ -86,6 +93,11 @@ export function registerExportIpc(options: ExportIpcOptions): void {
         })
       } else if (payload.format === 'json') {
         content = renderJson(bundle)
+      } else if (payload.format === 'phone') {
+        /* 手机只读包固定取 public / shared（见 phone-bundle.ts），不受导出范围影响，
+         * 也与桌面当前锁没锁无关：它是一份会离开本机、没有密码保护的只读快照。 */
+        phone = buildPhoneBundle({ repos: ctx.repos, appVersion: '0.1.0' })
+        content = renderPhonePackage(phone)
       } else {
         content = renderMarkdown(bundle)
       }
@@ -101,7 +113,9 @@ export function registerExportIpc(options: ExportIpcOptions): void {
             ? [{ name: 'Markdown', extensions: ['md'] }]
             : payload.format === 'json'
               ? [{ name: 'JSON', extensions: ['json'] }]
-              : [{ name: 'Second Brain 加密包', extensions: ['vault'] }]
+              : payload.format === 'vault'
+                ? [{ name: 'Second Brain 加密包', extensions: ['vault'] }]
+                : [{ name: '手机只读网页', extensions: ['html'] }]
       })
 
       if (picked.canceled || !picked.filePath) {
@@ -117,16 +131,17 @@ export function registerExportIpc(options: ExportIpcOptions): void {
 
       /* 完整性：只看分支布尔。D51 之后不报「另有 N 条未导出」——
        * 一条和多条的完成提示必须完全一致，否则提示本身成了计数探针。 */
-      const hasSkipped = bundle.branches.some((b) => b.hasSkipped)
+      const hasSkipped = phone ? phone.hasHidden : bundle.branches.some((b) => b.hasSkipped)
+      const entryCount = phone ? phone.entries.length : bundle.entries.length
 
       const result: ExportResult = {
         ok: true,
         path: picked.filePath,
         fileName: basename(picked.filePath) || join(picked.filePath),
         bytes: Buffer.byteLength(content, 'utf8'),
-        entries: bundle.entries.length,
+        entries: entryCount,
         complete: !hasSkipped,
-        message: buildMessage(payload.format, bundle.entries.length, hasSkipped),
+        message: buildMessage(payload.format, entryCount, hasSkipped),
         incompleteReason: buildReason(hasSkipped)
       }
       return result
@@ -137,7 +152,8 @@ export function registerExportIpc(options: ExportIpcOptions): void {
 }
 
 function buildMessage(format: ExportPayload['format'], entries: number, hasSkipped: boolean): string {
-  const name = format === 'markdown' ? 'Markdown' : format === 'json' ? 'JSON' : '加密包'
+  const name =
+    format === 'markdown' ? 'Markdown' : format === 'json' ? 'JSON' : format === 'vault' ? '加密包' : '手机只读包'
   const base = `已导出 ${entries} 条（${name}）`
   return hasSkipped ? `${base}，但没有导全，有内容未导出。` : `${base}，内容完整。`
 }

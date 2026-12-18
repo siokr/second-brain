@@ -50,7 +50,7 @@ const roles = ref<{ id: string; name: string }[]>([])
 const vaultLocked = ref(false)
 const pendingCount = ref(0)
 
-const format = ref<'markdown' | 'json' | 'vault'>('markdown')
+const format = ref<'markdown' | 'json' | 'vault' | 'phone'>('markdown')
 const running = ref(false)
 const result = ref<ExportResult | null>(null)
 const error = ref<string | null>(null)
@@ -109,7 +109,8 @@ onMounted(async () => {
 function requestExport(): void {
   error.value = null
   result.value = null
-  if (!scopeReady.value) {
+  /* 手机只读包固定取「公开与可共享」的全部条目，不走导出范围（S25B）。 */
+  if (format.value !== 'phone' && !scopeReady.value) {
     error.value = '请先选择要导出的角色。'
     return
   }
@@ -163,17 +164,17 @@ async function doExport(): Promise<void> {
       建议先在保险库里完成迁移，再导出。
     </p>
 
-    <label class="field">
+    <label v-if="format !== 'phone'" class="field">
       <span>导出范围</span>
       <SelectField v-model="scopeKind" :options="SCOPE_OPTIONS" ariaLabel="导出范围" />
     </label>
 
-    <label v-if="scopeKind === 'role'" class="field">
+    <label v-if="format !== 'phone' && scopeKind === 'role'" class="field">
       <span>角色</span>
       <SelectField v-model="roleId" :options="roleOptions" placeholder="选一个角色" ariaLabel="角色" />
     </label>
 
-    <label v-if="scopeKind === 'minSecurity'" class="field">
+    <label v-if="format !== 'phone' && scopeKind === 'minSecurity'" class="field">
       <span>最低密级</span>
       <SelectField v-model="minLevel" :options="MIN_LEVEL_OPTIONS" ariaLabel="最低密级" />
     </label>
@@ -202,6 +203,14 @@ async function doExport(): Promise<void> {
           加密包
           <em>需密码</em>
         </button>
+        <button
+          :class="format === 'phone' ? 'btn-secondary is-active' : 'btn-ghost'"
+          data-test="export-format-phone"
+          @click="format = 'phone'"
+        >
+          手机只读
+          <em>明文</em>
+        </button>
       </div>
     </div>
 
@@ -211,6 +220,10 @@ async function doExport(): Promise<void> {
       </template>
       <template v-else-if="format === 'json'">
         JSON：含 schema 版本与完整性字段，供程序读取。**是明文**。
+      </template>
+      <template v-else-if="format === 'phone'">
+        手机只读包：一个用手机浏览器直接打开的 HTML 文件，可以浏览、搜索、看条目详情。
+        只含「公开 / 可共享」的条目，不含加密 / 严密分支，也不含附件；断网可看，是明文。
       </template>
       <template v-else>
         加密包：整个文件用独立密码加密，可以安全地放到网盘或交给别人。
@@ -225,8 +238,14 @@ async function doExport(): Promise<void> {
     <!-- 明文格式的二次确认 -->
     <div v-if="confirmOpen" class="confirm-box">
       <p class="danger-lede">
+        <template v-if="format === 'phone'">
+          手机只读包是<strong>明文</strong>文件：拿到它的人可以直接打开看到里面的内容。
+          请不要放进公共目录或公开的网盘链接，用完及时删除。
+        </template>
+        <template v-else>
         你选的是<strong>明文</strong>格式。导出的文件<strong>不再受保险库保护</strong>——任何人都能直接打开。
         请勿放进网盘 / Git / 共享目录，用完及时删除。
+        </template>
       </p>
       <div class="row">
         <button class="btn-danger" :disabled="running" @click="doExport">
@@ -315,13 +334,13 @@ async function doExport(): Promise<void> {
 }
 
 .formats {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 6px;
 }
 
 .formats .btn-ghost,
 .formats .btn-secondary {
-  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 2px;
