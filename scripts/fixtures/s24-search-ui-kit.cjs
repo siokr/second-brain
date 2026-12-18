@@ -288,7 +288,7 @@ function assertUiMatchesBridge(ui, bridge, name) {
     eq(h.match, 'semantic', `${name}_UI_HIT_${i}_DATA_MATCH`)
     eq(h.badge, '语义', `${name}_UI_HIT_${i}_BADGE`)
     eq(h.metaMatch, 'semantic', `${name}_UI_HIT_${i}_META_MATCH`)
-    eq(h.meta, `语义命中 · 相似度 ${Math.round(b.score * 100)}%`, `${name}_UI_HIT_${i}_SIMILARITY`)
+    eq(h.meta, `相似度 ${Math.round(b.score * 100)}%`, `${name}_UI_HIT_${i}_SIMILARITY`)
     ok(typeof b.snippet === 'string' && typeof h.snippet === 'string', `${name}_UI_HIT_${i}_SNIPPET_STRING`)
     ok(h.path && h.path.includes('S24 搜索验收角色'), `${name}_UI_HIT_${i}_PATH: ${h.path}`)
   }

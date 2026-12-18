@@ -220,7 +220,7 @@ onMounted(() => {
     </div>
 
     <label class="field">
-      <span data-test="search-query-label">{{ mode === 'semantic' ? '语义描述（本地嵌入模型）' : '关键词（标题 / 正文 / 字段值）' }}</span>
+      <span data-test="search-query-label">{{ mode === 'semantic' ? '语义描述' : '关键词（标题 / 正文 / 字段值）' }}</span>
       <input
         v-model="query"
         type="text"
@@ -230,8 +230,8 @@ onMounted(() => {
       />
     </label>
 
-    <p v-if="mode === 'semantic'" class="hint model-note" data-test="search-model-note">
-      本地模型 <code>bge-small-zh-v1.5</code>：首次使用需联网下载约 23MB，之后离线可用；内容不上传，全部在本机计算。
+    <p v-if="mode === 'semantic'" class="hint" data-test="search-model-note" title="本地模型 bge-small-zh-v1.5">
+      首次联网下载约 23 MB，之后离线可用。内容在本机处理，不上传。
     </p>
 
     <!-- 字段筛选：只属于关键词模式；语义模式隐藏，但 filters 状态保留 -->
@@ -256,7 +256,7 @@ onMounted(() => {
         就会只保留抽数大于 50 的条目。
       </p>
     </div>
-    <p v-else class="hint" data-test="search-filter-note">字段筛选仅关键词模式可用；切回关键词后，已添加的筛选条件仍在。</p>
+    <p v-else-if="filters.length" class="hint" data-test="search-filter-note">已保留的字段筛选仅用于关键词搜索。</p>
 
     <button type="button" class="btn-primary" data-test="search-submit" :disabled="running || !canSearch" @click="doSearch">
       {{ running ? (mode === 'semantic' ? '正在语义检索…' : '正在搜索…') : '搜索' }}
@@ -295,7 +295,7 @@ onMounted(() => {
             </div>
             <div class="hit-path">{{ hit.branchPath }}</div>
             <div v-if="hit.snippet" class="hit-snippet">{{ hit.snippet }}</div>
-            <div v-if="hit.match === 'semantic'" class="hit-meta" data-test="search-hit-meta" data-match="semantic">语义命中 · 相似度 {{ scorePercent(hit.score) }}</div>
+            <div v-if="hit.match === 'semantic'" class="hit-meta" data-test="search-hit-meta" data-match="semantic">相似度 {{ scorePercent(hit.score) }}</div>
             <div v-else class="hit-meta" data-test="search-hit-meta" data-match="keyword">命中：{{ matchedLabel(hit.matchedIn) }}</div>
           </button>
         </li>
@@ -370,14 +370,6 @@ onMounted(() => {
 .field input:focus {
   outline: none;
   border-color: var(--accent);
-}
-
-.model-note {
-  padding: 7px 9px;
-  border-radius: 4px;
-  background: var(--accent-faint);
-  border: 1px solid var(--accent-line);
-  color: var(--text);
 }
 
 .filter-block {
@@ -622,6 +614,6 @@ onMounted(() => {
   margin: 0;
   font-size: var(--fs-xs);
   line-height: 1.6;
-  color: var(--muted);
+  color: var(--text);
 }
 </style>

@@ -31,6 +31,7 @@ async function runLocked(withElectronFixture, modelCache) {
     await click(cdp, `__t('search-submit')`, 'LOCKED_SUBMIT')
     await wait(cdp, `__t('search-result')?.dataset.mode === 'semantic' && __ta('search-result-hit').length > 0`, 'LOCKED_SEMANTIC_RESULT', 40000)
     const r = await readSearch(cdp)
+    eq(r.filterNote, null, 'NO_FILTER_NOTE_WITHOUT_FILTERS')
     eq(r.result.mode, 'semantic', 'LOCKED_RESULT_MODE')
     ok(r.result.warn?.includes('这份结果不完整。'), `LOCKED_WARN_BOX_VISIBLE: ${r.result.warn}`)
     ok(r.result.warn?.includes('解锁后重试'), `LOCKED_WARN_UNLOCK_HINT: ${r.result.warn}`)
@@ -40,7 +41,7 @@ async function runLocked(withElectronFixture, modelCache) {
     eq(r.result.hits[0].title, '周末去公园散步', 'LOCKED_HIT_IS_PUBLIC')
     eq(r.result.hits[0].match, 'semantic', 'LOCKED_HIT_DATA_MATCH')
     eq(r.result.hits[0].badge, '语义', 'LOCKED_HIT_BADGE')
-    ok(/^语义命中 · 相似度 \d+%$/.test(r.result.hits[0].meta), `LOCKED_HIT_SIMILARITY: ${r.result.hits[0].meta}`)
+    ok(/^相似度 \d+%$/.test(r.result.hits[0].meta), `LOCKED_HIT_SIMILARITY: ${r.result.hits[0].meta}`)
 
     const bridge = await cdp.evaluate(`window.bridge.searchRun(${J({ query: '周末放松心情', mode: 'semantic' })})`)
     eq(bridge.ok, true, 'LOCKED_BRIDGE_OK')

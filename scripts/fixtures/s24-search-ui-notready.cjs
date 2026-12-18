@@ -53,7 +53,7 @@ async function runNotReady(withElectronFixture) {
     const errorRatio = contrast(tone.error)
     const hintRatio = contrast(tone.errorHint)
     ok(errorRatio >= 3, `NOT_READY_ERROR_CONTRAST: ${errorRatio.toFixed(2)}`)
-    ok(hintRatio >= 3, `NOT_READY_HINT_CONTRAST: ${hintRatio.toFixed(2)}`)
+    ok(hintRatio >= 4.5, `NOT_READY_HINT_CONTRAST: ${hintRatio.toFixed(2)}`)
     await shot(cdp, 's24-search-not-ready.jpg')
 
     /* 切换模式：错误清掉，不残留 */

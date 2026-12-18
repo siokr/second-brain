@@ -62,6 +62,42 @@ function assertRestored() {
 
 const mutations = [
   {
+    name: '模型说明恢复重边框',
+    before: "class=\"hint\" data-test=\"search-model-note\"",
+    after: "class=\"hint\" style=\"border: 1px solid\" data-test=\"search-model-note\"",
+    expect: /AssertionError \[ERR_ASSERTION\]: MODEL_NOTE_NO_FRAME/
+  },
+  {
+    name: '模型说明遗漏下载体积',
+    before: "首次联网下载约 23 MB",
+    after: "首次联网下载",
+    expect: /AssertionError \[ERR_ASSERTION\]: SEMANTIC_MODEL_NOTE/
+  },
+  {
+    name: '无筛选时仍显示筛选说明',
+    before: "v-else-if=\"filters.length\" class=\"hint\"",
+    after: "v-else class=\"hint\"",
+    expect: /AssertionError \[ERR_ASSERTION\]: NO_FILTER_NOTE_WITHOUT_FILTERS/
+  },
+  {
+    name: '遗漏已保留筛选提示',
+    before: "已保留的字段筛选仅用于关键词搜索。",
+    after: "字段筛选。",
+    expect: /AssertionError \[ERR_ASSERTION\]: SEMANTIC_FILTER_NOTE/
+  },
+  {
+    name: '重复显示语义来源',
+    before: "相似度 {{ scorePercent",
+    after: "语义命中 · 相似度 {{ scorePercent",
+    expect: /AssertionError \[ERR_ASSERTION\]: SEMANTIC_A_UI_HIT_0_SIMILARITY/
+  },
+  {
+    name: '报错辅助文字对比度过低',
+    before: "color: var(--text);\n}\n</style>",
+    after: "color: var(--muted);\n}\n</style>",
+    expect: /AssertionError \[ERR_ASSERTION\]: NOT_READY_HINT_CONTRAST/
+  },
+  {
     name: '解锁后仍隐藏敏感命中标题',
     before: "{{ hit.title || '（无标题）' }}",
     after: "{{ hit.security === 'encrypted' ? '' : hit.title || '（无标题）' }}",

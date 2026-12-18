@@ -52,16 +52,20 @@
 
 | 文件 | 字节 |
 |---|---:|
-| [`assets/s24-search-semantic.jpg`](assets/s24-search-semantic.jpg) | 66143 |
+| [`assets/s24-search-semantic.jpg`](assets/s24-search-semantic.jpg) | 60208 |
 | [`assets/s24-search-keyword.jpg`](assets/s24-search-keyword.jpg) | 55077 |
-| [`assets/s24-search-semantic-dark.jpg`](assets/s24-search-semantic-dark.jpg) | 65287 |
-| [`assets/s24-search-not-ready.jpg`](assets/s24-search-not-ready.jpg) | 60418 |
-| [`assets/s24-search-narrow.jpg`](assets/s24-search-narrow.jpg) | 60132 |
+| [`assets/s24-search-semantic-dark.jpg`](assets/s24-search-semantic-dark.jpg) | 59438 |
+| [`assets/s24-search-not-ready.jpg`](assets/s24-search-not-ready.jpg) | 54115 |
+| [`assets/s24-search-narrow.jpg`](assets/s24-search-narrow.jpg) | 54528 |
+
+## 搜索面板样式复查（2026-12-19）
+
+保留纸白和中性暗色主题、原有分段控件与命中徽标。查询标签简化为「语义描述」，模型名称移至说明的悬停提示。下载、离线与隐私说明使用普通辅助文字，只有已添加字段筛选时才提示保留状态。结果行仅写「相似度 N%」。上表为复查后的 Electron 实拍，原图可在提交 2b6da2f 查看。
 
 ## 验收命令
 
 - `npm run verify:s24:semantic`（201 项）与 `npm run mutate:s24:semantic`（22/22）。
-- `npm run verify:s24:search-ui`（359 项，真实 Electron）与 `npm run mutate:s24:search-ui`（7/7）。设置 `S24_MODEL_CACHE` 指向已有缓存，缺省为 `tmp/embed-probe/.cache`。应用本身使用 `SECOND_BRAIN_MODEL_CACHE`。
+- `npm run verify:s24:search-ui`（361 项，真实 Electron）与 `npm run mutate:s24:search-ui`（13/13）。设置 `S24_MODEL_CACHE` 指向已有缓存，缺省为 `tmp/embed-probe/.cache`。应用本身使用 `SECOND_BRAIN_MODEL_CACHE`。
 - `npm run verify:s22a:restore-drill` 覆盖 v3 与含失效向量的 v5 备份。共 51 项，`npm run mutate:s22a:restore-drill` 7/7。
 - `npm run verify` 包含语义核心验收，不包含 S24 Electron 专项、变异或打包。标签时的总验收记录见 m2-status。
 
@@ -70,4 +74,4 @@
 - 未在完全断网环境验证首次下载失败再恢复。模型加载失败会清除加载 Promise，后续请求可重试。
 - 仍在主进程推理，每次检索遍历条目。大库首次加载和同步扫描仍可能造成停顿。
 - 文本按标题 120、正文 800、每字段值 120、总计 1200 个 UTF-16 码元截断。模型还有 token 窗口，长正文可能挤掉后面的字段。0.42 阈值与 top 20 基于小样本，未做大样本召回率评估。字段筛选仅适用于关键词模式。
-- 760px 视口的搜索栏约 279px，实测无横向滚动。模型未就绪的辅助提示实测 4.29:1，不能据此声称所有正文都达到 4.5:1。
+- 760px 视口的搜索栏约 279px，实测无横向滚动。模型未就绪的辅助提示在纸白主题下由 4.29:1 提高到 12.70:1，验收下限改为 4.5:1。
