@@ -7,7 +7,7 @@
  *  - 一个几乎只有敏感条目才对得上的问题 → 0 命中，但仍明确说「没有找到语义相近的条目。」+ 缺口提示。
  */
 const { ROOT, J, ok, eq, sleep, state, boot, wait, click, fill, openSearch, readSearch, noLeak } = require('./s24-search-ui-kit.cjs')
-const { seedLocked, SECRET_TOKENS } = require('./s24-search-ui-seed.cjs')
+const { seedLocked, SECRET_TOKENS, PW } = require('./s24-search-ui-seed.cjs')
 
 const SUFFIX = '但有内容因保险库锁定或读不出来没有搜到，解锁后重试。'
 
@@ -71,6 +71,32 @@ async function runLocked(withElectronFixture, modelCache) {
     eq(bridge2.complete, false, 'LOCKED_SECRET_QUERY_BRIDGE_COMPLETE_FALSE')
     eq(bridge2.message, `没有找到语义相近的条目。${SUFFIX}`, 'LOCKED_SECRET_QUERY_BRIDGE_MESSAGE')
     await noLeak(cdp, SECRET_TOKENS, 'LOCKED_NO_HIT_NO_SECRET_IN_DOM_OR_INPUTS')
+
+    // 走实际保险库面板解锁，再用相同查询复查命中与重锁后的清理。
+    const openVault = () => click(cdp, `__q('[data-nav="vault"]')`, 'OPEN_VAULT')
+    const repeatQuery = async () => {
+      await openSearch(cdp)
+      await click(cdp, `__t('search-mode-semantic')`, 'REPEAT_SEMANTIC')
+      await fill(cdp, '[data-test="search-query"]', '游戏抽人物一直不出想要的角色', 'REPEAT_QUERY')
+      await click(cdp, `__t('search-submit')`, 'REPEAT_SUBMIT')
+      await wait(cdp, `!!__t('search-result') && !__t('search-submit').disabled`, 'REPEAT_DONE', 25000)
+      return readSearch(cdp)
+    }
+    await openVault()
+    await wait(cdp, `!!__q('.vault input[autocomplete="current-password"]')`, 'VAULT_PASSWORD')
+    await fill(cdp, '.vault input[autocomplete="current-password"]', PW, 'FILL_DEMO_PASSWORD')
+    await click(cdp, `__q('.vault .btn-primary')`, 'UNLOCK')
+    await wait(cdp, `!!__q('.vault .btn-danger')`, 'VAULT_UNLOCKED', 10000)
+    const unlocked = await repeatQuery()
+    ok(unlocked.result.hits[0]?.title === SECRET_TOKENS[0] && unlocked.result.stats === '比较了 3 条',
+      'UNLOCKED_SECRET_HIT')
+    await openVault()
+    await wait(cdp, `!!__q('.vault .btn-danger')`, 'VAULT_LOCK_BUTTON')
+    await click(cdp, `__q('.vault .btn-danger')`, 'RELOCK')
+    await wait(cdp, `!!__q('.vault input[autocomplete="current-password"]')`, 'VAULT_RELOCKED', 10000)
+    const relocked = await repeatQuery()
+    ok(relocked.hitCount === 0 && relocked.result.stats === '比较了 2 条', 'RELOCKED_NO_SECRET_HIT')
+    await noLeak(cdp, SECRET_TOKENS, 'RELOCKED_NO_SECRET_IN_DOM_OR_INPUTS')
 
     state.locked = {
       lockText: lockText.replace(/\s+/g, ' ').trim(),

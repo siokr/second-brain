@@ -62,6 +62,12 @@ function assertRestored() {
 
 const mutations = [
   {
+    name: '解锁后仍隐藏敏感命中标题',
+    before: "{{ hit.title || '（无标题）' }}",
+    after: "{{ hit.security === 'encrypted' ? '' : hit.title || '（无标题）' }}",
+    expect: /AssertionError \[ERR_ASSERTION\]: UNLOCKED_SECRET_HIT/
+  },
+  {
     name: '默认模式从 keyword 改成 semantic（旧行为不再默认）',
     before: "const mode = ref<SearchMode>('keyword')",
     after: "const mode = ref<SearchMode>('semantic')",

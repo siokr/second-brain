@@ -9,7 +9,7 @@ import { withElectronFixture } from './electron-ui-fixture.mjs'
  * 三轮独立 Electron 进程（fixtures 在 scripts/fixtures/s24-search-ui-*.cjs）：
  *   main      6 条公开条目：关键词/语义、字段筛选、模式切换、排序、无结果、打开条目、
  *             纸白/中性暗色/760px 窄窗、明暗对比度、加载态文案
- *   locked    真 Vault 加密分支锁着：语义结果不含/不泄漏敏感内容，complete=false 警示条只给布尔
+ *   locked    真 Vault 锁定 → 解锁命中 → 重锁清理，锁定态不含敏感内容，缺口只给布尔
  *   notReady  SECOND_BRAIN_MODEL_CACHE 指向普通文件：界面显示「语义索引尚未就绪」+ 23MB 提示
  * 期望值来自 fixtures 顶部的人工核对表（以及真实嵌入模型探针的相似度），不从被测状态反推。
  * 证据图写 docs/assets/s24-search-*.jpg，每张都必须 <= 102400 字节。
