@@ -149,6 +149,7 @@ export async function syncSemanticIndex(
   const now = options?.now ?? Date.now
   const batchSize = options?.batchSize && options.batchSize > 0 ? Math.floor(options.batchSize) : SEMANTIC_BATCH_SIZE
 
+  const checkWrites = watchWrites(db)
   const desired = new Map<string, { text: string; hash: string }>()
   for (const role of repos.roles.list()) {
     for (const branch of repos.branches.listByRole(role.id)) {
@@ -163,7 +164,9 @@ export async function syncSemanticIndex(
     }
   }
 
-  const existing = new Map(readEmbeddingRows(db).map((row) => [row.entryId, row]))
+  const existing = new Map(db.prepare(
+    'SELECT entry_id AS entryId, model, dim, content_hash AS contentHash FROM entry_embedding'
+  ).all<Omit<EmbeddingRow, 'vector'>>().map((row) => [row.entryId, row]))
   const toEmbed: { entryId: string; text: string; hash: string }[] = []
   let reused = 0
   for (const [entryId, doc] of desired) {
@@ -183,6 +186,7 @@ export async function syncSemanticIndex(
   /* 嵌入在事务外做（异步）；先算好，再一次性落库，避免长事务卡住其他 IPC。 */
   const fresh: { entryId: string; hash: string; vector: Uint8Array }[] = []
   for (let index = 0; index < toEmbed.length; index += batchSize) {
+    if (index > 0) await new Promise<void>((resolve) => setImmediate(resolve))
     const batch = toEmbed.slice(index, index + batchSize)
     const vectors = await embedder.embed(batch.map((item) => item.text), 'document')
     checkVectors(vectors, batch.length, embedder.dim)
@@ -194,6 +198,7 @@ export async function syncSemanticIndex(
   let embedded = 0
   const updatedAt = now()
   db.transaction(() => {
+    checkWrites()
     for (const id of staleIds) db.prepare('DELETE FROM entry_embedding WHERE entry_id = :id').run({ id })
     const upsert = db.prepare(
       `INSERT INTO entry_embedding (entry_id, model, dim, content_hash, vector, updated_at)
@@ -243,6 +248,7 @@ export interface SemanticSearchOptions {
   embedder: SemanticEmbedder
   /** 保险库是否锁定。锁定时敏感内容完全不参与排序 */
   vaultLocked: boolean
+  checkSession?: () => void
   query: string
   /** 最多返回多少条（默认 20） */
   limit?: number
@@ -280,6 +286,33 @@ function cosine(a: Float32Array, b: Float32Array): number {
   return Math.max(0, Math.min(1, dot / Math.sqrt(normA * normB)))
 }
 
+// total_changes 覆盖同一连接，data_version 覆盖其他连接。任意写入都保守作废旧快照。
+function watchWrites(db: Database): () => void {
+  const read = () => db.prepare(
+    'SELECT total_changes() AS local, data_version AS external FROM pragma_data_version'
+  ).get<{ local: number; external: number }>()!
+  const start = read()
+  return () => {
+    const end = read()
+    if (end.local !== start.local || end.external !== start.external) {
+      throw new Error('检索期间数据已变化，请重新搜索。')
+    }
+  }
+}
+
+// 只共享公开索引同步。查询文本、解锁态候选和推理结果都属于单次请求。
+const syncing = new WeakMap<Database, { embedder: SemanticEmbedder; task: Promise<SemanticIndexStats> }>()
+
+function syncForSearch(db: Database, repos: Repositories, embedder: SemanticEmbedder) {
+  const active = syncing.get(db)
+  if (active?.embedder === embedder) return active.task
+  const task = syncSemanticIndex(db, repos, embedder).finally(() => {
+    if (syncing.get(db)?.task === task) syncing.delete(db)
+  })
+  syncing.set(db, { embedder, task })
+  return task
+}
+
 /**
  * 语义检索。步骤：
  * 1. 先增量同步可见（public / shared）条目的落盘索引；
@@ -300,7 +333,13 @@ export async function semanticSearch(options: SemanticSearchOptions): Promise<Se
       : SEMANTIC_DEFAULT_LIMIT
   const minScore = options.minScore ?? SEMANTIC_MIN_SCORE
 
-  await syncSemanticIndex(db, repos, embedder)
+  await syncForSearch(db, repos, embedder)
+  options.checkSession?.()
+  const checkWrites = watchWrites(db)
+  const checkSnapshot = () => {
+    options.checkSession?.()
+    checkWrites()
+  }
 
   const roles = repos.roles.list()
   const allBranches = roles.flatMap((role) => repos.branches.listByRole(role.id))
@@ -358,12 +397,16 @@ export async function semanticSearch(options: SemanticSearchOptions): Promise<Se
   }
 
   const queryVectors = await embedder.embed([query], 'query')
+  checkSnapshot()
   checkVectors(queryVectors, 1, embedder.dim)
   const queryVector = queryVectors[0] as Float32Array
 
   for (let index0 = 0; index0 < pendingDocs.length; index0 += SEMANTIC_BATCH_SIZE) {
+    if (index0 > 0) await new Promise<void>((resolve) => setImmediate(resolve))
+    checkSnapshot()
     const batch = pendingDocs.slice(index0, index0 + SEMANTIC_BATCH_SIZE)
     const vectors = await embedder.embed(batch.map((doc) => doc.text), 'document')
+    checkSnapshot()
     checkVectors(vectors, batch.length, embedder.dim)
     batch.forEach((doc, i) => {
       candidates.push({ entry: doc.entry, branch: doc.branch, vector: vectors[i] as Float32Array })

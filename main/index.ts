@@ -228,6 +228,7 @@ function registerIpc(): void {
     isVaultLocked: () => Boolean(vault && !vault.unlocked),
     getDb: () => database?.db ?? null,
     /* 只在第一次语义检索时构造；模型加载/下载也推迟到第一次 embed */
+    lockEpoch: () => vault?.lockEpoch ?? 0,
     getEmbedder: getLocalEmbedder
   })
 

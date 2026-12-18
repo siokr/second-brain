@@ -26,6 +26,12 @@ export class Vault {
     this.db = db
   }
 
+  private lockCount = 0
+
+  get lockEpoch(): number {
+    return this.lockCount
+  }
+
   get unlocked(): boolean {
     return this.masterKey !== null
   }
@@ -81,6 +87,7 @@ export class Vault {
 
   /** 锁上：主密钥与所有缓存的分支密钥立刻抹掉 */
   lock(): void {
+    this.lockCount += 1
     if (this.masterKey) this.masterKey.fill(0)
     this.masterKey = null
     for (const { key } of this.branchKeys.values()) key.fill(0)

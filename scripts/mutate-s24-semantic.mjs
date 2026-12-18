@@ -45,6 +45,10 @@ const mutations = [
   {"name": "分支变敏感留旧行", "file": "main/db/migrations.ts", "before": "OR NEW.security NOT IN ('public','shared') OR NEW.role_id", "after": "OR NEW.role_id"},
   {"name": "角色软删留旧行", "file": "main/db/migrations.ts", "before": "ON role WHEN NEW.deleted_at IS NOT NULL", "after": "ON role WHEN 0"},
   {"name": "跳过存量修复", "file": "main/db/migrations.ts", "before": "DELETE FROM entry_embedding WHERE NOT EXISTS", "after": "DELETE FROM entry_embedding WHERE 0 AND NOT EXISTS"},
+  {"name": "锁定再解锁放行旧结果", "file": "main/search/request.ts", "before": "epoch !== deps.lockEpoch()", "after": "epoch !== epoch"},
+  {"name": "查询忽略并发写入", "file": "main/search/semantic.ts", "before": "options.checkSession?.()\n    checkWrites()", "after": "options.checkSession?.(); void checkWrites"},
+  {"name": "同步忽略并发写入", "file": "main/search/semantic.ts", "before": "checkWrites()\n    for (const id of staleIds)", "after": "void checkWrites\n    for (const id of staleIds)"},
+  {"name": "并发重复同步", "file": "main/search/semantic.ts", "before": "if (active?.embedder === embedder)", "after": "if (active?.embedder === embedder && Date.now() < 0)"},
   {
     name: '阈值失效：低分也通过（score + 1 >= minScore）',
     file: SEM,

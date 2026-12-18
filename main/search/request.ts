@@ -14,6 +14,7 @@ export interface SearchRequestDeps {
   getRepos: () => Repositories | null
   isVaultLocked: () => boolean
   getDb: () => Database | null
+  lockEpoch: () => number
   getEmbedder: () => SemanticEmbedder
 }
 
@@ -30,16 +31,25 @@ export async function executeSearchRequest(deps: SearchRequestDeps, payload: Sea
     if (mode === 'semantic') {
       const db = deps.getDb()
       if (!db) return DB_NOT_READY
+      const epoch = deps.lockEpoch()
+      const vaultLocked = deps.isVaultLocked()
+      const checkSession = () => {
+        if (deps.getDb() !== db || epoch !== deps.lockEpoch() || vaultLocked !== deps.isVaultLocked()) {
+          throw new Error('保险库状态已变化，请重新搜索。')
+        }
+      }
       const result = await semanticSearch({
         repos,
         db,
         embedder: deps.getEmbedder(),
-        vaultLocked: deps.isVaultLocked(),
+        vaultLocked,
+        checkSession,
         query: input.query ?? '',
         /* 字段筛选只用于关键词模式；语义模式只看查询文本 */
         ...(input.limit ? { limit: input.limit } : {}),
         ...(input.branchIds ? { branchIds: input.branchIds } : {})
       })
+      checkSession()
       return { ok: true, ...result }
     }
 

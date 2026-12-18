@@ -138,6 +138,7 @@ export async function runIndexCases(ctx: S24Context): Promise<void> {
   const deps = {
     getRepos: () => repos,
     isVaultLocked: () => !vault.unlocked,
+    lockEpoch: () => vault.lockEpoch,
     getDb: () => db,
     getEmbedder: () => fake
   }
@@ -200,14 +201,43 @@ export async function runIndexCases(ctx: S24Context): Promise<void> {
   equal(pagedSearch.scanned, 530, '分页后 scanned = 可见 525 + 临时敏感 5（520 条低分也实际比较）')
   equal(pagedSearch.complete, true, '分页后解锁检索仍完整')
 
+  const payload = { mode: 'semantic' as const, query: '体检' }
+  const duringQuery = (change: () => Promise<void> | void): SemanticEmbedder => ({
+    model: fake.model, dim: fake.dim,
+    async embed(texts, kind) {
+      if (kind === 'query') await change()
+      return fake.embed(texts, kind)
+    }
+  })
+  const relock = duringQuery(async () => { vault.lock(); await vault.unlock(password) })
+  const expired = await executeSearchRequest({ ...deps, getEmbedder: () => relock }, payload)
+  assert(!expired.ok && !('hits' in expired), '锁定再解锁也不能返回前一次会话的敏感结果')
+  const editing = duringQuery(() => { repos.entries.softDelete(p1) })
+  const changedResult = await executeSearchRequest({ ...deps, getEmbedder: () => editing }, payload)
+  assert(!changedResult.ok && !('scanned' in changedResult), '推理期间删除条目使整份结果失效')
   db.prepare("UPDATE branch SET security = 'strict' WHERE id = :id").run({ id: many.id })
   assert(!rowIds().includes(created[0]!), '公开条目所在分支变敏感即清掉向量')
+  const fresh = repos.entries.create({ primaryBranchId: plain, title: '并发新增', roleIds: [role] })
+  const changing: SemanticEmbedder = {
+    model: fake.model, dim: fake.dim,
+    async embed(texts, kind) {
+      repos.entries.update(fresh.id, { title: '并发修改' })
+      return fake.embed(texts, kind)
+    }
+  }
+  await executeSearchRequest({ ...deps, getEmbedder: () => changing }, payload)
+  assert(!rowIds().includes(fresh.id), '嵌入途中编辑不得落旧向量')
+  vault.lock()
+  fake.reset()
+  await Promise.all([executeSearchRequest(deps, payload), executeSearchRequest(deps, payload)])
+  equal(fake.documentTexts().length, 1, '两次并发搜索只同步一遍新增文档')
+
   // 退回真实 v5 表结构，构造已变敏感却还没再次检索的旧行。
   db.exec(`DROP TRIGGER embedding_entry; DROP TRIGGER embedding_branch; DROP TRIGGER embedding_role;
     DELETE FROM schema_version WHERE version = 6;`)
-  db.prepare("UPDATE entry SET security = 'strict' WHERE id = :id").run({ id: pNew.id })
+  db.prepare("UPDATE entry SET security = 'strict' WHERE id = :id").run({ id: fresh.id })
   migrate(db)
-  assert(!rowIds().includes(pNew.id) && rowIds().includes(p2), 'v5 升级仅清除失效向量')
+  assert(!rowIds().includes(fresh.id) && rowIds().includes(p2), 'v5 升级仅清除失效向量')
   db.prepare('UPDATE role SET deleted_at = 1 WHERE id = :role').run({ role })
   assert(!rowIds().includes(p2), '角色软删即清掉子分支向量')
 }
