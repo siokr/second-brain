@@ -45,5 +45,5 @@
 
 ## 后续排期
 
-- 按统计图、语义检索、手机只读的顺序推进；S23B 全应用锁定态数量隐私、S23C / S23D 统计查询与界面、S24 本地语义检索（S24A 选型 / S24B 索引 / S24C 入口）均已交付。S25A 手机只读形态与 S25B 手机只读最小闭环已交付（静态只读包，见 [`s25-mobile-readonly.md`](s25-mobile-readonly.md)）；Q26 已确认，之后按 [`m2-plan.md`](m2-plan.md) 推进。
+- S23–S25 已交付，Q26 已确认。2026-12-19 进入 S26A，用户已确认 [QA-Q27 至 QA-Q34](decisions-m2-qa.md)。[问答规格](s26-qa.md) 已审查，文档检查与 `npm run verify` 通过。仅文档，待用户确认，S26B 尚未开始。
 - 后续体验边界与原报告剩余项见 [`decisions-ux-s14c.md`](decisions-ux-s14c.md)。
