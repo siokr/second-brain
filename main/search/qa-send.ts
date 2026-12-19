@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import type { AiStatus } from '../../shared/ai'
 import type {
-  QaConfirmResult, QaLocatePayload, QaLocateResult, QaPreviewPayload, QaPreviewResult, QaSelection
+  QaDeliveryResult, QaLocatePayload, QaLocateResult, QaPreviewPayload, QaPreviewResult, QaSelection
 } from '../../shared/qa'
+import type { FetchLike } from '../ai/client'
+import { requestQa } from '../ai/qa-transport'
 import { chatEndpoint } from '../ai/endpoint'
 import { QA_MAX_CHARS } from './qa-passage'
 import { MAX_SOURCES } from './qa-evidence'
@@ -16,6 +18,8 @@ export interface QaSimulation {
 
 export interface QaSendDeps {
   getAiStatus?: () => Promise<AiStatus>
+  /** 仅主进程能选择传输方式。S27A 窗口不注入此依赖，仍只模拟。 */
+  transport?: { readApiKey: () => Promise<string>; fetchImpl?: FetchLike; timeoutMs?: number }
   simulate?: (request: QaSimulation, signal: AbortSignal) => Promise<void>
 }
 
@@ -96,7 +100,7 @@ export function createQaSend(deps: QaSendDeps, locate: (input: QaLocatePayload) 
     }
   }
 
-  async function confirm(previewId: string): Promise<QaConfirmResult> {
+  async function confirm(previewId: string): Promise<QaDeliveryResult> {
     const current = pending
     if (!current || current.id !== previewId) return stale
     // 第一次 await 之前消费，双击、异常和重入都不能重放本次确认。
@@ -110,6 +114,28 @@ export function createQaSend(deps: QaSendDeps, locate: (input: QaLocatePayload) 
       const config = target(await deps.getAiStatus?.())
       if (epoch !== generation || !config || config.endpoint !== body.endpoint ||
           config.model !== body.model || config.provider !== provider || !matches(requestId, body.sources)) return stale
+      const transport = deps.transport
+      if (transport) {
+        const apiKey = await transport.readApiKey()
+        if (epoch !== generation) return stale
+        const latest = target(await deps.getAiStatus?.())
+        if (epoch !== generation || latest?.endpoint !== body.endpoint || latest.model !== body.model ||
+            latest.provider !== provider || !matches(requestId, current.body.sources)) return stale
+        if (!apiKey.trim()) return { ok: false, code: 'UNCONFIGURED' }
+        try {
+          const answer = await requestQa(body, apiKey, controller.signal, transport.fetchImpl, transport.timeoutMs)
+          if (epoch !== generation || !matches(requestId, current.body.sources)) return stale
+          return { ok: true, simulated: false, answer }
+        } catch (error) {
+          if (epoch !== generation || !matches(requestId, current.body.sources)) return stale
+          const code = error instanceof Error ? error.message : ''
+          switch (code) {
+            case 'TIMEOUT': case 'NETWORK': case 'CANCELLED': case 'INVALID_RESPONSE': case 'SERVICE':
+              return { ok: false, code }
+            default: return unavailable
+          }
+        }
+      }
       await (deps.simulate ?? localSimulation)(structuredClone(body), controller.signal)
       if (epoch !== generation || !matches(requestId, body.sources)) return stale
       return { ok: true, simulated: true }

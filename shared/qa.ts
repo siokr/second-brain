@@ -54,8 +54,16 @@ export type QaPreviewResult = QaSendFailure | {
   model: string
 }
 export type QaConfirmResult = QaSendFailure | { ok: true; simulated: true }
+export type QaDeliveryResult = QaConfirmResult
+  | { ok: false; code: 'TIMEOUT' | 'NETWORK' | 'CANCELLED' | 'INVALID_RESPONSE' | 'SERVICE' }
+  | { ok: true; simulated: false; answer: QaAnswer }
 export interface QaSendBridge {
   qaPreview(payload: QaPreviewPayload): Promise<QaPreviewResult>
   qaConfirm(previewId: string): Promise<QaConfirmResult>
   qaCancel(): void
 }
+
+/** 仅携带已校验的纯文本和本次发送的编号。来源定位仍由主进程负责。 */
+export type QaAnswer =
+  | { status: 'answered'; claims: { text: string; refs: string[] }[] }
+  | { status: 'insufficient'; claims: [] }
