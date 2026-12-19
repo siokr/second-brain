@@ -51,6 +51,7 @@ const disableGpu = process.env['SECOND_BRAIN_DISABLE_GPU'] === '1'
 if (disableGpu) app.disableHardwareAcceleration()
 
 let mainWindow: BrowserWindow | null = null
+let aiStore: AiConfigStore
 let clearQa: (() => void) | undefined
 let database: AppDatabase | null = null
 let databasePath = ''
@@ -113,9 +114,9 @@ function wrapIpcForChanges(): void {
   const raw = ipcMain.handle.bind(ipcMain)
   ipcMain.handle = ((channel: string, listener: (...args: never[]) => unknown) => {
     return raw(channel, async (event, ...args) => {
-      if (channel === IPC.VAULT_LOCK) clearQa?.()
+      if (channel === IPC.VAULT_LOCK || channel === IPC.AI_SAVE_CONFIG) clearQa?.()
       const result = await (listener as (...params: unknown[]) => unknown)(event, ...args)
-      if (WRITE_CHANNELS.has(channel) || channel === IPC.ENTRIES_HISTORY_RESTORE || channel === IPC.VAULT_MIGRATE) {
+      if (WRITE_CHANNELS.has(channel) || channel === IPC.ENTRIES_HISTORY_RESTORE || channel === IPC.VAULT_MIGRATE || channel === IPC.AI_SAVE_CONFIG) {
         clearQa?.()
       }
       if (WRITE_CHANNELS.has(channel)) scheduleMirrorSync()
@@ -196,9 +197,10 @@ function registerIpc(): void {
     attachmentsRoot
   })
 
+  aiStore = new AiConfigStore(app.getPath('userData'), safeStorage)
   registerAiIpc({
     getRepos: () => database?.repos ?? null,
-    store: new AiConfigStore(app.getPath('userData'), safeStorage)
+    store: aiStore
   })
 
   registerImportIpc({
@@ -307,6 +309,7 @@ function createWindow(): void {
   })
 
   clearQa = bindQaWindow(mainWindow.webContents, {
+    getAiStatus: () => aiStore.status(),
     getRepos: () => database?.repos ?? null,
     getDb: () => database?.db ?? null,
     isVaultLocked: () => !vault?.unlocked,

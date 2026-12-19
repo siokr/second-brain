@@ -3,9 +3,10 @@ import type { QaLocatePayload, QaLocateResult, QaSearchPayload, QaSearchResult }
 import type { SearchRequestDeps } from './request'
 import { qaBranchOptions, collectEvidence, readEvidence, type Evidence, type QaScope } from './qa-evidence'
 import { QA_MAX_CHARS } from './qa-passage'
+import { createQaSend, type QaSendDeps } from './qa-send'
 import { watchWrites } from './semantic'
 
-type QaDeps = Pick<SearchRequestDeps, 'getDb' | 'getRepos' | 'lockEpoch' | 'isVaultLocked'>
+type QaDeps = Pick<SearchRequestDeps, 'getDb' | 'getRepos' | 'lockEpoch' | 'isVaultLocked'> & QaSendDeps
 
 interface Request {
   id: string
@@ -28,7 +29,10 @@ export function createQaSession(deps: QaDeps) {
   let roleId = ''
   let active: Request | null = null
 
+  const send = createQaSend(deps, locate)
+
   function clear(): void {
+    send.cancel()
     active = null
   }
 
@@ -101,5 +105,5 @@ export function createQaSession(deps: QaDeps) {
     }
   }
 
-  return { setRole, clear, search, locate, branches }
+  return { setRole, clear, search, locate, branches, ...send }
 }

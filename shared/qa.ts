@@ -27,3 +27,35 @@ export type QaLocateResult = QaFailure | {
   start: number
   end: number
 }
+
+/** S27A 只核对本机模拟请求。选择范围必须是本次来源中连续的原文。 */
+export const QA_SEND_IPC = {
+  PREVIEW: 'qa:preview',
+  CONFIRM: 'qa:confirm',
+  CANCEL: 'qa:cancel'
+} as const
+
+export interface QaSelection {
+  ref: string
+  text: string
+}
+export interface QaPreviewPayload {
+  requestId: string
+  question: string
+  sources: QaSelection[]
+}
+export type QaSendFailure = { ok: false; code: 'INVALID' | 'STALE' | 'UNCONFIGURED' | 'UNAVAILABLE' }
+export type QaPreviewResult = QaSendFailure | {
+  ok: true
+  previewId: string
+  question: string
+  sources: QaSelection[]
+  endpoint: string
+  model: string
+}
+export type QaConfirmResult = QaSendFailure | { ok: true; simulated: true }
+export interface QaSendBridge {
+  qaPreview(payload: QaPreviewPayload): Promise<QaPreviewResult>
+  qaConfirm(previewId: string): Promise<QaConfirmResult>
+  qaCancel(): void
+}

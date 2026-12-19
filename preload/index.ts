@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import { QA_SEND_IPC } from '../shared/qa'
 import { IPC, type BridgeApi } from '../shared/ipc'
 
 /**
@@ -84,6 +85,9 @@ const bridge: BridgeApi = {
   backupRestorePickParent: (selectionToken) => ipcRenderer.invoke(IPC.BACKUP_RESTORE_PICK_PARENT, selectionToken),
   backupRestoreRun: (input) => ipcRenderer.invoke(IPC.BACKUP_RESTORE_RUN, input),
 
+  qaPreview: payload => ipcRenderer.invoke(QA_SEND_IPC.PREVIEW, payload),
+  qaConfirm: previewId => ipcRenderer.invoke(QA_SEND_IPC.CONFIRM, previewId),
+  qaCancel: () => ipcRenderer.send(QA_SEND_IPC.CANCEL),
   qaBranches: () => ipcRenderer.invoke(IPC.QA_BRANCHES),
   qaRole: (roleId) => ipcRenderer.send(IPC.QA_ROLE, roleId),
   qaSearch: (payload) => ipcRenderer.invoke(IPC.QA_SEARCH, payload),

@@ -3,6 +3,7 @@
  * 只做一件事：把 messages 发出去、把 content 拿回来。
  * key 只在内存里出现，不进日志、不进错误信息。
  */
+import { chatEndpoint } from './endpoint'
 import type { AiConfig } from '../../shared/ai'
 
 export interface ChatMessage {
@@ -23,7 +24,7 @@ export function createChatClient(
 ): ChatClient {
   return {
     async complete(messages: ChatMessage[]): Promise<string> {
-      const url = `${config.baseUrl.replace(/\/+$/, '')}/chat/completions`
+      const url = chatEndpoint(config.baseUrl)
       let response: Response
       try {
         response = await fetchImpl(url, {

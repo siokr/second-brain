@@ -283,10 +283,10 @@ export interface VisibleList<T> { items: T[]; hasLocked: boolean }
 import type { BranchImpact } from './branch-ipc'
 export type { BranchImpact }
 
-import type { QaSearchPayload, QaSearchResult, QaLocatePayload, QaLocateResult } from './qa'
+import type { QaSendBridge, QaSearchPayload, QaSearchResult, QaLocatePayload, QaLocateResult } from './qa'
 
 /** preload 通过 contextBridge 暴露给渲染进程的全部能力。 */
-export interface BridgeApi {
+export interface BridgeApi extends QaSendBridge {
   qaRole(roleId: string): void
   qaBranches(): Promise<{ value: string; label: string }[]>
   qaSearch(payload: QaSearchPayload): Promise<QaSearchResult>

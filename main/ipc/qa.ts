@@ -1,4 +1,5 @@
 import type { WebContents } from 'electron'
+import { QA_SEND_IPC } from '../../shared/qa'
 import { IPC } from '../../shared/ipc'
 import { createQaSession } from '../search/qa'
 
@@ -17,6 +18,13 @@ export function bindQaWindow(contents: WebContents, deps: Parameters<typeof crea
   })
   contents.ipc.on(IPC.QA_CLEAR, (event) => {
     if (event.senderFrame === contents.mainFrame) clear()
+  })
+  contents.ipc.handle(QA_SEND_IPC.PREVIEW, (event, payload) =>
+    event.senderFrame === contents.mainFrame ? session.preview(payload) : { ok: false, code: 'UNAVAILABLE' })
+  contents.ipc.handle(QA_SEND_IPC.CONFIRM, (event, previewId) =>
+    event.senderFrame === contents.mainFrame ? session.confirm(previewId) : { ok: false, code: 'UNAVAILABLE' })
+  contents.ipc.on(QA_SEND_IPC.CANCEL, event => {
+    if (event.senderFrame === contents.mainFrame) session.cancel()
   })
   contents.ipc.handle(IPC.QA_BRANCHES, event =>
     event.senderFrame === contents.mainFrame ? session.branches() : [])

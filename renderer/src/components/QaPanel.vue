@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import type { QaLocateResult, QaSearchResult } from '@shared/qa'
 import SelectField, { type SelectOption } from './SelectField.vue'
+import QaSendPanel from './QaSendPanel.vue'
 
 const props = defineProps<{ activeRoleId: string; vaultLocked: boolean }>()
 const branches = shallowRef<SelectOption[]>([])
@@ -18,6 +19,13 @@ const locked = ref(true)
 const loading = ref(false)
 const working = ref(false)
 const error = ref('')
+const preparing = ref(false)
+const prepareButton = ref<HTMLButtonElement>()
+
+function backToEvidence(): void {
+  preparing.value = false
+  void nextTick(() => prepareButton.value?.focus())
+}
 
 // 角色、锁定与数据变化使整张选区失效。输入变化只作废当前请求。
 let scopeEpoch = 0
@@ -26,6 +34,7 @@ function clearEvidence(): void {
   const hasRequest = working.value || result.value !== null
   requestEpoch++
   working.value = false
+  preparing.value = false
   result.value = null
   preview.value = null
   error.value = ''
@@ -137,6 +146,14 @@ function closePreview(): void {
       <h4>{{ preview.title || '（无标题）' }}</h4>
       <div class="original">{{ preview.bodyMd.slice(0, preview.start) }}<mark ref="highlight" tabindex="-1" data-test="qa-highlight">{{ preview.bodyMd.slice(preview.start, preview.end) }}</mark>{{ preview.bodyMd.slice(preview.end) }}</div>
     </article>
+    <QaSendPanel
+      v-else-if="preparing && result"
+      :request-id="result.requestId"
+      :question="question.trim()"
+      :candidates="result.candidates"
+      @cancel="backToEvidence"
+      @stale="refresh(true)"
+    />
     <template v-else-if="branches.length">
       <div class="field">
         <div class="row">
@@ -168,6 +185,15 @@ function closePreview(): void {
           <p data-test="qa-snippet">{{ item.text }}</p>
           <span v-if="item.truncated" class="note" data-test="qa-truncated">长段落已截断</span>
         </article>
+        <button
+          v-if="result.candidates.length && question.trim()"
+          ref="prepareButton"
+          type="button"
+          class="btn-ghost"
+          data-test="qa-prepare"
+          :disabled="working"
+          @click="preparing = true"
+        >选择片段并预览发送内容</button>
       </div>
     </template>
     <p v-else-if="!error" role="status">当前角色没有可用于问答的普通分支。</p>

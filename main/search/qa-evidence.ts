@@ -20,6 +20,7 @@ export interface Evidence extends Passage {
 
 const PAGE_SIZE = 200
 const MAX_SOURCES = 3
+export { MAX_SOURCES }
 
 function ordinary(level: SecurityLevel): boolean {
   return SECURITY_LEVELS.includes(level) && !isSensitiveLevel(level)
