@@ -120,6 +120,7 @@ async function verify(): Promise<void> {
     invalidated('ROLE_SWITCH', () => { qa.setRole(other); qa.setRole(current) })
     invalidated('LOCK', () => { locked = true })
     check(empty(qa.search(params)), 'LOCK_SEARCH')
+    check(qa.branches().length === 0, 'BRANCH_LOCK')
     locked = false
     invalidated('RELOCK', () => { epoch++ })
     const otherApp = openAppDatabase(':memory:')
@@ -155,6 +156,9 @@ async function verify(): Promise<void> {
     const parentChange = (sql: string) => db.prepare('UPDATE branch SET ' + sql + ' WHERE id=:id').run({ id: parent })
     parentChange("security='encrypted'")
     check(empty(qa.search({ query: '祖先测试', branchIds: [leaf] })), 'ANCESTOR')
+    const choices = qa.branches()
+    check(choices.some(b => b.value === child && b.label === '工作 / 阅读器 / 子分支') &&
+      !choices.some(b => [leaf, parent, foreign, encrypted].includes(b.value)), 'BRANCH_OPTIONS')
     parentChange("security='public', security_override='strict'")
     check(empty(qa.search({ query: '祖先测试', branchIds: [leaf] })), 'OVERRIDE')
     parentChange('security_override=NULL')

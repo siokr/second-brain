@@ -84,10 +84,16 @@ const bridge: BridgeApi = {
   backupRestorePickParent: (selectionToken) => ipcRenderer.invoke(IPC.BACKUP_RESTORE_PICK_PARENT, selectionToken),
   backupRestoreRun: (input) => ipcRenderer.invoke(IPC.BACKUP_RESTORE_RUN, input),
 
+  qaBranches: () => ipcRenderer.invoke(IPC.QA_BRANCHES),
   qaRole: (roleId) => ipcRenderer.send(IPC.QA_ROLE, roleId),
   qaSearch: (payload) => ipcRenderer.invoke(IPC.QA_SEARCH, payload),
   qaLocate: (payload) => ipcRenderer.invoke(IPC.QA_LOCATE, payload),
   qaClear: () => ipcRenderer.send(IPC.QA_CLEAR),
+  onQaInvalidated: (callback) => {
+    const notify = () => callback()
+    ipcRenderer.on(IPC.QA_INVALIDATED, notify)
+    return () => { ipcRenderer.removeListener(IPC.QA_INVALIDATED, notify) }
+  },
   searchRun: (payload) => ipcRenderer.invoke(IPC.SEARCH_RUN, payload),
 
   statsQuery: () => ipcRenderer.invoke(IPC.STATS_QUERY),

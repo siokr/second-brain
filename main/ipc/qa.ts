@@ -18,9 +18,15 @@ export function bindQaWindow(contents: WebContents, deps: Parameters<typeof crea
   contents.ipc.on(IPC.QA_CLEAR, (event) => {
     if (event.senderFrame === contents.mainFrame) clear()
   })
+  contents.ipc.handle(IPC.QA_BRANCHES, event =>
+    event.senderFrame === contents.mainFrame ? session.branches() : [])
   contents.ipc.handle(IPC.QA_SEARCH, (event, payload) =>
     event.senderFrame === contents.mainFrame ? session.search(payload) : { ok: false, code: 'UNAVAILABLE' })
   contents.ipc.handle(IPC.QA_LOCATE, (event, payload) =>
     event.senderFrame === contents.mainFrame ? session.locate(payload) : { ok: false, code: 'UNAVAILABLE' })
-  return clear
+  // 只有主进程的锁库和数据变更需要通知界面。用户主动清空时不回送事件。
+  return () => {
+    clear()
+    if (!contents.isDestroyed()) contents.send(IPC.QA_INVALIDATED)
+  }
 }

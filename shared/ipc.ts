@@ -121,9 +121,11 @@ export const IPC = {
 
   SEARCH_RUN: 'search:run',
   QA_ROLE: 'qa:role',
+  QA_BRANCHES: 'qa:branches',
   QA_SEARCH: 'qa:search',
   QA_LOCATE: 'qa:locate',
   QA_CLEAR: 'qa:clear',
+  QA_INVALIDATED: 'qa:invalidated',
 
   /* 统计（S23C） */
   STATS_QUERY: 'stats:query',
@@ -286,9 +288,11 @@ import type { QaSearchPayload, QaSearchResult, QaLocatePayload, QaLocateResult }
 /** preload 通过 contextBridge 暴露给渲染进程的全部能力。 */
 export interface BridgeApi {
   qaRole(roleId: string): void
+  qaBranches(): Promise<{ value: string; label: string }[]>
   qaSearch(payload: QaSearchPayload): Promise<QaSearchResult>
   qaLocate(payload: QaLocatePayload): Promise<QaLocateResult>
   qaClear(): void
+  onQaInvalidated(callback: () => void): () => void
   getAppInfo(): Promise<AppInfo>
 
   listRoles(): Promise<Role[]>

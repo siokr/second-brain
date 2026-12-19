@@ -8,6 +8,8 @@ import VaultPanel from './VaultPanel.vue'
 defineProps<{
   /** 只允许这三个值：其它导航项由 App.vue 自己渲染 */
   nav: NavKey
+  activeRoleId: string
+  vaultLocked: boolean
 }>()
 
 const emit = defineEmits<{
@@ -20,7 +22,7 @@ const emit = defineEmits<{
   <div class="panel-body">
     <template v-if="nav === 'search'">
       <div class="panel-head"><span class="label">搜索</span></div>
-      <SearchPanel @open-entry="(entryId: string, branchId: string) => emit('open-entry', entryId, branchId)" />
+      <SearchPanel :active-role-id :vault-locked @open-entry="(entryId: string, branchId: string) => emit('open-entry', entryId, branchId)" />
     </template>
 
     <template v-else-if="nav === 'export'">

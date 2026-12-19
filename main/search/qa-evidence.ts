@@ -1,7 +1,7 @@
 import type { Branch, Entry, SecurityLevel } from '../../shared/domain'
 import { SECURITY_LEVELS, isSensitiveLevel } from '../../shared/domain'
 import type { Repositories } from '../repos'
-import { isSealed } from './index'
+import { buildPaths, isSealed } from './index'
 import { firstPassage, type Passage } from './qa-passage'
 
 export interface QaScope {
@@ -41,6 +41,17 @@ function inScope(branch: Branch, branches: Map<string, Branch>, scope: QaScope):
     current = branches.get(current.parentId)
   }
   return false // 祖先缺失或跨角色
+}
+
+/** 展示路径前先排除整条不可用的祖先链，包括损坏的环。 */
+export function qaBranchOptions(repos: Repositories, roleId: string) {
+  const role = repos.roles.list().find(item => item.id === roleId)
+  if (!role) return []
+  const rows = repos.branches.listByRole(roleId)
+  const branches = new Map(rows.map(branch => [branch.id, branch]))
+  const scope = { roleId, roots: new Set(branches.keys()), includeDescendants: false }
+  const visible = rows.filter(branch => inScope(branch, branches, scope))
+  return Array.from(buildPaths(visible, [role]), ([value, label]) => ({ value, label }))
 }
 
 /** D56：关联角色没有独立密级。主分支决定归属，所有显式关联均须仍有效。 */

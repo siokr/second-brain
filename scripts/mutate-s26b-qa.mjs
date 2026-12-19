@@ -11,6 +11,8 @@ const session = 'qa'
 const evidence = 'qa-evidence'
 const passage = 'qa-passage'
 const edits = [
+  ['BRANCH_LOCK', session, '!roleId || !repos || !deps.getDb() || deps.isVaultLocked()', '!roleId || !repos || !deps.getDb()'],
+  ['BRANCH_OPTIONS', evidence, 'rows.filter(branch => inScope(branch, branches, scope))', 'rows'],
   // 搜索范围、隐私与输出。
   ['VISIBLE_ONLY', evidence, 'entry.roleIds.every(id => roles.has(id))', 'true'],
   ['VISIBLE_ONLY', evidence, 'return selected;', 'return true;'],

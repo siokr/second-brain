@@ -732,10 +732,9 @@ onBeforeUnmount(() => {
 
       <!-- 切换式侧栏：同时只显示一个面板（U14）。关系视图例外：它占满整行（S12） -->
       <ResizableSidebar v-if="!isGraphNav && !isStatsNav" :active-nav="activeNav">
-        <!-- 搜索 / 导出 / 保险库：三个单一面板（拆到 OtherPanels.vue） -->
         <OtherPanels
           v-if="isSearchNav || isExportNav || isVaultNav"
-          :nav="activeNav"
+          :nav="activeNav" :active-role-id :vault-locked="!vaultStatus?.unlocked"
           @open-entry="openFromSearch"
           @changed="onVaultChanged"
         />

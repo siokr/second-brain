@@ -96,6 +96,8 @@
     "verify:s24:search-ui": "tsc -p tsconfig.verify.json && npm run build && node scripts/verify-s24-search-ui.mjs",
     "mutate:s24:search-ui": "node scripts/mutate-s24-search-ui.mjs",
     "mutate:s26b:window": "tsc -p tsconfig.verify.json && npm run build && node scripts/mutate-s26b-window.mjs",
+    "verify:s26c:qa-ui": "tsc -p tsconfig.verify.json && npm run build && node scripts/verify-s26c-qa-ui.mjs",
+    "mutate:s26c:qa-ui": "tsc -p tsconfig.verify.json && npm run build && node scripts/mutate-s26c-qa-ui.mjs",
     "verify:s26b:window": "tsc -p tsconfig.verify.json && npm run build && node scripts/verify-s26b-window.mjs",
     "verify:s26b:qa": "tsc -p tsconfig.verify.json && node --disable-warning=ExperimentalWarning out/verify/scripts/verify-s26b-qa.js",
     "mutate:s26b:qa": "tsc -p tsconfig.verify.json && node scripts/mutate-s26b-qa.mjs",

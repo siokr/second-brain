@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { QaLocatePayload, QaLocateResult, QaSearchPayload, QaSearchResult } from '../../shared/qa'
 import type { SearchRequestDeps } from './request'
-import { collectEvidence, readEvidence, type Evidence, type QaScope } from './qa-evidence'
+import { qaBranchOptions, collectEvidence, readEvidence, type Evidence, type QaScope } from './qa-evidence'
 import { QA_MAX_CHARS } from './qa-passage'
 import { watchWrites } from './semantic'
 
@@ -91,5 +91,15 @@ export function createQaSession(deps: QaDeps) {
     return { ok: false, code: 'STALE' }
   }
 
-  return { setRole, clear, search, locate }
+  function branches() {
+    try {
+      const repos = deps.getRepos()
+      if (!roleId || !repos || !deps.getDb() || deps.isVaultLocked()) return []
+      return qaBranchOptions(repos, roleId)
+    } catch {
+      return []
+    }
+  }
+
+  return { setRole, clear, search, locate, branches }
 }

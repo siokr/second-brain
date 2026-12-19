@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 搜索面板（S11 关键词 + S24 本地语义）。
+ * 搜索面板（S11 关键词、S24 本地语义、S26 独立问答）。
  *
  * ## 关键：结果不完整必须显眼
  *
@@ -20,7 +20,8 @@
  * 语义命中另给相似度；切模式会清掉旧结果和旧报错，避免把上一模式的
  * 命中当成这一模式的结果。字段筛选只属于关键词模式，切走时不丢。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
+import QaPanel from './QaPanel.vue'
 import type { SearchFieldFilterPayload, SearchHitView, SearchMode } from '@shared/ipc'
 import SelectField, { type SelectOption } from './SelectField.vue'
 
@@ -33,14 +34,15 @@ const OP_OPTIONS: SelectOption[] = [
   { value: 'lt', label: '<' },
   { value: 'lte', label: '≤' }
 ]
-import NavIcon from './NavIcon.vue'
 
+defineProps<{ activeRoleId: string; vaultLocked: boolean }>()
 const emit = defineEmits<{
   (event: 'open-entry', entryId: string, branchId: string): void
 }>()
 
 /** S24：keyword = S11 旧行为（默认）；semantic = 本地嵌入相似度 */
-const mode = ref<SearchMode>('keyword')
+type PanelMode = SearchMode | 'qa'
+const mode = ref<PanelMode>('keyword')
 const query = ref('')
 const running = ref(false)
 const error = ref<string | null>(null)
@@ -78,7 +80,7 @@ const statsText = computed(() => {
 /** 数值型算子需要把输入转成数字，否则 gt/lt 永远不成立 */
 const numericOps = ['gt', 'lt', 'gte', 'lte'] as const
 
-function setMode(next: SearchMode): void {
+function setMode(next: PanelMode): void {
   if (mode.value === next) return
   mode.value = next
   /* 旧模式的报错/结果不能留到新模式里；filters 状态刻意保留 */
@@ -125,7 +127,7 @@ function removeFilter(index: number): void {
 }
 
 async function doSearch(): Promise<void> {
-  if (running.value) return
+  if (running.value || mode.value === 'qa') return
   if (!canSearch.value) {
     error.value = mode.value === 'semantic' ? '请输入要搜索的内容。' : '请输入关键词，或添加一个字段筛选条件。'
     errorHint.value = null
@@ -189,18 +191,10 @@ function scorePercent(score?: number): string {
   return typeof score === 'number' && Number.isFinite(score) ? `${Math.round(score * 100)}%` : '—'
 }
 
-onMounted(() => {
-  // 面板打开时不自动搜索：空查询没有意义
-})
 </script>
 
 <template>
   <div class="search" data-test="search-panel">
-    <div class="head">
-      <NavIcon name="search" :size="20" class="glyph" />
-      <h3>搜索</h3>
-    </div>
-
     <!-- 模式切换：分段按钮，radio 语义用 aria-pressed 表达 -->
     <div class="segmented mode-switch" role="group" aria-label="搜索模式" data-test="search-mode">
       <button
@@ -217,8 +211,17 @@ onMounted(() => {
         :disabled="running"
         @click="setMode('semantic')"
       >语义</button>
+      <button
+        type="button"
+        data-test="search-mode-qa"
+        :aria-pressed="mode === 'qa'"
+        :disabled="running"
+        @click="setMode('qa')"
+      >问答</button>
     </div>
 
+    <QaPanel v-if="mode === 'qa'" :active-role-id :vault-locked />
+    <template v-else>
     <label class="field">
       <span data-test="search-query-label">{{ mode === 'semantic' ? '语义描述' : '关键词（标题 / 正文 / 字段值）' }}</span>
       <input
@@ -302,6 +305,7 @@ onMounted(() => {
       </ul>
       <p v-else class="hint empty" data-test="search-empty">{{ result.mode === 'semantic' ? '没有找到语义相近的条目。' : '没有匹配的条目。' }}</p>
     </div>
+    </template>
   </div>
 </template>
 
@@ -316,23 +320,7 @@ onMounted(() => {
   min-width: 0;
 }
 
-.head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.head h3 {
-  margin: 0;
-  font-size: var(--fs-lg);
-  font-weight: 600;
-}
-
-.glyph {
-  color: var(--muted);
-}
-
-/* 分段开关撑满侧栏宽度，两段等宽；外观沿用全局 .segmented */
+/* 分段开关撑满侧栏宽度，等宽分配。 */
 .mode-switch {
   display: flex;
   align-self: stretch;
