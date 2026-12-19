@@ -25,6 +25,7 @@ import {
   backupBeforeQuit
 } from './backup/scheduler'
 import { registerBackupIpc } from './ipc/backup'
+import { bindQaWindow } from './ipc/qa'
 import { registerSearchIpc } from './ipc/search'
 import { createLocalEmbedder, type SemanticEmbedder } from './search/local-embedder'
 import { registerGraphIpc } from './ipc/graph'
@@ -50,6 +51,7 @@ const disableGpu = process.env['SECOND_BRAIN_DISABLE_GPU'] === '1'
 if (disableGpu) app.disableHardwareAcceleration()
 
 let mainWindow: BrowserWindow | null = null
+let clearQa: (() => void) | undefined
 let database: AppDatabase | null = null
 let databasePath = ''
 let attachmentsRoot = ''
@@ -83,7 +85,7 @@ function defaultMirrorRoot(): string {
 }
 
 /**
- * 数据变更（写操作）→ 去抖 2 秒后同步镜像。
+ * 写入后清除问答来源，镜像同步保留原有通道和 2 秒去抖。
  * 在注册 IPC 之前包一层，省得每个 handler 里手写一遍。
  */
 const WRITE_CHANNELS = new Set<string>([
@@ -107,11 +109,15 @@ const WRITE_CHANNELS = new Set<string>([
   'import:confirm'
 ])
 
-function wrapIpcForMirror(): void {
+function wrapIpcForChanges(): void {
   const raw = ipcMain.handle.bind(ipcMain)
   ipcMain.handle = ((channel: string, listener: (...args: never[]) => unknown) => {
     return raw(channel, async (event, ...args) => {
+      if (channel === IPC.VAULT_LOCK) clearQa?.()
       const result = await (listener as (...params: unknown[]) => unknown)(event, ...args)
+      if (WRITE_CHANNELS.has(channel) || channel === IPC.ENTRIES_HISTORY_RESTORE || channel === IPC.VAULT_MIGRATE) {
+        clearQa?.()
+      }
       if (WRITE_CHANNELS.has(channel)) scheduleMirrorSync()
       return result
     })
@@ -300,6 +306,13 @@ function createWindow(): void {
     }
   })
 
+  clearQa = bindQaWindow(mainWindow.webContents, {
+    getRepos: () => database?.repos ?? null,
+    getDb: () => database?.db ?? null,
+    isVaultLocked: () => !vault?.unlocked,
+    lockEpoch: () => vault?.lockEpoch ?? 0
+  })
+
   mainWindow.once('ready-to-show', () => {
     mainWindow?.show()
   })
@@ -316,6 +329,7 @@ function createWindow(): void {
   })
 
   mainWindow.on('closed', () => {
+    clearQa = undefined
     mainWindow = null
   })
 
@@ -340,7 +354,7 @@ if (!app.requestSingleInstanceLock()) {
     app.setAppUserModelId(APP_ID)
     Menu.setApplicationMenu(null)
     openDatabase()
-    wrapIpcForMirror()
+    wrapIpcForChanges()
     registerIpc()
     createWindow()
 

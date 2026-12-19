@@ -287,7 +287,7 @@ function cosine(a: Float32Array, b: Float32Array): number {
 }
 
 // total_changes 覆盖同一连接，data_version 覆盖其他连接。任意写入都保守作废旧快照。
-function watchWrites(db: Database): () => void {
+export function watchWrites(db: Database): () => void {
   const read = () => db.prepare(
     'SELECT total_changes() AS local, data_version AS external FROM pragma_data_version'
   ).get<{ local: number; external: number }>()!

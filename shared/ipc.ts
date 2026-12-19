@@ -120,6 +120,10 @@ export const IPC = {
   BACKUP_RESTORE_RUN: 'backup:restore:run',
 
   SEARCH_RUN: 'search:run',
+  QA_ROLE: 'qa:role',
+  QA_SEARCH: 'qa:search',
+  QA_LOCATE: 'qa:locate',
+  QA_CLEAR: 'qa:clear',
 
   /* 统计（S23C） */
   STATS_QUERY: 'stats:query',
@@ -277,8 +281,14 @@ export interface VisibleList<T> { items: T[]; hasLocked: boolean }
 import type { BranchImpact } from './branch-ipc'
 export type { BranchImpact }
 
+import type { QaSearchPayload, QaSearchResult, QaLocatePayload, QaLocateResult } from './qa'
+
 /** preload 通过 contextBridge 暴露给渲染进程的全部能力。 */
 export interface BridgeApi {
+  qaRole(roleId: string): void
+  qaSearch(payload: QaSearchPayload): Promise<QaSearchResult>
+  qaLocate(payload: QaLocatePayload): Promise<QaLocateResult>
+  qaClear(): void
   getAppInfo(): Promise<AppInfo>
 
   listRoles(): Promise<Role[]>

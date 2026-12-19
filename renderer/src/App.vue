@@ -240,6 +240,7 @@ async function loadEntryDetails(entryId: string): Promise<void> {
 async function selectRole(roleId: string): Promise<void> {
   if (!confirmDiscardTabs()) return
   activeRoleId.value = roleId
+  window.bridge.qaRole?.(roleId)
   activeBranchId.value = ''
   cancelCloseTab()
   resetEditorForRole()
