@@ -112,3 +112,6 @@ export interface ApplyTreeResult {
   /** 第一个建好的分支 id：界面建完直接跳过去 */
   firstBranchId: string | null
 }
+
+export type AiConnectionCode = 'ok' | 'unsupported' | 'missing' | 'unreadable' | 'auth' | 'forbidden'
+  | 'model' | 'network' | 'timeout' | 'rate' | 'service' | 'invalid' | 'busy' | 'stale'

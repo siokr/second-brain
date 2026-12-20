@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { APP_NAME } from '@shared/app-info'
 import type { AppInfo } from '@shared/app-info'
-import { DEEPSEEK_BASE, DEEPSEEK_FLASH, type AiProvider, type AiStatus, type SaveAiConfigPayload } from '@shared/ai'
+import { DEEPSEEK_BASE, DEEPSEEK_FLASH, type AiProvider, type AiConnectionCode, type AiStatus, type SaveAiConfigPayload } from '@shared/ai'
 import type { MirrorStatus } from '@shared/ipc'
 import NavIcon from './NavIcon.vue'
 import type { NavIconName } from '../lib/nav'
@@ -47,7 +47,7 @@ const ai = reactive({
   model: DEEPSEEK_FLASH,
   apiKey: ''
 })
-const keySavedHint = ref(false)
+const savePending = ref(false)
 
 /* 外观设置是全局的（useUiScale 里是模块级状态），设置面板只是一处入口 */
 const { fontPx, iconPx, setFont, setIcon, reset: resetUiScale } = useUiScale()
@@ -95,10 +95,59 @@ watch(
     ai.baseUrl = status.baseUrl
     ai.model = status.model
     ai.apiKey = ''
-    keySavedHint.value = false
+    savePending.value = false
   },
   { immediate: true }
 )
+
+const connectionText: Record<AiConnectionCode, string> = {
+  ok: '连接成功，密钥有效，已找到当前模型。',
+  auth: '密钥验证失败，请重新填写 API key 并保存。',
+  forbidden: '服务拒绝访问，请检查账户权限。',
+  model: '密钥验证通过，但模型列表中没有当前模型，请核对名称。',
+  network: '无法连接 DeepSeek，请检查网络后重试。',
+  timeout: '连接超时，请稍后重试。',
+  rate: '请求过于频繁，请稍后重试。',
+  service: '服务暂时不可用，请稍后重试。',
+  invalid: '无法识别模型列表，请稍后重试。',
+  busy: '上次测试尚未结束，请稍后再试。',
+  stale: '配置已变化，请重新测试。',
+  missing: '请先填写并保存 API key。',
+  unreadable: '无法读取本机密钥，请检查安全存储或重新保存密钥。',
+  unsupported: '目前仅支持测试 DeepSeek 官方接口。'
+}
+const checking = ref(false)
+const connection = ref<AiConnectionCode | null>(null)
+const testHint = computed(() => {
+  const saved = props.aiStatus
+  if (!saved || props.aiBusy) return '正在读取或保存配置…'
+  if (savePending.value || ai.apiKey || ai.model !== saved.model || ai.baseUrl !== saved.baseUrl ||
+      ai.provider !== saved.provider) return '请先保存更改，再测试连接。'
+  if (saved.provider !== 'deepseek') return connectionText.unsupported
+  if (!saved.encryptionAvailable) return connectionText.unreadable
+  if (!saved.keyConfigured) return connectionText.missing
+  return ''
+})
+let version = 0
+watch([ai, activeCat, () => props.open, () => props.aiStatus, () => props.aiBusy], () => {
+  version++
+  connection.value = null
+}, { flush: 'sync' })
+
+async function checkConnection(): Promise<void> {
+  if (checking.value || testHint.value) return
+  const ticket = version
+  checking.value = true
+  connection.value = null
+  try {
+    const code = await window.bridge.testAiConnection()
+    if (ticket === version) connection.value = code
+  } catch {
+    if (ticket === version) connection.value = 'service'
+  } finally {
+    checking.value = false
+  }
+}
 
 function submit(): void {
   emit('save-ai', {
@@ -108,7 +157,7 @@ function submit(): void {
     apiKey: ai.apiKey.trim() || undefined
   })
   ai.apiKey = ''
-  keySavedHint.value = true
+  savePending.value = true
 }
 </script>
 
@@ -226,15 +275,13 @@ function submit(): void {
             </label>
             <div class="ai-actions">
               <button type="button" class="btn-primary mini" :disabled="aiBusy" @click="submit">保存</button>
-              <span class="note">
-                {{
-                  aiStatus?.encryptionAvailable === false
-                    ? '本机安全存储不可用，无法保存 key'
-                    : aiStatus?.keyConfigured
-                      ? 'key 已加密保存在本地'
-                      : 'key 只存在本机加密配置里，不进数据库、不进日志'
-                }}
-              </span>
+              <button type="button" class="ctl-btn mini" data-test="ai-test" :disabled="checking || !!testHint" @click="checkConnection">
+                {{ checking ? '测试中…' : '测试连接' }}
+              </button>
+              <span class="note">仅查询模型列表，不发送笔记。</span>
+            </div>
+            <div class="note" data-test="ai-test-result" role="status" :class="{ ok: connection === 'ok' }">
+              {{ testHint || (checking ? '正在连接 DeepSeek…' : connection ? connectionText[connection] : '密钥已加密保存在本机。') }}
             </div>
           </template>
 

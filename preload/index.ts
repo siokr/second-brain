@@ -46,6 +46,7 @@ const bridge: BridgeApi = {
 
   touchVisit: (target, id) => ipcRenderer.invoke(IPC.WEIGHTS_TOUCH, target, id),
 
+  testAiConnection: () => ipcRenderer.invoke(IPC.AI_TEST_CONNECTION),
   aiStatus: () => ipcRenderer.invoke(IPC.AI_STATUS),
   saveAiConfig: (payload) => ipcRenderer.invoke(IPC.AI_SAVE_CONFIG, payload),
   aiExtract: (payload) => ipcRenderer.invoke(IPC.AI_EXTRACT, payload),

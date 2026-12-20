@@ -1,12 +1,4 @@
-/**
- * 主进程 ↔ 渲染进程的数据通道。
- *
- * 规矩（沿袭 S0 的安全基线）：
- * - 一个方法一个通道，通道名集中在这里登记；
- * - preload 只暴露具体函数，不透传 ipcRenderer；
- * - 载荷类型两端共用，写错了在编译期就报；
- * - 过桥的参数必须是普通值（D29）：Vue 的 reactive/ref 先拷贝再传。
- */
+/** 主进程与渲染进程按方法注册专用通道，preload 不暴露 ipcRenderer。参数只传普通值（D29）。 */
 import type {
   Attachment,
   Branch,
@@ -22,6 +14,7 @@ import type {
 import type { AppInfo } from './app-info'
 import type {
   AiStatus,
+  AiConnectionCode,
   ApplyPayload,
   ApplyTreePayload,
   ApplyTreeResult,
@@ -80,6 +73,7 @@ export const IPC = {
   REFS_SET_WEIGHT: 'data:refs:set-weight',
   REFS_REMOVE: 'data:refs:remove',
 
+  AI_TEST_CONNECTION: 'ai:test-connection',
   AI_STATUS: 'ai:status',
   AI_SAVE_CONFIG: 'ai:save-config',
   AI_EXTRACT: 'ai:extract',
@@ -335,6 +329,7 @@ export interface BridgeApi extends QaSendBridge {
 
   touchVisit(target: WeightTarget, id: string): Promise<void>
 
+  testAiConnection(): Promise<AiConnectionCode>
   aiStatus(): Promise<AiStatus>
   saveAiConfig(payload: SaveAiConfigPayload): Promise<AiStatus>
   aiExtract(payload: ExtractPayload): Promise<ExtractResult>

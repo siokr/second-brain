@@ -5,6 +5,7 @@
  * 1. 敏感分支（encrypted / strict）不发起云端调用；
  * 2. 提取结果只返回草稿，入库必须再走一次 AI_APPLY（用户点确认）。
  */
+import { createConnectionTest } from '../ai/connection'
 import { ipcMain } from 'electron'
 import { IPC } from '../../shared/ipc'
 import type { AiConfig } from '../../shared/ai'
@@ -42,18 +43,22 @@ export function registerAiIpc(options: AiIpcOptions): void {
     return current
   }
 
+  const connection = createConnectionTest(store)
+  ipcMain.handle(IPC.AI_TEST_CONNECTION, event =>
+    event.senderFrame === event.sender.mainFrame ? connection.test() : 'unsupported')
   ipcMain.handle(IPC.AI_STATUS, () => store.status())
 
   ipcMain.handle(IPC.AI_SAVE_CONFIG, (_event, payload: SaveAiConfigPayload) => {
     if (payload?.apiKey !== undefined && typeof payload.apiKey !== 'string') {
       throw new Error('apiKey 必须是字符串')
     }
+    connection.invalidate()
     return store.save({
       provider: payload?.provider,
       baseUrl: payload?.baseUrl,
       model: payload?.model,
       apiKey: payload?.apiKey?.trim() || undefined
-    })
+    }).finally(connection.invalidate)
   })
 
   ipcMain.handle(IPC.AI_EXTRACT, async (_event, payload: ExtractPayload): Promise<ExtractResult> => {
