@@ -96,6 +96,7 @@
     "verify:s24:search-ui": "tsc -p tsconfig.verify.json && npm run build && node scripts/verify-s24-search-ui.mjs",
     "mutate:s24:search-ui": "node scripts/mutate-s24-search-ui.mjs",
     "mutate:s26b:window": "npm run qa:build && node scripts/mutate-s26b-window.mjs",
+    "verify:s28": "node scripts/verify-s28.mjs",
     "qa:build": "tsc -p tsconfig.verify.json && npm run build",
     "verify:s27d": "npm run qa:build && node scripts/verify-s27d.mjs",
     "mutate:s27d": "npm run qa:build && node scripts/mutate-s27d.mjs",
