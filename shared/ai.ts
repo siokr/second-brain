@@ -4,6 +4,9 @@
  */
 import type { FieldValue, SecurityLevel, TemplateField } from './domain'
 
+export const DEEPSEEK_FLASH = 'deepseek-flash'
+export const DEEPSEEK_BASE = 'https://api.deepseek.com'
+
 export type AiProvider = 'deepseek' | 'openai'
 
 export interface AiConfig {

@@ -2,7 +2,7 @@
 import { reactive, ref, watch } from 'vue'
 import { APP_NAME } from '@shared/app-info'
 import type { AppInfo } from '@shared/app-info'
-import type { AiProvider, AiStatus, SaveAiConfigPayload } from '@shared/ai'
+import { DEEPSEEK_BASE, DEEPSEEK_FLASH, type AiProvider, type AiStatus, type SaveAiConfigPayload } from '@shared/ai'
 import type { MirrorStatus } from '@shared/ipc'
 import NavIcon from './NavIcon.vue'
 import type { NavIconName } from '../lib/nav'
@@ -43,8 +43,8 @@ const emit = defineEmits<{
 
 const ai = reactive({
   provider: 'deepseek' as AiProvider,
-  baseUrl: 'https://api.deepseek.com',
-  model: 'deepseek-chat',
+  baseUrl: DEEPSEEK_BASE,
+  model: DEEPSEEK_FLASH,
   apiKey: ''
 })
 const keySavedHint = ref(false)
@@ -208,12 +208,12 @@ function submit(): void {
               </label>
               <label class="ai-field grow">
                 <span>模型</span>
-                <input v-model="ai.model" placeholder="deepseek-chat" />
+                <input v-model="ai.model" :placeholder="DEEPSEEK_FLASH" />
               </label>
             </div>
             <label class="ai-field">
               <span>接口地址</span>
-              <input v-model="ai.baseUrl" placeholder="https://api.deepseek.com" />
+              <input v-model="ai.baseUrl" :placeholder="DEEPSEEK_BASE" />
             </label>
             <label class="ai-field">
               <span>API key</span>

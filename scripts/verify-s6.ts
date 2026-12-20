@@ -190,7 +190,7 @@ async function main(): Promise<void> {
   const before = await store.status()
   equal(before.keyConfigured, false, '初始没有 key')
   equal(before.provider, 'deepseek', '默认 provider 是 DeepSeek')
-  equal(before.model, 'deepseek-chat', '默认模型是 deepseek-chat')
+  equal(before.model, 'deepseek-flash', '默认模型是 deepseek-flash')
 
   await store.save({ apiKey: 'sk-test-123456' })
   const after = await store.status()

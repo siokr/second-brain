@@ -205,7 +205,7 @@ function registerIpc(): void {
 
   registerImportIpc({
     getRepos: () => database?.repos ?? null,
-    store: new AiConfigStore(app.getPath('userData'), safeStorage),
+    store: aiStore,
     jobStore: createImportStore(join(app.getPath('userData'), 'import-job.json')),
     attachmentsRoot
   })

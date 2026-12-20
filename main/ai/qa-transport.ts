@@ -1,3 +1,4 @@
+import { flashOptions } from './endpoint'
 import type { QaAnswer } from '../../shared/qa'
 import type { QaSimulation } from '../search/qa-send'
 import type { FetchLike } from './client'
@@ -75,6 +76,7 @@ export async function requestQa(
       signal: controller.signal,
       body: JSON.stringify({
         model: input.model,
+        ...flashOptions(input.endpoint, input.model, 'qa'),
         messages: [
           { role: 'system', content: INSTRUCTIONS },
           { role: 'user', content: JSON.stringify({ question: input.question, sources }) }

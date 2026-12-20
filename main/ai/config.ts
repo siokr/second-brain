@@ -7,18 +7,25 @@
  */
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import type { AiConfig, AiProvider, AiStatus } from '../../shared/ai'
+import { chatEndpoint, isDeepSeekEndpoint } from './endpoint'
+import { DEEPSEEK_BASE, DEEPSEEK_FLASH, type AiConfig, type AiProvider, type AiStatus } from '../../shared/ai'
 
 export const DEFAULT_CONFIG: AiConfig = {
   provider: 'deepseek',
-  baseUrl: 'https://api.deepseek.com',
-  model: 'deepseek-chat'
+  baseUrl: DEEPSEEK_BASE,
+  model: DEEPSEEK_FLASH
 }
 
 interface StoredConfig extends AiConfig {
   /** base64(safeStorage.encryptString(key)) */
   keyCipher?: string
   updatedAt?: number
+}
+
+function migrateModel(config: StoredConfig): StoredConfig {
+  if (config.provider === 'deepseek' && config.model === 'deepseek-chat' &&
+      isDeepSeekEndpoint(chatEndpoint(config.baseUrl))) return { ...config, model: DEEPSEEK_FLASH }
+  return config
 }
 
 export interface SafeStorageLike {
@@ -42,13 +49,13 @@ export class AiConfigStore {
     try {
       const raw = await readFile(this.file, 'utf8')
       const parsed = JSON.parse(raw) as Partial<StoredConfig>
-      this.cache = {
+      this.cache = migrateModel({
         provider: parsed.provider === 'openai' ? 'openai' : 'deepseek',
         baseUrl: typeof parsed.baseUrl === 'string' ? parsed.baseUrl : DEFAULT_CONFIG.baseUrl,
         model: typeof parsed.model === 'string' ? parsed.model : DEFAULT_CONFIG.model,
         ...(typeof parsed.keyCipher === 'string' ? { keyCipher: parsed.keyCipher } : {}),
         ...(typeof parsed.updatedAt === 'number' ? { updatedAt: parsed.updatedAt } : {})
-      }
+      })
     } catch {
       this.cache = { ...DEFAULT_CONFIG }
     }
@@ -78,13 +85,13 @@ export class AiConfigStore {
       keyCipher = this.safeStorage.encryptString(payload.apiKey).toString('base64')
     }
 
-    const next: StoredConfig = {
+    const next = migrateModel({
       provider: (payload.provider ?? current.provider) as AiProvider,
       baseUrl: (payload.baseUrl ?? current.baseUrl).trim() || DEFAULT_CONFIG.baseUrl,
       model: (payload.model ?? current.model).trim() || DEFAULT_CONFIG.model,
       ...(keyCipher ? { keyCipher } : {}),
       updatedAt: Date.now()
-    }
+    })
 
     await mkdir(dirname(this.file), { recursive: true })
     await writeFile(this.file, `${JSON.stringify(next, null, 2)}\n`, 'utf8')

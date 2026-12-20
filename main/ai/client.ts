@@ -3,7 +3,7 @@
  * 只做一件事：把 messages 发出去、把 content 拿回来。
  * key 只在内存里出现，不进日志、不进错误信息。
  */
-import { chatEndpoint } from './endpoint'
+import { chatEndpoint, flashOptions } from './endpoint'
 import type { AiConfig } from '../../shared/ai'
 
 export interface ChatMessage {
@@ -35,6 +35,7 @@ export function createChatClient(
           },
           body: JSON.stringify({
             model: config.model,
+            ...flashOptions(url, config.model, 'draft'),
             messages,
             temperature: 0.2,
             response_format: { type: 'json_object' }
@@ -52,8 +53,9 @@ export function createChatClient(
       }
 
       const data = (await response.json()) as {
-        choices?: { message?: { content?: string } }[]
+        choices?: { finish_reason?: string; message?: { content?: string } }[]
       }
+      if (data.choices?.[0]?.finish_reason === 'length') throw new Error('AI 输出达到长度上限，请缩短内容后重试')
       const content = data.choices?.[0]?.message?.content
       if (typeof content !== 'string' || content.trim() === '') {
         throw new Error('AI 返回内容为空')

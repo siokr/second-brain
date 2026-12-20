@@ -11,7 +11,7 @@ if (!process.argv.includes('--compiled')) execFileSync(process.execPath,[require
 const { openAppDatabase } = require('../out/verify/main/db')
 const { createQaSession } = require('../out/verify/main/search/qa')
 const check = (condition,label) => assert.ok(condition,'CHECK_S29A_' + label)
-const target = {provider:'openai',baseUrl:'https://demo.invalid/v1',model:'offline-demo',
+const target = {provider:'deepseek',baseUrl:'https://api.deepseek.com',model:'deepseek-flash',
   keyConfigured:true,encryptionAvailable:true}
 // 清单和固定指令复核后冻结。更改任一内容须重新审核待发送材料。
 const digest = text => createHash('sha256').update(text).digest('hex')
@@ -59,7 +59,7 @@ async function exercise(row) {
     const [system] = body.messages
     check(digest(system.content) === promptHash,'PROMPT')
     check(url === preview.endpoint && same(body,{
-      model:preview.model, temperature:0.2, stream:false, response_format:{type:'json_object'},
+      model:preview.model, thinking:{type:'disabled'}, max_tokens:1024, temperature:0.2, stream:false, response_format:{type:'json_object'},
       messages:[{role:'system',content:system.content},{role:'user',content:JSON.stringify(request)}]
     }),'PAYLOAD')
     check(result.ok && !result.simulated && same(result.answer,expected),'RESPONSE')

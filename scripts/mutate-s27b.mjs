@@ -67,7 +67,7 @@ function run(expected) {
   const result = spawnSync(process.execPath, [join(copy, exe)], { encoding: 'utf8', timeout: 10000, windowsHide: true })
   if (result.error) throw result.error
   if (!expected) {
-    assert.equal(result.status, 0)
+    assert.equal(result.status, 0, result.stderr.slice(0,500))
     assert.match(result.stdout, /PASS S27B:/)
     console.log(result.stdout.trim())
     return
@@ -79,9 +79,9 @@ function run(expected) {
 }
 
 try {
-  for (const dir of ['main/ai', 'scripts']) mkdirSync(join(copy, dir), { recursive: true })
+  for (const dir of ['main/ai', 'scripts', 'shared']) mkdirSync(join(copy, dir), { recursive: true })
   const modules = [['main/ai/qa-answer.js', answer], ['main/ai/qa-transport.js', wire]]
-  for (const path of [exe, ...modules.map(([file]) => file)]) {
+  for (const path of [exe, 'main/ai/endpoint.js', 'shared/ai.js', ...modules.map(([file]) => file)]) {
     writeFileSync(join(copy, path), readFileSync(join('out/verify', path), 'utf8').replaceAll('\r\n', '\n'))
   }
   run()

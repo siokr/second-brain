@@ -222,7 +222,7 @@
   覆盖了这条路径，且已写进 README 的实测记录。
 
 ### D30｜S6 AI 提取：DeepSeek 默认、safeStorage 存 key、加密分支禁云、AI 可提议新建但须确认
-- **Provider**：默认 DeepSeek（`deepseek-chat`，OpenAI 兼容接口 `https://api.deepseek.com`），
+- **Provider**：默认 DeepSeek（S29A.1 起为 [`deepseek-flash`](decisions-m2-qa.md#s29a1-模型兼容与费用保护)，OpenAI 兼容接口 `https://api.deepseek.com`），
   endpoint / model / key 全部走本地配置，代码里不留死值。理由：D13 要的是便宜云端模型，
   换供应商时只改配置不改代码。
 - **Key 存放**：用 Electron 内置 `safeStorage`（Windows = DPAPI）加密后写
