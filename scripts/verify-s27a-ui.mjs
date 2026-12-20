@@ -1,3 +1,4 @@
+import { installQaMock } from './fixtures/qa-offline.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -8,6 +9,7 @@ import { question, answer, title, hidden, withQaApp } from './fixtures/s26c-qa.m
 const { J, boot, click, fill, wait, openSearch, shot, state, sleep, switchTheme, setViewport } = kit
 const mutation = process.argv[2]
 const instrument = app => {
+  installQaMock(app)
   const file = join(app, 'preload/index.js')
   let src = readFileSync(file, 'utf8')
   const anchor = 'electron.ipcRenderer.invoke(QA_SEND_IPC.CONFIRM, previewId)'
@@ -131,7 +133,7 @@ await withQaApp(async cdp => {
   await switchTheme(cdp,'neutral-dark','dark')
   await show('dark')
   await read("const el=__t('qa-confirm'); el.click(); el.click(); true")
-  await until("__t('qa-simulated')?.innerText.includes('未上传')",'DONE')
+  await until("!!__t('qa-answer')",'DONE')
   await check("document.documentElement.dataset.confirmCalls==='1' && !__t('qa-confirm')",'ONCE')
   await show('done')
   await press('qa-cancel')

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import type { QaCandidate, QaPreviewResult, QaSendFailure } from '@shared/qa'
+import type { QaCandidate, QaPreviewResult, QaDeliveryResult, QaAnswer, QaLocateResult } from '@shared/qa'
 
 const props = defineProps<{ requestId: string; question: string; candidates: QaCandidate[] }>()
 const emit = defineEmits<{ cancel: []; stale: [] }>()
@@ -13,6 +13,18 @@ const preview = shallowRef<Extract<QaPreviewResult, { ok: true }> | null>(null)
 const busy = ref(false)
 const error = ref('')
 const done = ref(false)
+const answer = shallowRef<QaAnswer | null>(null)
+const source = shallowRef<Extract<QaLocateResult, { ok: true }> | null>(null)
+const highlight = ref<HTMLElement>()
+const waiting = computed(() => busy.value && !!preview.value && !answer.value)
+const caption = computed(() => {
+  if (source.value) return '原文 · 只读'
+  if (answer.value) return '回答'
+  if (done.value) return '模拟完成'
+  if (waiting.value) return '等待回答'
+  return preview.value ? '发送预览' : '选择片段'
+})
+let returnTo: HTMLElement | null = null
 const heading = ref<HTMLElement>()
 let epoch = 0
 
@@ -26,6 +38,8 @@ onMounted(focusHeading)
 
 function discard(): void {
   epoch++
+  answer.value = null
+  source.value = null
   preview.value = null
   busy.value = false
   window.bridge.qaCancel()
@@ -39,15 +53,26 @@ function edit(): void {
   focusHeading()
 }
 
-function fail(code: QaSendFailure['code']): void {
+const errors: Record<Extract<QaDeliveryResult, { ok: false }>['code'], string> = {
+  STALE: '',
+  UNCONFIGURED: '请先在设置中配置 AI 服务、模型和 API 密钥。',
+  INVALID: '请检查问题和片段，只保留连续原文。',
+  UNAVAILABLE: '无法核对发送内容，请检查 AI 设置后重新预览。',
+  TIMEOUT: '等待回答超时。请检查网络，重新预览后再试。',
+  NETWORK: '无法连接 AI 服务。请检查网络和服务地址后重新预览。',
+  CANCELLED: '已取消等待。已发送的内容无法撤回。',
+  INVALID_RESPONSE: '回答或引用未通过校验。请核对片段后重新预览。',
+  SERVICE: 'AI 服务未接受请求。请检查模型、额度和密钥后重新预览。'
+}
+
+function fail(code: keyof typeof errors): void {
   discard()
   if (code === 'STALE') {
     emit('stale')
     return
   }
-  if (code === 'UNCONFIGURED') error.value = '请先在设置中配置 AI 服务、模型和 API 密钥。'
-  else if (code === 'INVALID') error.value = '请检查问题和片段，只保留连续原文。'
-  else error.value = '无法核对发送内容，请检查 AI 设置后重新预览。'
+  error.value = errors[code]
+  focusHeading()
 }
 
 async function review(): Promise<void> {
@@ -80,7 +105,8 @@ async function confirm(): Promise<void> {
     const response = await window.bridge.qaConfirm(preview.value.previewId)
     if (ticket !== epoch) return
     if (!response.ok) return fail(response.code)
-    preview.value = null
+    if (response.simulated) preview.value = null
+    else answer.value = response.answer
     done.value = true
     focusHeading()
   } catch {
@@ -89,17 +115,74 @@ async function confirm(): Promise<void> {
     if (ticket === epoch) busy.value = false
   }
 }
+async function locate(refId: string, event: MouseEvent): Promise<void> {
+  if (busy.value || !answer.value || source.value) return
+  const selectedSource = preview.value?.sources.find(item => item.ref === refId)
+  if (!selectedSource) return fail('STALE')
+  returnTo = event.currentTarget as HTMLElement
+  const ticket = ++epoch
+  busy.value = true
+  try {
+    const result = await window.bridge.qaLocate({ requestId: props.requestId, ref: refId })
+    if (ticket !== epoch) return
+    if (!result.ok) return fail('STALE')
+    // 只在已复核的命中区间内定位，避免跳到正文中的另一处重复文字。
+    const offset = result.bodyMd.slice(result.start, result.end).indexOf(selectedSource.text)
+    if (offset < 0) return fail('STALE')
+    const start = result.start + offset
+    source.value = { ...result, start, end: start + selectedSource.text.length }
+    await nextTick()
+    if (ticket !== epoch) return
+    highlight.value?.focus({ preventScroll: true })
+    highlight.value?.scrollIntoView({ block: 'center' })
+  } catch {
+    if (ticket === epoch) fail('STALE')
+  } finally {
+    if (ticket === epoch) busy.value = false
+  }
+}
+
+function back(): void {
+  source.value = null
+  void nextTick(() => returnTo?.focus())
+}
+
+function leave(): void {
+  if (source.value) return back()
+  discard()
+  emit('cancel')
+}
 </script>
 
 <template>
-  <section class="send" @keydown.esc.stop="emit('cancel')">
+  <section class="send" @keydown.esc.stop="leave">
     <div class="head">
-      <h4 ref="heading" tabindex="-1">{{ done ? '模拟完成' : preview ? '发送预览' : '选择片段' }}</h4>
-      <button type="button" class="btn-ghost" data-test="qa-cancel" @click="emit('cancel')">
-        {{ done ? '返回依据' : '取消' }}
+      <h4 ref="heading" tabindex="-1">{{ caption }}</h4>
+      <button v-if="source" type="button" class="btn-ghost" data-test="qa-back" @click="back">返回回答</button>
+      <button v-else type="button" class="btn-ghost" data-test="qa-cancel" @click="leave">
+        {{ done ? '返回依据' : waiting ? '取消等待' : '取消' }}
       </button>
     </div>
-    <p v-if="done" role="status" data-test="qa-simulated">已在本机模拟发送，未上传内容或生成回答。</p>
+    <article v-if="source" data-test="qa-source">
+      <h4>{{ source.title || '（无标题）' }}</h4>
+      <p class="original">{{ source.bodyMd.slice(0, source.start) }}<mark ref="highlight" tabindex="-1" data-test="qa-source-highlight">{{ source.bodyMd.slice(source.start, source.end) }}</mark>{{ source.bodyMd.slice(source.end) }}</p>
+    </article>
+    <div v-if="answer" v-show="!source" class="stack" data-test="qa-answer" aria-live="polite">
+      <p class="notice">{{ question }}</p>
+      <p v-if="answer.status === 'insufficient'" data-test="qa-insufficient">资料不足，无法根据所选片段回答这个问题。</p>
+      <template v-else>
+        <p v-for="(claim, index) in answer.claims" :key="index" data-test="qa-claim">{{ claim.text }}
+          <button
+            v-for="id in claim.refs" :key="id" type="button" class="btn-ghost citation"
+            data-test="qa-ref" :data-ref="id" :disabled="busy" :aria-label="'查看原文 ' + id.slice(1)"
+            @click="locate(id, $event)"
+          >[{{ id.slice(1) }}]</button>
+        </p>
+        <p class="notice">点击编号核对原文。AI 回答可能有误。</p>
+      </template>
+    </div>
+    <p v-else-if="waiting" role="status" data-test="qa-waiting">正在请求 AI 服务。取消等待无法撤回已发送的内容。</p>
+    <p v-else-if="done" role="status" data-test="qa-simulated">已在本机模拟发送，未上传内容或生成回答。</p>
     <div v-else-if="preview" class="stack" data-test="qa-send-preview">
       <dl>
         <dt>目标服务</dt>
@@ -112,10 +195,10 @@ async function confirm(): Promise<void> {
       <p v-for="item in preview.sources" :key="item.ref" class="passage">
         <strong>[{{ item.ref }}]</strong> <span data-test="qa-send-passage">{{ item.text }}</span>
       </p>
-      <p class="notice">问题也可能包含隐私。实际发送后无法撤回。本次仅在本机模拟，不上传。</p>
+      <p class="notice">问题也可能包含隐私。确认后将把问题和以上片段发送到云端，无法撤回，可能产生费用。</p>
       <div class="actions">
         <button class="btn-ghost" type="button" data-test="qa-revise" :disabled="busy" @click="edit">调整片段</button>
-        <button class="btn-primary" type="button" data-test="qa-confirm" :disabled="busy" @click="confirm">确认模拟发送</button>
+        <button class="btn-primary" type="button" data-test="qa-confirm" :disabled="busy" @click="confirm">确认发送到云端</button>
       </div>
     </div>
     <template v-else>
@@ -153,7 +236,10 @@ h4 { font-size: var(--fs-md); }
 .notice, dt, .adjust { color: var(--muted); font-size: var(--fs-xs); }
 dt:not(:first-child) { margin-top: 8px; }
 .passage, .choice { border-top: 1px solid var(--line); padding-top: 10px; }
-dd, .passage span { white-space: pre-wrap; }
+.original { line-height: 1.8; margin-top: 8px; }
+mark { color: var(--text); background: var(--accent-soft); font-weight: 600; }
+.citation { color: var(--accent); padding: 0 4px; font-weight: 600; vertical-align: baseline; }
+dd, .passage span, .original { white-space: pre-wrap; }
 .choice { gap: 6px; }
 label { display: flex; align-items: baseline; gap: 6px; cursor: pointer; }
 input { margin: 0; flex: none; }

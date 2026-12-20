@@ -18,7 +18,7 @@ export interface QaSimulation {
 
 export interface QaSendDeps {
   getAiStatus?: () => Promise<AiStatus>
-  /** 仅主进程能选择传输方式。S27A 窗口不注入此依赖，仍只模拟。 */
+  /** 仅主进程能选择传输方式。独立模拟验收不注入此依赖。 */
   transport?: { readApiKey: () => Promise<string>; fetchImpl?: FetchLike; timeoutMs?: number }
   simulate?: (request: QaSimulation, signal: AbortSignal) => Promise<void>
 }

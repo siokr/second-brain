@@ -174,7 +174,7 @@ function closePreview(): void {
         <span v-if="working" data-test="qa-loading">正在查找…</span>
         <span v-else>查找依据</span>
       </button>
-      <p class="note">仅查找本机普通笔记正文，不上传。</p>
+      <p class="note">本机查找，确认发送后才会上传。</p>
       <div v-if="result" aria-live="polite" class="results">
         <p v-if="!result.candidates.length" data-test="qa-empty">没有找到依据。试试更短的关键词，或换个分支。</p>
         <article v-for="(item, i) in result.candidates" :key="item.ref" data-test="qa-hit">

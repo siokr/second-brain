@@ -59,7 +59,7 @@ export type QaDeliveryResult = QaConfirmResult
   | { ok: true; simulated: false; answer: QaAnswer }
 export interface QaSendBridge {
   qaPreview(payload: QaPreviewPayload): Promise<QaPreviewResult>
-  qaConfirm(previewId: string): Promise<QaConfirmResult>
+  qaConfirm(previewId: string): Promise<QaDeliveryResult>
   qaCancel(): void
 }
 

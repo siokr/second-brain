@@ -310,6 +310,7 @@ function createWindow(): void {
 
   clearQa = bindQaWindow(mainWindow.webContents, {
     getAiStatus: () => aiStore.status(),
+    transport: { readApiKey: () => aiStore.readApiKey() },
     getRepos: () => database?.repos ?? null,
     getDb: () => database?.db ?? null,
     isVaultLocked: () => !vault?.unlocked,
