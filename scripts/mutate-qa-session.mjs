@@ -1,6 +1,7 @@
 import { mutateQaSend } from './lib/mutate-qa-send.mjs'
 
 mutateQaSend('verify-qa-session', 'DELIVERY', [
+  ['DATABASE', 'deps.getDb() !== db ||', '', 'qa'],
   ['ANSWER', 'simulated: false, answer', 'simulated: true, answer'],
   ['EXACT', 'requestQa)(body, apiKey', "requestQa)({ ...body, question: 'changed' }, apiKey"],
   ['KEY', 'if (!apiKey.trim())', 'if (false)'],

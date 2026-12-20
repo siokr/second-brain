@@ -28,10 +28,10 @@ export function mutateQaSend(script, prefix, edits) {
   }
   try {
     cpSync(join(root, 'out', 'verify'), copy, { recursive: true })
-    const file = join(copy, 'main/search/qa-send.js')
-    const original = readFileSync(file, 'utf8').replaceAll('\r\n', '\n')
     run()
-    for (const [label, anchor, replacement] of edits) {
+    for (const [label, anchor, replacement, module = 'qa-send'] of edits) {
+      const file = join(copy, 'main/search/' + module + '.js')
+      const original = readFileSync(file, 'utf8').replaceAll('\r\n', '\n')
       assert.equal(original.split(anchor).length, 2, label + ' 变异点不唯一')
       writeFileSync(file, original.replace(anchor, replacement))
       try {

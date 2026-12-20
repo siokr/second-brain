@@ -39,8 +39,9 @@ async function run() {
       const content = JSON.stringify({ status: 'answered', claims: [{ text: '8081', refs: [response === 'ok' ? 'S1' : 'S2'] }] })
       return new Response(JSON.stringify({ choices: [{ message: { content } }] }))
     }
+    let activeDb = db
     const qa = createQaSession({
-      getDb: () => db, getRepos: () => repos, isVaultLocked: () => false, lockEpoch: () => 0,
+      getDb: () => activeDb, getRepos: () => repos, isVaultLocked: () => false, lockEpoch: () => 0,
       getAiStatus: async () => ({ ...config }),
       transport: { fetchImpl, readApiKey: async () => { onKey(); return key }, timeoutMs: 100 }
     })
@@ -84,6 +85,22 @@ async function run() {
     effect = () => { repos.entries.softDelete(item.id) }
     const late = await confirm()
     check(!late.ok && late.code === 'STALE', 'DELETE')
+    const other = openAppDatabase(':memory:')
+    try {
+      repos.entries.create({ primaryBranchId: branch, title: '切库', bodyMd: '后端端口 8081。' })
+      const fresh = qa.search({ query: '端口', branchIds: [branch] })
+      assert.ok(fresh.ok)
+      const next = await qa.preview({ requestId: fresh.requestId, ...selection })
+      assert.ok(next.ok)
+      const prior = count()
+      effect = () => { activeDb = other.db }
+      const switched = await qa.confirm(next.previewId)
+      activeDb = db
+      check(!switched.ok && switched.code === 'STALE' && count() === prior + 1 &&
+        !qa.locate({ requestId: fresh.requestId, ref: 'S1' }).ok, 'DATABASE')
+    } finally {
+      other.close()
+    }
     check(network === 0, 'OFFLINE')
     console.log('PASS DELIVERY', checks, 'checks, network=0')
   } finally {
