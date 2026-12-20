@@ -46,5 +46,5 @@
 ## 后续排期
 
 - S26A 已确认并提交（`a30d933`），见 [QA-Q27 至 QA-Q34](decisions-m2-qa.md)。S26B [本地只读检索](s26-qa.md) 已通过专项 102 项、核心变异 34/34、真实窗口及桥接变异 2/2、总验收。已确认并提交（`58cc412`）。
-- 已提交 S26C（`c7d83cd`）、S27A（`8746c5d`）、S27B（`5141c1f`）、S27C（`b62a0e3`）、S27D（`2fb7fca`）、[S28](s28-evaluation.md)（`919718c`）。[S29A](s29-qa.md)（`463f1eb`）。S29A.1（`36d2914`）。S29A.2 已验收确认。
+- 已提交 S26C（`c7d83cd`）、S27A（`8746c5d`）、S27B（`5141c1f`）、S27C（`b62a0e3`）、S27D（`2fb7fca`）、[S28](s28-evaluation.md)（`919718c`）。[S29A](s29-qa.md)（`463f1eb`）。S29A.1（`36d2914`）。S29A.2（`fef05c6`）。S29B 计费待核。
 - 后续体验边界与原报告剩余项见 [`decisions-ux-s14c.md`](decisions-ux-s14c.md)。

@@ -17,7 +17,11 @@ async function mockHttp(url, init) {
   const answer = question.includes('数据库')
     ? { status: 'insufficient', claims: [] }
     : { status: 'answered', claims: [{ text: '阅读器后端端口为 8081。', refs: [sources[0].ref] }] }
-  return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(answer) } }] })
+  const usage = answer.status === 'answered' ? {
+    prompt_tokens: 143, completion_tokens: 42, total_tokens: 185,
+    prompt_cache_hit_tokens: 0, prompt_cache_miss_tokens: 143
+  } : undefined
+  return Response.json({ usage, choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(answer) } }] })
 }
 
 export function installQaMock(app) {

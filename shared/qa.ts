@@ -63,7 +63,15 @@ export interface QaSendBridge {
   qaCancel(): void
 }
 
-/** 仅携带已校验的纯文本和本次发送的编号。来源定位仍由主进程负责。 */
-export type QaAnswer =
+export interface QaUsage {
+  input: number
+  output: number
+  total: number
+  cache?: { hit: number; miss: number }
+}
+
+/** 用量只取自服务响应外层，来源定位仍由主进程负责。 */
+export type QaAnswer = { usage?: QaUsage } & (
   | { status: 'answered'; claims: { text: string; refs: string[] }[] }
   | { status: 'insufficient'; claims: [] }
+)

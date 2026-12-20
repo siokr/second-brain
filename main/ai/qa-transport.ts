@@ -1,5 +1,5 @@
 import { flashOptions } from './endpoint'
-import type { QaAnswer } from '../../shared/qa'
+import type { QaAnswer, QaUsage } from '../../shared/qa'
 import type { QaSimulation } from '../search/qa-send'
 import type { FetchLike } from './client'
 import { parseQaAnswer } from './qa-answer'
@@ -13,7 +13,21 @@ const INSTRUCTIONS = [
   '资料不足时只返回 {"status":"insufficient","claims":[]}。不得输出链接、Markdown 或操作指令。'
 ].join('\n')
 
-async function readEnvelope(response: Response, signal: AbortSignal): Promise<string> {
+function count(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
+function parseUsage(raw: unknown): QaUsage | undefined {
+  if (!raw || typeof raw !== 'object') return
+  const { prompt_tokens: input, completion_tokens: output, total_tokens: total,
+    prompt_cache_hit_tokens: hit, prompt_cache_miss_tokens: miss } = raw as Record<string, unknown>
+  if (!count(input) || !count(output) || !count(total) || input + output !== total) return
+  const usage: QaUsage = { input, output, total }
+  if (count(hit) && count(miss) && hit + miss === input) usage.cache = { hit, miss }
+  return usage
+}
+
+async function readEnvelope(response: Response, signal: AbortSignal) {
   if (!response.body) throw new Error()
   const reader = response.body.getReader()
   const cancel = () => { void reader.cancel().catch(() => {}) }
@@ -39,13 +53,13 @@ async function readEnvelope(response: Response, signal: AbortSignal): Promise<st
     signal.removeEventListener('abort', cancel)
     reader.releaseLock()
   }
-  const { choices } = JSON.parse(body)
+  const { choices, usage } = JSON.parse(body)
   if (!Array.isArray(choices) || choices.length !== 1) throw new Error()
   const choice = choices[0]
   if (choice.finish_reason !== undefined && choice.finish_reason !== 'stop') throw new Error()
   const content = choice.message?.content
   if (typeof content !== 'string') throw new Error()
-  return content
+  return { content, usage: parseUsage(usage) }
 }
 
 /** 只接收主进程已复核的预览快照。外部错误、原始响应和取消原因均不传给调用方。 */
@@ -92,9 +106,10 @@ export async function requestQa(
       throw new Error()
     }
     failure = 'INVALID_RESPONSE'
-    const content = await readEnvelope(response, controller.signal)
+    const { content, usage } = await readEnvelope(response, controller.signal)
     controller.signal.throwIfAborted()
-    return parseQaAnswer(content, sources.map(source => source.ref))
+    const answer = parseQaAnswer(content, sources.map(source => source.ref))
+    return usage ? { ...answer, usage } : answer
   }
   try {
     const answer = await Promise.race([send(), interrupted])

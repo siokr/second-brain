@@ -14,6 +14,7 @@ const busy = ref(false)
 const error = ref('')
 const done = ref(false)
 const answer = shallowRef<QaAnswer | null>(null)
+const elapsedMs = ref<number | null>(null)
 const source = shallowRef<Extract<QaLocateResult, { ok: true }> | null>(null)
 const highlight = ref<HTMLElement>()
 const waiting = computed(() => busy.value && !!preview.value && !answer.value)
@@ -39,6 +40,7 @@ onMounted(focusHeading)
 function discard(): void {
   epoch++
   answer.value = null
+  elapsedMs.value = null
   source.value = null
   preview.value = null
   busy.value = false
@@ -102,11 +104,17 @@ async function confirm(): Promise<void> {
   const ticket = ++epoch
   busy.value = true
   try {
+    const started = performance.now()
     const response = await window.bridge.qaConfirm(preview.value.previewId)
     if (ticket !== epoch) return
     if (!response.ok) return fail(response.code)
     if (response.simulated) preview.value = null
-    else answer.value = response.answer
+    else {
+      answer.value = response.answer
+      await nextTick()
+      if (ticket !== epoch) return
+      elapsedMs.value = Math.round(performance.now() - started)
+    }
     done.value = true
     focusHeading()
   } catch {
@@ -180,6 +188,15 @@ function leave(): void {
         </p>
         <p class="notice">点击编号核对原文。AI 回答可能有误。</p>
       </template>
+      <div class="notice" data-test="qa-usage">
+        <div>本次问答<span v-if="elapsedMs !== null"> · 耗时 {{ elapsedMs }} 毫秒</span></div>
+        <template v-if="answer.usage">
+          <div>合计 {{ answer.usage.total }} Token</div>
+          <div>输入 {{ answer.usage.input }} · 输出 {{ answer.usage.output }}</div>
+          <div v-if="answer.usage.cache">输入缓存命中 {{ answer.usage.cache.hit }} · 未命中 {{ answer.usage.cache.miss }}</div>
+        </template>
+        <div v-else>Token 用量未知</div>
+      </div>
     </div>
     <p v-else-if="waiting" role="status" data-test="qa-waiting">正在请求 AI 服务。取消等待无法撤回已发送的内容。</p>
     <p v-else-if="done" role="status" data-test="qa-simulated">已在本机模拟发送，未上传内容或生成回答。</p>
