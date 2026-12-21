@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { QaLocatePayload, QaLocateResult, QaSearchPayload, QaSearchResult } from '../../shared/qa'
 import type { SearchRequestDeps } from './request'
-import { qaBranchOptions, collectEvidence, readEvidence, type Evidence, type QaScope } from './qa-evidence'
+import { qaBranchOptions, corpusPassages, collectEvidence, readEvidence, type Evidence, type QaScope } from './qa-evidence'
 import { QA_MAX_CHARS } from './qa-passage'
 import { createQaSend, type QaSendDeps } from './qa-send'
 import { watchWrites } from './semantic'
@@ -27,11 +27,13 @@ function validSearch(input: QaSearchPayload): boolean {
 /** 每个工作台窗口一份。清除时释放整张来源表，旧的 S1 即使重名也不再有效。 */
 export function createQaSession(deps: QaDeps) {
   let roleId = ''
+  let generation = 0
   let active: Request | null = null
 
   const send = createQaSend(deps, locate)
 
   function clear(): void {
+    generation++
     send.cancel()
     active = null
   }
@@ -41,24 +43,45 @@ export function createQaSession(deps: QaDeps) {
     roleId = typeof id === 'string' ? id : ''
   }
 
+  function openScope(input: QaSearchPayload) {
+    const db = deps.getDb()
+    const repos = deps.getRepos()
+    if (!db || !repos || !roleId || deps.isVaultLocked()) return null
+    const epoch = deps.lockEpoch()
+    const checkWrites = watchWrites(db)
+    if (!repos.roles.get(roleId)) return null
+    const scope: QaScope = {
+      roleId, roots: new Set(input.branchIds), includeDescendants: input.includeDescendants === true
+    }
+    function check(): void {
+      if (deps.getDb() !== db || deps.getRepos() !== repos || deps.isVaultLocked() ||
+          deps.lockEpoch() !== epoch || roleId !== scope.roleId) throw new Error('问答范围已失效')
+      checkWrites()
+    }
+    return { repos, scope, check }
+  }
+
+  // 主进程内部接口，不注册 IPC。保留本次选区快照，后续异步批次还须在使用结果前调用 check。
+  function openCorpus(input: QaSearchPayload) {
+    clear()
+    if (!validSearch(input)) return null
+    const context = openScope(input)
+    if (!context) return null
+    const ticket = generation
+    const check = (): void => {
+      if (ticket !== generation) throw new Error('问答检索已取消')
+      context.check()
+    }
+    return { check, passages: corpusPassages(context.repos, context.scope, check) }
+  }
+
   function search(input: QaSearchPayload): QaSearchResult {
     clear()
     if (!validSearch(input)) return { ok: false, code: 'INVALID' }
     try {
-      const db = deps.getDb()
-      const repos = deps.getRepos()
-      if (!db || !repos || !roleId || deps.isVaultLocked()) return { ok: false, code: 'UNAVAILABLE' }
-      const epoch = deps.lockEpoch()
-      const checkWrites = watchWrites(db)
-      if (!repos.roles.get(roleId)) return { ok: false, code: 'UNAVAILABLE' }
-      const scope: QaScope = {
-        roleId, roots: new Set(input.branchIds), includeDescendants: input.includeDescendants === true
-      }
-      function check(): void {
-        if (deps.getDb() !== db || deps.getRepos() !== repos || deps.isVaultLocked() ||
-            deps.lockEpoch() !== epoch || roleId !== scope.roleId) throw new Error('问答范围已失效')
-        checkWrites()
-      }
+      const context = openScope(input)
+      if (!context) return { ok: false, code: 'UNAVAILABLE' }
+      const { repos, scope, check } = context
       const sources = new Map<string, Evidence>()
       const candidates = collectEvidence(repos, scope, input.query.trim()).map((source, index) => {
         const ref = 'S' + (index + 1)
@@ -105,5 +128,5 @@ export function createQaSession(deps: QaDeps) {
     }
   }
 
-  return { setRole, clear, search, locate, branches, ...send }
+  return { setRole, clear, search, openCorpus, locate, branches, ...send }
 }

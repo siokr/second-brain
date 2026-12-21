@@ -22,7 +22,7 @@ const edits = [
   ['OVERRIDE', evidence, '!ordinary(current.securityOverride)', 'false'],
   ['ORPHAN', evidence, 'return false; // 祖先缺失或跨角色', 'return selected;'],
   ['CYCLE', evidence, 'if (seen.has(current.id) ||', 'if (seen.has(current.id)) return selected; if ('],
-  ['FORGED', session, 'if (!validSearch(input))', 'if (!validSearch(input) && !input.authorized)'],
+  ['FORGED', session, 'if (!validSearch(input))\n            return { ok: false, code: \'INVALID\' };', 'if (!validSearch(input) && !input.authorized) return { ok: false, code: "INVALID" };'],
   ['NO_METADATA', session, 'return { ref, title:', 'return { id: source.entryId, ref, title:'],
   ['NO_COUNTS', session, 'requestId, candidates };', 'requestId, candidates, hiddenCount: 1 };'],
   // 只读、锁库、跨窗口、跨请求、陈旧引用。
@@ -49,6 +49,20 @@ const edits = [
   ['OFFSET', passage, 'block.start + line.index', 'block.start + 0'],
   ['RAW_ATTACHMENT', passage, String.raw`/attachment:|data:image\//i.test(paragraph)`, 'false'],
   ['BUDGET', passage, 'exports.QA_MAX_CHARS = 400;', 'exports.QA_MAX_CHARS = 401;'],
+  // S30B.1 在真实 SQLite 会话中逐个破坏语义正文流，不改变关键词入口。
+  ['CORPUS_BODY', evidence, 'yield { ...passage, entryId:', 'yield { ...passage, text: entry.title + passage.text, entryId:'],
+  ['CORPUS_BODY', evidence, 'for (const entry of permittedEntries(repos, scope)) {\n        for (const passage', 'for (const entry of repos.entries.listByBranch([...scope.roots][0])) {\n        for (const passage'],
+  ['CORPUS_BODY', passage, '++count < exports.QA_MAX_CHARS', '++count <= exports.QA_MAX_CHARS'],
+  ['CORPUS_POSITION', passage, 'start: offset + from', 'start: offset'],
+  ['CORPUS_SCOPE', session, 'corpusPassages)(context.repos, context.scope, check)', 'corpusPassages)(context.repos, {...context.scope, roots:new Set([...context.scope.roots].slice(0,1)), includeDescendants:false}, check)'],
+  ['CORPUS_PAGE', session, 'passages: (0, qa_evidence_1.corpusPassages)(context.repos, context.scope, check)', 'passages: Array.from((0, qa_evidence_1.corpusPassages)(context.repos, context.scope, check)).slice(0, 200)'],
+  ['CORPUS_READ_ONLY', session, 'function openCorpus(input) {', 'function openCorpus(input) { deps.getDb().exec("UPDATE entry SET title=title");'],
+  ['CORPUS_INVALID', session, 'if (!validSearch(input))\n            return null;', ''],
+  ['CORPUS_LOCKED', session, 'const context = openScope(input);\n        if (!context)', 'const context = openScope(input); if (!context) return {}; if (false)'],
+  ['CORPUS_START', evidence, 'function* corpusPassages(repos, scope, check) {\n    check();', 'function* corpusPassages(repos, scope, check) {'],
+  ['CORPUS_CANCEL', session, 'if (ticket !== generation)', 'if (false)'],
+  ['CORPUS_EPOCH', session, 'context.check();', 'if (deps.isVaultLocked()) context.check();'],
+  ['CORPUS_WRITE', session, 'context.check();', 'try {context.check()} catch (e) {if (!e.message.includes("数据已变化")) throw e}'],
   ['OFFLINE', session, 'function createQaSession(deps) {', "function createQaSession(deps) { try { fetch('https://offline.invalid'); } catch {}"],
   ['MODEL', session, 'function createQaSession(deps) {', "function createQaSession(deps) { require('./local-embedder');"]
 ]

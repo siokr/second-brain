@@ -2,7 +2,7 @@ import type { Branch, Entry, SecurityLevel } from '../../shared/domain'
 import { SECURITY_LEVELS, isSensitiveLevel } from '../../shared/domain'
 import type { Repositories } from '../repos'
 import { buildPaths, isSealed } from './index'
-import { firstPassage, type Passage } from './qa-passage'
+import { firstPassage, semanticPassages, type Passage } from './qa-passage'
 
 export interface QaScope {
   roleId: string
@@ -73,26 +73,45 @@ function permissions(repos: Repositories, scope: QaScope) {
   return { allowed, accepts }
 }
 
-export function collectEvidence(repos: Repositories, scope: QaScope, query: string): Evidence[] {
+function* permittedEntries(repos: Repositories, scope: QaScope): Generator<Entry> {
   const { allowed, accepts } = permissions(repos, scope)
-  const best: Evidence[] = []
   // 每条记录只有一个主分支。重叠选区已由 allowed 去重，不按角色关联展开。
   for (const branchId of allowed) {
     for (let offset = 0; ; offset += PAGE_SIZE) {
       const page = repos.entries.listByBranch(branchId, { visibleOnly: true, limit: PAGE_SIZE, offset })
       for (const entry of page) {
-        if (!accepts(entry)) continue
-        const passage = firstPassage(entry.bodyMd, query)
-        if (!passage) continue
-        best.push({
-          ...passage, entryId: entry.id, branchId, title: entry.title,
-          createdAt: entry.createdAt, updatedAt: entry.updatedAt
-        })
-        best.sort((a, b) => b.createdAt - a.createdAt || a.entryId.localeCompare(b.entryId))
-        if (best.length > MAX_SOURCES) best.pop()
+        if (accepts(entry)) yield entry
       }
       if (page.length < PAGE_SIZE) break
     }
+  }
+}
+
+export type CorpusPassage = Passage & Pick<Evidence, 'entryId' | 'branchId' | 'updatedAt'>
+
+/** 仅 text 供后续本地嵌入，其余属性留在主进程用于复核与定位。 */
+export function* corpusPassages(repos: Repositories, scope: QaScope, check: () => void): Generator<CorpusPassage> {
+  check()
+  for (const entry of permittedEntries(repos, scope)) {
+    for (const passage of semanticPassages(entry.bodyMd)) {
+      yield { ...passage, entryId: entry.id, branchId: entry.primaryBranchId, updatedAt: entry.updatedAt }
+      // 调用方可能在两次 next 之间让出事件循环，继续读缓存页前先检查失效。
+      check()
+    }
+  }
+}
+
+export function collectEvidence(repos: Repositories, scope: QaScope, query: string): Evidence[] {
+  const best: Evidence[] = []
+  for (const entry of permittedEntries(repos, scope)) {
+    const passage = firstPassage(entry.bodyMd, query)
+    if (!passage) continue
+    best.push({
+      ...passage, entryId: entry.id, branchId: entry.primaryBranchId, title: entry.title,
+      createdAt: entry.createdAt, updatedAt: entry.updatedAt
+    })
+    best.sort((a, b) => b.createdAt - a.createdAt || a.entryId.localeCompare(b.entryId))
+    if (best.length > MAX_SOURCES) best.pop()
   }
   return best
 }

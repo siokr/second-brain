@@ -205,6 +205,52 @@ async function verify(): Promise<void> {
     note(root, '长文', '前'.repeat(700) + '命中位置' + '后'.repeat(700))
     const part = search('命中位置').candidates[0]
     check(part.truncated && part.text.includes('命中位置') && [...part.text].length <= 400, 'BUDGET')
+
+    // S30B.1 仅消费本地正文流，不构建模型。检查实际候选，不能以「模型从未运行」代替权限证明。
+    const group = branches.create({ roleId: current, name: '语义选区' }).id
+    const sub = branches.create({ roleId: current, parentId: group, name: '普通子分支' }).id
+    const sealed = branches.create({ roleId: current, parentId: group, name: '禁用', securityOverride: 'encrypted' }).id
+    note(sealed, '禁用', '敏感分支')
+    note(sub, '子标题', '普通子段', [current, other])
+    note(sub, '失效角色', '不应嵌入', [current, removed])
+    for (const security of ['encrypted', 'strict'] as const) {
+      entries.create({ primaryBranchId: group, title: security, bodyMd: '敏感条目', security })
+    }
+    entries.softDelete(note(group, '删除', '删除内容'))
+    const head = '文'.repeat(399) + '🚀'
+    const body = '  开头  ' + attachment + '  末尾  \r\n\n' + head + '结尾\nattachment://broken\ndata:image/png;base64,AAAA'
+    const saved = entries.create({ primaryBranchId: group, title: '不嵌标题', bodyMd: body, fields: { hint: '不嵌字段' } })
+    const local = { query: '不需要字面匹配', branchIds: [group] }
+    const open = () => qa.openCorpus(local)!
+    const baseline = changes()
+    const parts = [...open().passages]
+    check(parts.map(p => p.text).join('|') === ['开头','末尾',head,'结尾'].join('|'), 'CORPUS_BODY')
+    check(parts.every((p,i) => p.entryId === saved.id && p.branchId === group && p.updatedAt === saved.updatedAt &&
+      p.truncated === (i >= 2) && body.slice(p.start,p.end) === p.text &&
+      Object.keys(p).sort().join() === 'branchId,end,entryId,start,text,truncated,updatedAt'), 'CORPUS_POSITION')
+    const expanded = qa.openCorpus({ ...local, branchIds: [group,sub,foreign], includeDescendants: true })!
+    check([...expanded.passages].map(p => p.text).sort().join('|') ===
+      [...parts.map(p => p.text),'普通子段'].sort().join('|'), 'CORPUS_SCOPE')
+    const pages = qa.openCorpus({ ...local, branchIds: [wide] })!
+    check([...pages.passages].length === 1001, 'CORPUS_PAGE')
+    check(changes() === baseline, 'CORPUS_READ_ONLY')
+    check(!qa.openCorpus({ ...local, branchIds: [] }), 'CORPUS_INVALID')
+    locked = true
+    check(!qa.openCorpus(local), 'CORPUS_LOCKED')
+    locked = false
+    const stopped = (invalidate: () => void, first = false) => {
+      const stream = open()
+      if (!first) stream.passages.next()
+      invalidate()
+      try { stream.passages.next(); return false } catch (err) {
+        return err instanceof Error && ['问答检索已取消', '问答范围已失效', '检索期间数据已变化，请重新搜索。'].includes(err.message)
+      }
+    }
+    check(stopped(() => { locked = true }, true), 'CORPUS_START')
+    locked = false
+    check(stopped(() => qa.setRole(current)), 'CORPUS_CANCEL')
+    check(stopped(() => { epoch++ }), 'CORPUS_EPOCH')
+    check(stopped(() => entries.softDelete(saved.id)), 'CORPUS_WRITE')
     check(attempted === 0, 'OFFLINE')
     check(!Object.keys(require.cache).some(file => /[\\/]main[\\/](ai[\\/]client|search[\\/]local-embedder)\.js$/.test(file)), 'MODEL')
     console.log('PASS S26B QA: ' + passed + ' checks, offline, no model')
