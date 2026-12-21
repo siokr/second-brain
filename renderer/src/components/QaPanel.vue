@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import type { QaLocateResult, QaSearchResult } from '@shared/qa'
 import SelectField, { type SelectOption } from './SelectField.vue'
+import { qaMatchLabel } from '../lib/qa-match'
 import QaSendPanel from './QaSendPanel.vue'
 
 const props = defineProps<{ activeRoleId: string; roleName?: string; vaultLocked: boolean }>()
@@ -224,7 +225,7 @@ function closePreview(): void {
             <h4>[{{ i + 1 }}] {{ item.title || '（无标题）' }}</h4>
             <button type="button" class="btn-ghost" data-test="qa-locate" :disabled="working" :aria-label="'查看原文 ' + (i + 1)" @click="locate(item.ref)">查看原文</button>
           </div>
-          <span v-if="item.match" class="note" data-test="qa-match">{{ item.match === 'keyword' ? '关键词命中' : '语义相关' }}</span>
+          <span v-if="item.match" class="note" data-test="qa-match">{{ qaMatchLabel(item.match) }}</span>
           <p data-test="qa-snippet">{{ item.text }}</p>
           <span v-if="item.truncated" class="note" data-test="qa-truncated">长段落已截断</span>
         </article>

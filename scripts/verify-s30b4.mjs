@@ -15,7 +15,7 @@ const changes = {
   MANUAL: ['await window.bridge.qaHybrid(payload, question.value.trim())', '(await window.bridge.qaDownload(), await window.bridge.qaHybrid(payload, question.value.trim()))'],
   FAILED: ['模型下载失败', '下载完成'],
   READY: ['模型已就绪，请重新查找。', '等待中'],
-  LABEL: ['"语义相关"', '"关键词命中"'],
+  LABEL: ['unref(qaMatchLabel)(item.match)', '"关键词命中"'],
   LOCATE: ['preview.value.bodyMd.slice(preview.value.start, preview.value.end)', '"错误来源"'],
   RESET: ['watch(semantic, clearEvidence', 'watch(semantic, () => {}']
 }

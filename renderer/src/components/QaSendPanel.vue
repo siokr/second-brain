@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { qaMatchLabel } from '../lib/qa-match'
 import type { QaCandidate, QaPreviewResult, QaDeliveryResult, QaAnswer, QaLocateResult } from '@shared/qa'
 
 const props = defineProps<{ requestId: string; question: string; candidates: QaCandidate[] }>()
 const emit = defineEmits<{ cancel: []; stale: [] }>()
-const rows = ref(props.candidates.map(item => ({ ...item, original: item.text, included: true })))
+const rows = ref(props.candidates.map(item => ({ ...item, original: item.text, included: item.match !== 'semantic' })))
+function previewLabel(refId: string): string {
+  const candidate = props.candidates.find(item => item.ref === refId)
+  return candidate ? qaMatchLabel(candidate.match) : ''
+}
 const selected = computed(() => rows.value.filter(row => row.included))
 const valid = computed(() => selected.value.length > 0 && selected.value.every(row =>
   row.text.trim() && row.original.includes(row.text)
@@ -211,7 +216,8 @@ function leave(): void {
         <dd data-test="qa-send-question">{{ preview.question }}</dd>
       </dl>
       <p v-for="item in preview.sources" :key="item.ref" class="passage">
-        <strong>[{{ item.ref }}]</strong> <span data-test="qa-send-passage">{{ item.text }}</span>
+        <strong>[{{ item.ref }}]</strong> <span class="notice" data-test="qa-preview-match">{{ previewLabel(item.ref) }}</span>
+        <span class="excerpt" data-test="qa-send-passage">{{ item.text }}</span>
       </p>
       <p class="notice">问题也可能包含隐私。确认后将把问题和以上片段发送到云端，无法撤回，可能产生费用。</p>
       <div class="actions">
@@ -226,7 +232,7 @@ function leave(): void {
       <div v-for="row in rows" :key="row.ref" class="choice">
         <label>
           <input v-model="row.included" data-test="qa-include" type="checkbox" :disabled="busy" />
-          <span>[{{ row.ref }}] {{ row.title || '（无标题）' }}</span>
+          <span>[{{ row.ref }}] {{ row.title || '（无标题）' }}<span class="notice excerpt" data-test="qa-choice-match">{{ qaMatchLabel(row.match) }}</span></span>
         </label>
         <template v-if="row.included">
           <textarea
@@ -238,6 +244,7 @@ function leave(): void {
             <button type="button" class="btn-ghost" :disabled="busy" @click="row.text = row.original">恢复原文</button>
           </div>
         </template>
+        <p v-else class="unselected" data-test="qa-unselected">{{ row.text }}</p>
       </div>
       <p v-if="error" role="alert" data-test="qa-send-error">{{ error }}</p>
       <button type="button" data-test="qa-review" class="btn-primary" :disabled="busy || !valid" @click="review">
@@ -259,7 +266,9 @@ dt:not(:first-child) { margin-top: 8px; }
 .original { line-height: 1.8; margin-top: 8px; }
 mark { color: var(--text); background: var(--accent-soft); font-weight: 600; }
 .citation { color: var(--accent); padding: 0 4px; font-weight: 600; vertical-align: baseline; }
-dd, .passage span, .original { white-space: pre-wrap; }
+.excerpt { display: block; }
+.unselected { font-size: var(--fs-sm); }
+dd, .passage span, .unselected, .original { white-space: pre-wrap; }
 .choice { gap: 6px; }
 label { display: flex; align-items: baseline; gap: 6px; cursor: pointer; }
 input { margin: 0; flex: none; }
