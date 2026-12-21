@@ -20,10 +20,10 @@ const highlight = ref<HTMLElement>()
 const waiting = computed(() => busy.value && !!preview.value && !answer.value)
 const caption = computed(() => {
   if (source.value) return '原文 · 只读'
-  if (answer.value) return '回答'
+  if (answer.value) return '云端回答'
   if (done.value) return '模拟完成'
-  if (waiting.value) return '等待回答'
-  return preview.value ? '发送预览' : '选择片段'
+  if (waiting.value) return '等待云端回答'
+  return preview.value ? '确认发送' : '选择片段'
 })
 let returnTo: HTMLElement | null = null
 const heading = ref<HTMLElement>()
@@ -165,7 +165,7 @@ function leave(): void {
 <template>
   <section class="send" @keydown.esc.stop="leave">
     <div class="head">
-      <h4 ref="heading" tabindex="-1">{{ caption }}</h4>
+      <h4 data-test="qa-stage" ref="heading" tabindex="-1">{{ caption }}</h4>
       <button v-if="source" type="button" class="btn-ghost" data-test="qa-back" @click="back">返回回答</button>
       <button v-else type="button" class="btn-ghost" data-test="qa-cancel" @click="leave">
         {{ done ? '返回依据' : waiting ? '取消等待' : '取消' }}
@@ -198,9 +198,10 @@ function leave(): void {
         <div v-else>Token 用量未知</div>
       </div>
     </div>
-    <p v-else-if="waiting" role="status" data-test="qa-waiting">正在请求 AI 服务。取消等待无法撤回已发送的内容。</p>
+    <p v-else-if="waiting" role="status" data-test="qa-waiting">正在请求 AI 服务，请勿重复发送。取消等待无法撤回已发送的内容，仍可能计费。</p>
     <p v-else-if="done" role="status" data-test="qa-simulated">已在本机模拟发送，未上传内容或生成回答。</p>
     <div v-else-if="preview" class="stack" data-test="qa-send-preview">
+      <p class="notice" data-test="qa-preview-status">本机预览 · {{ preview.sources.length }} 个片段，确认后才会发送。</p>
       <dl>
         <dt>目标服务</dt>
         <dd data-test="qa-service">{{ preview.endpoint }}</dd>
@@ -219,7 +220,9 @@ function leave(): void {
       </div>
     </div>
     <template v-else>
-      <p class="notice">可取消勾选或截短片段，只保留连续原文。标题仅供核对，不随片段发送。</p>
+      <p role="status" data-test="qa-count">已选 {{ selected.length }} / {{ rows.length }} 个片段</p>
+      <p v-if="!selected.length" class="notice">请至少选择一个片段，再预览发送内容。</p>
+      <p v-else class="notice">可取消勾选或截短片段，只保留连续原文。标题不会发送。</p>
       <div v-for="row in rows" :key="row.ref" class="choice">
         <label>
           <input v-model="row.included" data-test="qa-include" type="checkbox" :disabled="busy" />
@@ -238,7 +241,7 @@ function leave(): void {
       </div>
       <p v-if="error" role="alert" data-test="qa-send-error">{{ error }}</p>
       <button type="button" data-test="qa-review" class="btn-primary" :disabled="busy || !valid" @click="review">
-        {{ busy ? '正在核对…' : '预览发送内容' }}
+        {{ busy ? '正在本机核对…' : '预览发送内容' }}
       </button>
     </template>
   </section>

@@ -27,6 +27,10 @@ const instrument = app => {
   }
   writeFileSync(file,src)
   const renderer = {
+    NONE: ['selected.value.length > 0', 'selected.value.length >= 0'],
+    COUNT: ['toDisplayString(selected.value.length)', 'toDisplayString(rows.value.length)'],
+    PREVIEW_STATUS: ['toDisplayString(preview.value.sources.length)', 'toDisplayString(rows.value.length)'],
+    ANSWER_STAGE: ['return "云端回答"', 'return "确认发送"'],
     FORGED: ['selected.value.every((row) => row.text.trim()', 'selected.value.every((row) => true || row.text.trim()'],
     TARGET: ['toDisplayString(preview.value.model)', 'toDisplayString("wrong")'],
     TEXT: ['toDisplayString(item.text)', 'toDisplayString("wrong")'],
@@ -105,12 +109,20 @@ await withQaApp(async cdp => {
   await show('select')
   await read(`__ta('qa-excerpt').forEach((el,i)=>{ if(el.value!==${J(answer)}) __ta('qa-include')[i].click() }); true`)
   await until("__ta('qa-excerpt').length===1",'EXCLUDE')
+  await check("__t('qa-count').innerText==='已选 1 / 2 个片段'",'COUNT')
+  const remaining = await read("__ta('qa-include').findIndex(el=>el.checked)")
+  const toggle = () => click(cdp, "__ta('qa-include')[" + remaining + "]", 'TOGGLE')
+  await toggle()
+  await check("__t('qa-count').innerText==='已选 0 / 2 个片段' && __t('qa-review').disabled",'NONE')
+  await toggle()
+  await until("__ta('qa-excerpt').length===1",'RESTORE')
   await fill(cdp,'[data-test=qa-excerpt]','伪造内容','invalid')
   await check("__t('qa-review').disabled",'FORGED')
   const excerpt='后端端口为 8081'
   await fill(cdp,'[data-test=qa-excerpt]',excerpt,'shorten')
   await press('qa-review')
   await until("__t('qa-send-preview')",'PREVIEW')
+  await check("__t('qa-preview-status').innerText==='本机预览 · 1 个片段，确认后才会发送。' && !document.documentElement.dataset.confirmCalls",'PREVIEW_STATUS')
   await check("__t('qa-send-question').textContent==="+J(question),'QUESTION')
   await check("__t('qa-service').textContent==='https://demo.invalid/v1/chat/completions' && __t('qa-model').textContent==='demo-chat'",'TARGET')
   await check("__ta('qa-send-passage').length===1 && __t('qa-send-passage').textContent==="+J(excerpt),'TEXT')
@@ -135,6 +147,7 @@ await withQaApp(async cdp => {
   await read("const el=__t('qa-confirm'); el.click(); el.click(); true")
   await until("!!__t('qa-answer')",'DONE')
   await check("document.documentElement.dataset.confirmCalls==='1' && !__t('qa-confirm')",'ONCE')
+  await check("__t('qa-stage').innerText==='云端回答' && !__t('qa-waiting')",'ANSWER_STAGE')
   await show('done')
   await press('qa-cancel')
   await reopen()

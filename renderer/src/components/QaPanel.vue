@@ -207,7 +207,7 @@ function closePreview(): void {
           data-test="qa-prepare"
           :disabled="working"
           @click="preparing = true"
-        >选择片段并预览发送内容</button>
+        >选择片段</button>
       </div>
     </template>
     <p v-else-if="!error" role="status">当前角色没有可用于问答的普通分支。</p>

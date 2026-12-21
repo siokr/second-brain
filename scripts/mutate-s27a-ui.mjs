@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
-const labels = ['FORGED','QUESTION','TARGET','TEXT','LEAK','ONCE','INVALIDATE']
+const labels = ['COUNT','NONE','PREVIEW_STATUS','ANSWER_STAGE','FORGED','QUESTION','TARGET','TEXT','LEAK','ONCE','INVALIDATE']
 
 mkdirSync(resolve('tmp'), { recursive: true })
 const snapshot = mkdtempSync(resolve('tmp', 's27a-snapshot-'))

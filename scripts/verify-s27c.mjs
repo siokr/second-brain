@@ -77,6 +77,7 @@ await withQaApp(async cdp => {
   await press('qa-cancel')
   await submit('等待')
   await until("!!__t('qa-waiting')", 'WAIT')
+  await capture('waiting')
   const before = +(await read('document.documentElement.dataset.cancelled || 0'))
   await press('qa-cancel')
   await until("!!__t('qa-prepare') && !__t('qa-answer')", 'RETAIN')
