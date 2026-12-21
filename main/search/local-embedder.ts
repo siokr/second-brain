@@ -10,7 +10,8 @@
  * 模型文件不入仓库：首次加载按需下载到 `cacheDir`（约 23 MB），之后离线可用。
  * 缓存目录由调用方给（主进程用 userData/models，可用 SECOND_BRAIN_MODEL_CACHE 覆盖）。
  */
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, statSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 export const SEMANTIC_MODEL_ID = 'Xenova/bge-small-zh-v1.5'
 export const SEMANTIC_MODEL_DTYPE = 'q8'
@@ -22,7 +23,7 @@ export interface SemanticEmbedder {
   readonly model: string
   readonly dim: number
   /** kind='query' 时内部加 BGE 检索指令前缀；返回的每个向量长度都是 dim。 */
-  embed(texts: string[], kind: 'query' | 'document'): Promise<Float32Array[]>
+  embed(texts: string[], kind: 'query' | 'document', check?: () => void): Promise<Float32Array[]>
 }
 
 /** 模型加载 / 下载 / 推理失败时抛这个，IPC 据此映射「语义索引尚未就绪」。 */
@@ -55,13 +56,13 @@ interface TransformersModule {
   pipeline(
     task: 'feature-extraction',
     model: string,
-    options: { dtype: 'q8' }
+    options: { dtype: 'q8'; cache_dir: string; local_files_only: boolean }
   ): Promise<FeatureExtractor>
 }
 
-async function loadExtractor(cacheDir: string): Promise<FeatureExtractor> {
+async function loadExtractor(cacheDir: string, offline: boolean): Promise<FeatureExtractor> {
   try {
-    mkdirSync(cacheDir, { recursive: true })
+    if (!offline) mkdirSync(cacheDir, { recursive: true })
   } catch (err) {
     throw new SemanticModelError('无法创建本地模型缓存目录。', { cause: err })
   }
@@ -70,11 +71,21 @@ async function loadExtractor(cacheDir: string): Promise<FeatureExtractor> {
    * tsconfig.verify（module: CommonJS）去解析这个只带 ESM 类型的包。 */
   const specifier = '@huggingface/transformers'
   try {
+    // pipeline 的文件探测先于 local_files_only 处理。问答传绝对目录，绝不以仓库名探测。
+    const model = offline ? resolve(cacheDir, SEMANTIC_MODEL_ID) : SEMANTIC_MODEL_ID
+    if (offline) {
+      for (const name of ['config.json', 'tokenizer.json', 'tokenizer_config.json', 'onnx/model_quantized.onnx']) {
+        const file = statSync(resolve(model, name))
+        if (!file.isFile() || !file.size) throw new SemanticModelError('本地模型缺失或不完整。')
+      }
+    }
     const mod = (await import(specifier)) as TransformersModule
-    mod.env.cacheDir = cacheDir
-    return await mod.pipeline('feature-extraction', SEMANTIC_MODEL_ID, { dtype: SEMANTIC_MODEL_DTYPE })
+    if (!offline) mod.env.cacheDir = cacheDir
+    return await mod.pipeline('feature-extraction', model, {
+      dtype: SEMANTIC_MODEL_DTYPE, cache_dir: cacheDir, local_files_only: offline
+    })
   } catch (err) {
-    throw new SemanticModelError('本地嵌入模型加载或下载失败。', { cause: err })
+    throw new SemanticModelError(offline ? '本地模型不可用，请检查缓存。' : '本地嵌入模型加载或下载失败。', { cause: err })
   }
 }
 
@@ -83,11 +94,20 @@ async function loadExtractor(cacheDir: string): Promise<FeatureExtractor> {
  * 加载失败会清掉 Promise，下一次调用可以重试（比如网络恢复后）。
  */
 export function createLocalEmbedder(cacheDir: string): SemanticEmbedder {
+  return makeEmbedder(cacheDir, false)
+}
+
+/** 问答不能借用允许下载的加载任务。模型缓存位置和联网策略按实例传入。 */
+export function createOfflineEmbedder(cacheDir: string) {
+  return { ...makeEmbedder(cacheDir, true), offline: true as const }
+}
+
+function makeEmbedder(cacheDir: string, offline: boolean): SemanticEmbedder {
   let extractorPromise: Promise<FeatureExtractor> | null = null
 
   function getExtractor(): Promise<FeatureExtractor> {
     if (!extractorPromise) {
-      extractorPromise = loadExtractor(cacheDir).catch((err: unknown) => {
+      extractorPromise = loadExtractor(cacheDir, offline).catch((err: unknown) => {
         extractorPromise = null
         if (err instanceof SemanticModelError) throw err
         throw new SemanticModelError('本地嵌入模型加载或下载失败。', { cause: err })
@@ -100,10 +120,11 @@ export function createLocalEmbedder(cacheDir: string): SemanticEmbedder {
     model: SEMANTIC_MODEL_ID,
     dim: SEMANTIC_DIM,
 
-    async embed(texts, kind) {
+    async embed(texts, kind, check) {
       if (texts.length === 0) return []
-      const inputs = embeddingInputs(texts, kind)
       const extractor = await getExtractor()
+      check?.() // 首次加载期间可能已经锁库或取消
+      const inputs = embeddingInputs(texts, kind)
 
       let output: FeatureTensor
       try {

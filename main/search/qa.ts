@@ -72,7 +72,7 @@ export function createQaSession(deps: QaDeps) {
       if (ticket !== generation) throw new Error('问答检索已取消')
       context.check()
     }
-    return { check, passages: corpusPassages(context.repos, context.scope, check) }
+    return { query: input.query.trim(), check, passages: corpusPassages(context.repos, context.scope, check) }
   }
 
   function search(input: QaSearchPayload): QaSearchResult {

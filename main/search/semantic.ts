@@ -114,7 +114,7 @@ function listAllEntries(repos: Repositories, branchId: string): Entry[] {
   return all
 }
 
-function checkVectors(vectors: Float32Array[], expected: number, dim: number): void {
+export function checkVectors(vectors: Float32Array[], expected: number, dim: number): void {
   if (vectors.length !== expected) {
     throw new Error(`嵌入器返回数量不符（期望 ${expected}，实际 ${vectors.length}）`)
   }
@@ -270,7 +270,7 @@ interface PendingDoc {
   text: string
 }
 
-function cosine(a: Float32Array, b: Float32Array): number {
+export function cosine(a: Float32Array, b: Float32Array): number {
   let dot = 0
   let normA = 0
   let normB = 0
