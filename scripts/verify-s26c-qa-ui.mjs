@@ -22,7 +22,7 @@ await withQaApp(async (cdp, { seeded }) => {
     if (target) return
     await sleep(200)
     await test(`__t('qa-panel').scrollWidth <= __t('qa-panel').clientWidth + 1`, 'WIDTH')
-    await shot(cdp, 's26c-' + name + '.jpg')
+    await shot(cdp, (name === 'scope' ? 's30a-' : 's26c-') + name + '.jpg')
   }
   const qa = async () => {
     await openSearch(cdp)
@@ -84,6 +84,10 @@ await withQaApp(async (cdp, { seeded }) => {
   await fill(cdp, '.body-input', draft, 'EDIT')
   await until(draftIntact, 'DRAFT')
   await qa()
+  await until("!!__t('qa-branch')", 'SCOPE_READY')
+  const needsScope = "!!__t('qa-scope-hint') && ['qa-descendants','qa-question','qa-query','qa-submit'].every(id => __t(id)?.disabled)"
+  await test(needsScope, 'SCOPE_FIRST')
+  await capture('scope')
   await select()
   await enter('qa-question', question)
   await submit('', 'qa-empty')
@@ -160,13 +164,14 @@ await withQaApp(async (cdp, { seeded }) => {
   await pause('SEARCH')
   await submit('端口', null)
   await pending('SEARCH')
-  await press('role-avatar')
+  await press('qa-switch-role')
   const other = `__qa('[role=option]').find(x => x.innerText.includes('生活'))`
   await until(other, 'ROLE_OPTIONS')
   await click(cdp, other, 'ROLE_SWITCH')
   await until("__t('role-avatar').innerText.includes('生活')", 'ROLE')
   await resume()
   await test(`!!__t('qa-panel') && ${cleared}`, 'LATE_SEARCH')
+  await test("__t('qa-role')?.textContent === '生活' && " + needsScope, 'ROLE_LABEL')
   if (await read("!!__t('properties-popover-close')")) await press('properties-popover-close')
   await capture('role')
   await press('search-mode-keyword')

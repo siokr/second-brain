@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { Role } from '@shared/domain'
 /** 搜索、导出与保险库侧栏；记忆栏因交互密集由 MemorySidebar 独立负责。 */
 import type { NavKey } from '../lib/nav'
 import SearchPanel from './SearchPanel.vue'
@@ -8,11 +9,12 @@ import VaultPanel from './VaultPanel.vue'
 defineProps<{
   /** 只允许这三个值：其它导航项由 App.vue 自己渲染 */
   nav: NavKey
-  activeRoleId: string
+  activeRole: Role | null
   vaultLocked: boolean
 }>()
 
 const emit = defineEmits<{
+  (event: 'open-palette'): void
   (event: 'open-entry', entryId: string, branchId: string): void
   (event: 'changed'): void
 }>()
@@ -22,7 +24,7 @@ const emit = defineEmits<{
   <div class="panel-body">
     <template v-if="nav === 'search'">
       <div class="panel-head"><span class="label">搜索</span></div>
-      <SearchPanel :active-role-id :vault-locked @open-entry="(entryId: string, branchId: string) => emit('open-entry', entryId, branchId)" />
+      <SearchPanel :active-role :vault-locked @open-palette="emit('open-palette')" @open-entry="(entryId: string, branchId: string) => emit('open-entry', entryId, branchId)" />
     </template>
 
     <template v-else-if="nav === 'export'">

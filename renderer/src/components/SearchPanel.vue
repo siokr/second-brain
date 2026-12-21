@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { Role } from '@shared/domain'
 /**
  * 搜索面板（S11 关键词、S24 本地语义、S26 独立问答）。
  *
@@ -35,8 +36,9 @@ const OP_OPTIONS: SelectOption[] = [
   { value: 'lte', label: '≤' }
 ]
 
-defineProps<{ activeRoleId: string; vaultLocked: boolean }>()
+defineProps<{ activeRole: Role | null; vaultLocked: boolean }>()
 const emit = defineEmits<{
+  (event: 'open-palette'): void
   (event: 'open-entry', entryId: string, branchId: string): void
 }>()
 
@@ -220,7 +222,7 @@ function scorePercent(score?: number): string {
       >问答</button>
     </div>
 
-    <QaPanel v-if="mode === 'qa'" :active-role-id :vault-locked />
+    <QaPanel v-if="mode === 'qa'" :active-role-id="activeRole?.id ?? ''" :role-name="activeRole?.name" :vault-locked @open-palette="emit('open-palette')" />
     <template v-else>
     <label class="field">
       <span data-test="search-query-label">{{ mode === 'semantic' ? '语义描述' : '关键词（标题 / 正文 / 字段值）' }}</span>

@@ -734,7 +734,7 @@ onBeforeUnmount(() => {
       <ResizableSidebar v-if="!isGraphNav && !isStatsNav" :active-nav="activeNav">
         <OtherPanels
           v-if="isSearchNav || isExportNav || isVaultNav"
-          :nav="activeNav" :active-role-id :vault-locked="!vaultStatus?.unlocked"
+          :nav="activeNav" :active-role @open-palette="openPalette" :vault-locked="!vaultStatus?.unlocked"
           @open-entry="openFromSearch"
           @changed="onVaultChanged"
         />

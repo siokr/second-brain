@@ -4,7 +4,8 @@ import type { QaLocateResult, QaSearchResult } from '@shared/qa'
 import SelectField, { type SelectOption } from './SelectField.vue'
 import QaSendPanel from './QaSendPanel.vue'
 
-const props = defineProps<{ activeRoleId: string; vaultLocked: boolean }>()
+const props = defineProps<{ activeRoleId: string; roleName?: string; vaultLocked: boolean }>()
+const emit = defineEmits<{ (event: 'open-palette'): void }>()
 const branches = shallowRef<SelectOption[]>([])
 const branch = ref('')
 const descendants = ref(false)
@@ -136,6 +137,10 @@ function closePreview(): void {
 
 <template>
   <section class="qa" data-test="qa-panel" aria-label="笔记问答">
+    <div v-if="!loading && !locked && !preview && !preparing" class="row role-scope">
+      <strong data-test="qa-role">{{ roleName || '未选角色' }}</strong>
+      <button type="button" class="btn-ghost" data-test="qa-switch-role" @click="emit('open-palette')">切换角色</button>
+    </div>
     <p v-if="loading" role="status" data-test="qa-loading">正在读取分支…</p>
     <p v-else-if="locked && !error" role="status" data-test="qa-locked">问答已暂停，请先在保险库中解锁。</p>
     <article v-else-if="preview" data-test="qa-preview" @keydown.esc.stop="closePreview">
@@ -158,17 +163,18 @@ function closePreview(): void {
       <div class="field">
         <div class="row">
           <span>笔记范围</span>
-          <label class="include"><input v-model="descendants" type="checkbox" data-test="qa-descendants" />包含普通子分支</label>
+          <label class="include"><input v-model="descendants" :disabled="!branch" type="checkbox" data-test="qa-descendants" />包含普通子分支</label>
         </div>
         <SelectField v-model="branch" :options="branches" placeholder="选择当前角色的分支" ariaLabel="笔记范围" data-test="qa-branch" />
+        <p v-if="!branch" class="note" data-test="qa-scope-hint">先选择笔记范围，再输入问题。</p>
       </div>
       <label class="field">
         问题
-        <input v-model="question" data-test="qa-question" type="text" autocomplete="off" placeholder="想从笔记里了解什么？" @keydown.enter="!$event.isComposing && findEvidence()" />
+        <input v-model="question" :disabled="!branch" data-test="qa-question" type="text" autocomplete="off" placeholder="想从笔记里了解什么？" @keydown.enter="!$event.isComposing && findEvidence()" />
       </label>
       <label class="field">
         检索关键词
-        <input v-model="keyword" data-test="qa-query" type="text" autocomplete="off" placeholder="留空时按完整问题查找" @keydown.enter="!$event.isComposing && findEvidence()" />
+        <input v-model="keyword" :disabled="!branch" data-test="qa-query" type="text" autocomplete="off" placeholder="留空时按完整问题查找" @keydown.enter="!$event.isComposing && findEvidence()" />
       </label>
       <button ref="submit" class="btn-primary" type="button" data-test="qa-submit" :disabled="!branch || !query || working" @click="findEvidence">
         <span v-if="working" data-test="qa-loading">正在查找…</span>
@@ -214,6 +220,8 @@ function closePreview(): void {
 .field { gap: 5px; }
 .row, .include { display: flex; align-items: center; gap: 5px; }
 .row { justify-content: space-between; flex-wrap: wrap; }
+.role-scope { border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.role-scope strong { color: var(--text); font-size: var(--fs-md); }
 .row button { flex: none; font-size: var(--fs-sm); }
 .preview-head { position: sticky; top: 0; background: var(--panel); padding-bottom: 4px; }
 .include { cursor: pointer; }

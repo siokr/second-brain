@@ -4,6 +4,9 @@ import { join } from 'node:path'
 
 // 每种错误单独注入真实构建的临时副本。限定组件范围，构建形态改变时明确失败。
 const edits = {
+  SCOPE_FIRST: [/disabled: !branch\.value,(?=\s*"data-test": "qa-question")/, 'disabled: false,'],
+  ROLE_OPTIONS: ['emit("open-palette")', 'void 0'],
+  ROLE_LABEL: ['__props.roleName ||', '"工作" ||'],
   LOCKED: ['locked.value = !status.unlocked;', 'locked.value = false;'],
   PRIVATE_OPTIONS: ['branches.value = options;', 'branches.value = [...options, {label:"C_隐藏路径",value:"private"}];'],
   EMPTY: ['!result.value.candidates.length ?', 'false ?'],
