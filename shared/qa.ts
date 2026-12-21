@@ -11,6 +11,8 @@ export interface QaLocatePayload {
 }
 
 export interface QaCandidate {
+  /** 仅语义补充流程标注命中方式，不进入发送内容。 */
+  match?: 'keyword' | 'semantic'
   ref: string
   title: string
   text: string
@@ -18,7 +20,7 @@ export interface QaCandidate {
 }
 
 export type QaFailure = { ok: false; code: 'UNAVAILABLE' | 'INVALID' | 'STALE' }
-export type QaSearchResult = QaFailure | { ok: true; requestId: string; candidates: QaCandidate[] }
+export type QaSearchResult = QaFailure | { ok: true; requestId: string; candidates: QaCandidate[]; semanticUnavailable?: true }
 /** start/end 是原始 Markdown 中的 UTF-16 区间，左闭右开。只读显示，不解析附件。 */
 export type QaLocateResult = QaFailure | {
   ok: true

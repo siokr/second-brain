@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import type { QaLocatePayload, QaLocateResult, QaSearchPayload, QaSearchResult } from '../../shared/qa'
+import type { QaCandidate, QaLocatePayload, QaLocateResult, QaSearchPayload, QaSearchResult } from '../../shared/qa'
 import type { SearchRequestDeps } from './request'
-import { qaBranchOptions, corpusPassages, collectEvidence, readEvidence, type Evidence, type QaScope } from './qa-evidence'
+import { MAX_SOURCES, qaBranchOptions, corpusPassages, collectEvidence, readEvidence, type Evidence, type QaScope } from './qa-evidence'
 import { QA_MAX_CHARS } from './qa-passage'
 import { createQaSend, type QaSendDeps } from './qa-send'
+import { rankQaCorpus, type OfflineModel, type RankedPassage } from './qa-semantic'
 import { watchWrites } from './semantic'
 
 type QaDeps = Pick<SearchRequestDeps, 'getDb' | 'getRepos' | 'lockEpoch' | 'isVaultLocked'> & QaSendDeps
@@ -67,12 +68,17 @@ export function createQaSession(deps: QaDeps) {
     if (!validSearch(input)) return null
     const context = openScope(input)
     if (!context) return null
+    return createCorpus(context, input.query.trim())
+  }
+
+  type Context = NonNullable<ReturnType<typeof openScope>>
+  function createCorpus(context: Context, query: string) {
     const ticket = generation
     const check = (): void => {
       if (ticket !== generation) throw new Error('问答检索已取消')
       context.check()
     }
-    return { query: input.query.trim(), check, passages: corpusPassages(context.repos, context.scope, check) }
+    return { query, check, passages: corpusPassages(context.repos, context.scope, check) }
   }
 
   function search(input: QaSearchPayload): QaSearchResult {
@@ -81,17 +87,61 @@ export function createQaSession(deps: QaDeps) {
     try {
       const context = openScope(input)
       if (!context) return { ok: false, code: 'UNAVAILABLE' }
-      const { repos, scope, check } = context
-      const sources = new Map<string, Evidence>()
-      const candidates = collectEvidence(repos, scope, input.query.trim()).map((source, index) => {
-        const ref = 'S' + (index + 1)
-        sources.set(ref, source)
-        return { ref, title: source.title, text: source.text, truncated: source.truncated }
-      })
-      check()
-      const requestId = randomUUID()
-      if (sources.size) active = { id: requestId, scope, sources, check }
-      return { ok: true, requestId, candidates }
+      return publish(context, collectEvidence(context.repos, context.scope, input.query.trim()))
+    } catch {
+      return { ok: false, code: 'UNAVAILABLE' }
+    }
+  }
+
+  function publish(context: Context, evidence: Evidence[], keywordCount?: number): Extract<QaSearchResult, { ok: true }> {
+    const { scope, check } = context
+    const sources = new Map<string, Evidence>()
+    const candidates = evidence.map((source, index): QaCandidate => {
+      const ref = 'S' + (index + 1)
+      sources.set(ref, source)
+      const item = { ref, title: source.title, text: source.text, truncated: source.truncated }
+      if (keywordCount === undefined) return item
+      return { ...item, match: index < keywordCount ? 'keyword' : 'semantic' }
+    })
+    check()
+    const requestId = randomUUID()
+    if (sources.size) active = { id: requestId, scope, sources, check }
+    return { ok: true, requestId, candidates }
+  }
+
+  /** 仅供主进程主动调用。input.query 与现有关键词入口相同，完整问题仅用于本地语义排序。 */
+  async function searchHybrid(input: QaSearchPayload, question: string, model: OfflineModel): Promise<QaSearchResult> {
+    clear()
+    if (!validSearch(input) || typeof question !== 'string' || Array.from(question.trim()).length > QA_MAX_CHARS) {
+      return { ok: false, code: 'INVALID' }
+    }
+    try {
+      const context = openScope(input)
+      if (!context) return { ok: false, code: 'UNAVAILABLE' }
+      const { repos, scope } = context
+      const keyword = input.query.trim()
+      const hits = collectEvidence(repos, scope, keyword)
+      const count = hits.length
+      if (count === MAX_SOURCES) return publish(context, hits, count)
+
+      const corpus = createCorpus(context, question.trim() || keyword)
+      let ranked: RankedPassage[]
+      try {
+        ranked = await rankQaCorpus(corpus, model)
+      } catch {
+        // 只在原选区仍有效时降级。迟到的失败也不能覆盖新请求。
+        corpus.check()
+        return { ...publish(context, hits, count), semanticUnavailable: true }
+      }
+      corpus.check()
+      for (const part of ranked) {
+        if (hits.some(hit => hit.entryId === part.entryId)) continue
+        const entry = readEvidence(repos, scope, part)
+        if (!entry) return { ok: false, code: 'STALE' }
+        hits.push({ ...part, title: entry.title, createdAt: entry.createdAt })
+        if (hits.length === MAX_SOURCES) break
+      }
+      return publish(context, hits, count)
     } catch {
       return { ok: false, code: 'UNAVAILABLE' }
     }
@@ -128,5 +178,5 @@ export function createQaSession(deps: QaDeps) {
     }
   }
 
-  return { setRole, clear, search, openCorpus, locate, branches, ...send }
+  return { setRole, clear, search, searchHybrid, openCorpus, locate, branches, ...send }
 }

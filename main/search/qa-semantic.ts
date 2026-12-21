@@ -5,7 +5,7 @@ import { MAX_SOURCES, type CorpusPassage } from './qa-evidence'
 import { checkVectors, cosine, SEMANTIC_BATCH_SIZE, SEMANTIC_MIN_SCORE } from './semantic'
 
 type Corpus = NonNullable<ReturnType<ReturnType<typeof createQaSession>['openCorpus']>>
-type OfflineModel = ReturnType<typeof createOfflineEmbedder>
+export type OfflineModel = ReturnType<typeof createOfflineEmbedder>
 export type RankedPassage = CorpusPassage & { score: number }
 
 /** 单次检索，向量只在当前批次参与比较。返回值仅供主进程合并，不能直接作为发送依据。 */

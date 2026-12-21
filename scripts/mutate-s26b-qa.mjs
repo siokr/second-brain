@@ -23,7 +23,7 @@ const edits = [
   ['ORPHAN', evidence, 'return false; // 祖先缺失或跨角色', 'return selected;'],
   ['CYCLE', evidence, 'if (seen.has(current.id) ||', 'if (seen.has(current.id)) return selected; if ('],
   ['FORGED', session, 'if (!validSearch(input))\n            return { ok: false, code: \'INVALID\' };', 'if (!validSearch(input) && !input.authorized) return { ok: false, code: "INVALID" };'],
-  ['NO_METADATA', session, 'return { ref, title:', 'return { id: source.entryId, ref, title:'],
+  ['NO_METADATA', session, 'const item = { ref, title:', 'const item = { id: source.entryId, ref, title:'],
   ['NO_COUNTS', session, 'requestId, candidates };', 'requestId, candidates, hiddenCount: 1 };'],
   // 只读、锁库、跨窗口、跨请求、陈旧引用。
   ['READ_ONLY', session, 'if (entry) {', "if (entry) { repos.roles.create({ name: 'unexpected' });"],

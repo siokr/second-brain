@@ -116,12 +116,12 @@ export function collectEvidence(repos: Repositories, scope: QaScope, query: stri
   return best
 }
 
-export function readEvidence(repos: Repositories, scope: QaScope, source: Evidence): Entry | null {
+export function readEvidence(repos: Repositories, scope: QaScope, source: CorpusPassage | Evidence): Entry | null {
   const { allowed, accepts } = permissions(repos, scope)
   if (!allowed.has(source.branchId)) return null
   const entry = repos.entries.get(source.entryId)
   if (!entry || !accepts(entry) || entry.primaryBranchId !== source.branchId ||
-      entry.updatedAt !== source.updatedAt || entry.title !== source.title ||
+      entry.updatedAt !== source.updatedAt || ('title' in source && entry.title !== source.title) ||
       entry.bodyMd.slice(source.start, source.end) !== source.text) return null
   return entry
 }
