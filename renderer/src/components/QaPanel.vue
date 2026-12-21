@@ -9,6 +9,7 @@ const emit = defineEmits<{ (event: 'open-palette'): void }>()
 const branches = shallowRef<SelectOption[]>([])
 const branch = ref('')
 const descendants = ref(false)
+const questionInput = ref<HTMLInputElement | null>(null)
 const question = ref('')
 const keyword = ref('')
 const query = computed(() => keyword.value.trim() || question.value.trim())
@@ -170,19 +171,26 @@ function closePreview(): void {
       </div>
       <label class="field">
         问题
-        <input v-model="question" :disabled="!branch" data-test="qa-question" type="text" autocomplete="off" placeholder="想从笔记里了解什么？" @keydown.enter="!$event.isComposing && findEvidence()" />
+        <input ref="questionInput" v-model="question" :disabled="!branch" data-test="qa-question" type="text" autocomplete="off" placeholder="想从笔记里了解什么？" @keydown.enter="!$event.isComposing && findEvidence()" />
       </label>
-      <label class="field">
-        检索关键词
-        <input v-model="keyword" :disabled="!branch" data-test="qa-query" type="text" autocomplete="off" placeholder="留空时按完整问题查找" @keydown.enter="!$event.isComposing && findEvidence()" />
-      </label>
+      <div class="field">
+        <label for="qa-keyword">检索关键词（可选）</label>
+        <input id="qa-keyword" v-model="keyword" aria-describedby="qa-keyword-help" :disabled="!branch" data-test="qa-query" type="text" autocomplete="off" placeholder="留空时按完整问题查找" @keydown.enter="!$event.isComposing && findEvidence()" />
+        <p id="qa-keyword-help" class="note">填写后仅按关键词在本机查找。确认后只发送问题和选段。</p>
+      </div>
       <button ref="submit" class="btn-primary" type="button" data-test="qa-submit" :disabled="!branch || !query || working" @click="findEvidence">
-        <span v-if="working" data-test="qa-loading">正在查找…</span>
+        <span v-if="working" data-test="qa-loading">正在本机查找…</span>
         <span v-else>查找依据</span>
       </button>
-      <p class="note">本机查找，确认发送后才会上传。</p>
       <div v-if="result" aria-live="polite" class="results">
-        <p v-if="!result.candidates.length" data-test="qa-empty">没有找到依据。试试更短的关键词，或换个分支。</p>
+        <p v-if="!result.candidates.length" data-test="qa-empty">{{ keyword.trim() ? '没有找到依据。试试更短的关键词，或换个分支。' : '完整问题没有匹配到原文。保留问题，试试在关键词里填笔记中的短语。' }}</p>
+        <template v-else>
+          <p class="note" data-test="qa-found">本机找到 {{ result.candidates.length }} 条依据。</p>
+          <div v-if="!question.trim()" class="field">
+            <p class="note">可以直接查看原文。要提问，请补充问题后重新查找。</p>
+            <button type="button" class="btn-ghost" data-test="qa-add-question" @click="questionInput?.focus()">补充问题</button>
+          </div>
+        </template>
         <article v-for="(item, i) in result.candidates" :key="item.ref" data-test="qa-hit">
           <div class="row">
             <h4>[{{ i + 1 }}] {{ item.title || '（无标题）' }}</h4>

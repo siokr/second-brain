@@ -4,6 +4,11 @@ import { join } from 'node:path'
 
 // 每种错误单独注入真实构建的临时副本。限定组件范围，构建形态改变时明确失败。
 const edits = {
+  FULL_QUERY: ['保留问题', '清空问题'],
+  KEYWORD_ONLY: ['本机找到 ', '本机找到 0'],
+  QUESTION_FOCUS: ['questionInput.value?.focus()', 'void 0'],
+  QUESTION_RESET: ['watch([question, keyword]', 'watch([keyword]'],
+  QUESTION_READY: ['result.value.candidates.length && question.value.trim() ?', 'false ?'],
   SCOPE_FIRST: [/disabled: !branch\.value,(?=\s*"data-test": "qa-question")/, 'disabled: false,'],
   ROLE_OPTIONS: ['emit("open-palette")', 'void 0'],
   ROLE_LABEL: ['__props.roleName ||', '"工作" ||'],
