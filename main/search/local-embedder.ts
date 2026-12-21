@@ -93,16 +93,16 @@ async function loadExtractor(cacheDir: string, offline: boolean): Promise<Featur
  * 同步创建、懒加载。多次调用 embed 共用同一个加载 Promise（模型只加载一次）；
  * 加载失败会清掉 Promise，下一次调用可以重试（比如网络恢复后）。
  */
-export function createLocalEmbedder(cacheDir: string): SemanticEmbedder {
+export function createLocalEmbedder(cacheDir: string) {
   return makeEmbedder(cacheDir, false)
 }
 
 /** 问答不能借用允许下载的加载任务。模型缓存位置和联网策略按实例传入。 */
-export function createOfflineEmbedder(cacheDir: string) {
+export function createOfflineEmbedder(cacheDir: string): SemanticEmbedder & { offline: true } {
   return { ...makeEmbedder(cacheDir, true), offline: true as const }
 }
 
-function makeEmbedder(cacheDir: string, offline: boolean): SemanticEmbedder {
+function makeEmbedder(cacheDir: string, offline: boolean): SemanticEmbedder & { prepare(): Promise<void> } {
   let extractorPromise: Promise<FeatureExtractor> | null = null
 
   function getExtractor(): Promise<FeatureExtractor> {
@@ -120,6 +120,7 @@ function makeEmbedder(cacheDir: string, offline: boolean): SemanticEmbedder {
     model: SEMANTIC_MODEL_ID,
     dim: SEMANTIC_DIM,
 
+    async prepare() { await getExtractor() },
     async embed(texts, kind, check) {
       if (texts.length === 0) return []
       const extractor = await getExtractor()

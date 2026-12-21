@@ -30,6 +30,8 @@ export type QaLocateResult = QaFailure | {
   end: number
 }
 
+export const QA_LOCAL_IPC = { HYBRID: 'qa:hybrid', DOWNLOAD: 'qa:download' } as const
+
 /** S27A 只核对本机模拟请求。选择范围必须是本次来源中连续的原文。 */
 export const QA_SEND_IPC = {
   PREVIEW: 'qa:preview',

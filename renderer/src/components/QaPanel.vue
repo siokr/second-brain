@@ -11,6 +11,15 @@ const branch = ref('')
 const descendants = ref(false)
 const questionInput = ref<HTMLInputElement | null>(null)
 const question = ref('')
+const semantic = ref(false)
+const download = ref<'idle' | 'busy' | 'done' | 'failed'>('idle')
+async function downloadModel(): Promise<void> {
+  if (download.value === 'busy' || !result.value?.semanticUnavailable) return
+  const epoch = requestEpoch
+  download.value = 'busy'
+  const ok = await window.bridge.qaDownload().catch(() => false)
+  if (epoch === requestEpoch) download.value = ok ? 'done' : 'failed'
+}
 const keyword = ref('')
 const query = computed(() => keyword.value.trim() || question.value.trim())
 const result = shallowRef<Extract<QaSearchResult, { ok: true }> | null>(null)
@@ -35,6 +44,7 @@ let requestEpoch = 0
 function clearEvidence(): void {
   const hasRequest = working.value || result.value !== null
   requestEpoch++
+  download.value = 'idle'
   working.value = false
   preparing.value = false
   result.value = null
@@ -49,6 +59,7 @@ function resetInputs(): void {
   clearEvidence()
 }
 
+watch(semantic, clearEvidence, { flush: 'sync' })
 watch([branch, descendants], resetInputs, { flush: 'sync' })
 watch([question, keyword], () => {
   if (working.value || result.value || error.value) clearEvidence()
@@ -58,6 +69,7 @@ async function refresh(invalidated = false): Promise<void> {
   const epoch = ++scopeEpoch
   const hadRequest = !!(result.value || working.value || question.value || keyword.value)
   resetInputs()
+  semantic.value = false
   branch.value = ''
   descendants.value = false
   branches.value = []
@@ -93,9 +105,12 @@ async function findEvidence(): Promise<void> {
   const epoch = requestEpoch
   working.value = true
   try {
-    const response = await window.bridge.qaSearch({
+    const payload = {
       query: query.value, branchIds: [branch.value], includeDescendants: descendants.value
-    })
+    }
+    const response = semantic.value
+      ? await window.bridge.qaHybrid(payload, question.value.trim())
+      : await window.bridge.qaSearch(payload)
     if (epoch !== requestEpoch) return
     if (response.ok) result.value = response
     else if (response.code === 'INVALID') error.value = '请将检索词缩短至 400 字以内。'
@@ -176,13 +191,26 @@ function closePreview(): void {
       <div class="field">
         <label for="qa-keyword">检索关键词（可选）</label>
         <input id="qa-keyword" v-model="keyword" aria-describedby="qa-keyword-help" :disabled="!branch" data-test="qa-query" type="text" autocomplete="off" placeholder="留空时按完整问题查找" @keydown.enter="!$event.isComposing && findEvidence()" />
-        <p id="qa-keyword-help" class="note">填写后仅按关键词在本机查找。确认后只发送问题和选段。</p>
+        <p id="qa-keyword-help" class="note">{{ semantic ? '关键词优先，按问题语义补足。未填问题时用关键词比对。' : '填写后仅按关键词在本机查找。' }}确认后只发送问题和选段。</p>
+        <label class="include"><input v-model="semantic" :disabled="!branch" type="checkbox" data-test="qa-semantic" />用本机语义补充依据</label>
       </div>
-      <button ref="submit" class="btn-primary" type="button" data-test="qa-submit" :disabled="!branch || !query || working" @click="findEvidence">
+      <div v-if="working && semantic && !result" class="row" role="status">
+        <span>正在本机查找并比对语义…</span>
+        <button type="button" class="btn-ghost" data-test="qa-stop" @click="clearEvidence">取消查找</button>
+      </div>
+      <button v-else ref="submit" class="btn-primary" type="button" data-test="qa-submit" :disabled="!branch || !query || working" @click="findEvidence">
         <span v-if="working" data-test="qa-loading">正在本机查找…</span>
         <span v-else>查找依据</span>
       </button>
       <div v-if="result" aria-live="polite" class="results">
+        <div v-if="result.semanticUnavailable" class="field" role="status" data-test="qa-fallback">
+          <p v-if="download === 'done'">模型已就绪，请重新查找。</p>
+          <template v-else>
+            <p>{{ download === 'failed' ? '模型下载失败' : '本机语义暂不可用' }}，本次仅按关键词查找。</p>
+            <button type="button" class="btn-ghost" data-test="qa-download" :disabled="download === 'busy'" @click="downloadModel">{{ download === 'busy' ? '正在下载…' : '下载本地模型（约 23 MB）' }}</button>
+            <span class="note">仅联网获取模型，不上传笔记。</span>
+          </template>
+        </div>
         <p v-if="!result.candidates.length" data-test="qa-empty">{{ keyword.trim() ? '没有找到依据。试试更短的关键词，或换个分支。' : '完整问题没有匹配到原文。保留问题，试试在关键词里填笔记中的短语。' }}</p>
         <template v-else>
           <p class="note" data-test="qa-found">本机找到 {{ result.candidates.length }} 条依据。</p>
@@ -196,6 +224,7 @@ function closePreview(): void {
             <h4>[{{ i + 1 }}] {{ item.title || '（无标题）' }}</h4>
             <button type="button" class="btn-ghost" data-test="qa-locate" :disabled="working" :aria-label="'查看原文 ' + (i + 1)" @click="locate(item.ref)">查看原文</button>
           </div>
+          <span v-if="item.match" class="note" data-test="qa-match">{{ item.match === 'keyword' ? '关键词命中' : '语义相关' }}</span>
           <p data-test="qa-snippet">{{ item.text }}</p>
           <span v-if="item.truncated" class="note" data-test="qa-truncated">长段落已截断</span>
         </article>

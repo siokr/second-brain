@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { QA_SEND_IPC } from '../shared/qa'
+import { QA_SEND_IPC, QA_LOCAL_IPC } from '../shared/qa'
 import { IPC, type BridgeApi } from '../shared/ipc'
 
 /**
@@ -91,6 +91,8 @@ const bridge: BridgeApi = {
   qaCancel: () => ipcRenderer.send(QA_SEND_IPC.CANCEL),
   qaBranches: () => ipcRenderer.invoke(IPC.QA_BRANCHES),
   qaRole: (roleId) => ipcRenderer.send(IPC.QA_ROLE, roleId),
+  qaHybrid: (payload, question) => ipcRenderer.invoke(QA_LOCAL_IPC.HYBRID, payload, question),
+  qaDownload: () => ipcRenderer.invoke(QA_LOCAL_IPC.DOWNLOAD),
   qaSearch: (payload) => ipcRenderer.invoke(IPC.QA_SEARCH, payload),
   qaLocate: (payload) => ipcRenderer.invoke(IPC.QA_LOCATE, payload),
   qaClear: () => ipcRenderer.send(IPC.QA_CLEAR),

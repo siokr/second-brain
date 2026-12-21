@@ -1,10 +1,14 @@
 import type { WebContents } from 'electron'
-import { QA_SEND_IPC } from '../../shared/qa'
+import { QA_SEND_IPC, QA_LOCAL_IPC } from '../../shared/qa'
+import type { OfflineModel } from '../search/qa-semantic'
 import { IPC } from '../../shared/ipc'
 import { createQaSession } from '../search/qa'
 
 /** 每个窗口独占来源表。子框架和导航前的旧页面不能操作新页面的请求。 */
-export function bindQaWindow(contents: WebContents, deps: Parameters<typeof createQaSession>[0]): () => void {
+export function bindQaWindow(contents: WebContents, deps: Parameters<typeof createQaSession>[0] & {
+  offlineModel: OfflineModel
+  downloadModel(): Promise<void>
+}): () => void {
   const session = createQaSession(deps)
   const reset = () => session.setRole('')
   const clear = () => session.clear()
@@ -28,6 +32,19 @@ export function bindQaWindow(contents: WebContents, deps: Parameters<typeof crea
   })
   contents.ipc.handle(IPC.QA_BRANCHES, event =>
     event.senderFrame === contents.mainFrame ? session.branches() : [])
+  contents.ipc.handle(QA_LOCAL_IPC.HYBRID, (event, payload, question) =>
+    event.senderFrame === contents.mainFrame
+      ? session.searchHybrid(payload, question, deps.offlineModel)
+      : { ok: false, code: 'UNAVAILABLE' })
+  contents.ipc.handle(QA_LOCAL_IPC.DOWNLOAD, async event => {
+    if (event.senderFrame !== contents.mainFrame || deps.isVaultLocked()) return false
+    try {
+      await deps.downloadModel()
+      return true
+    } catch {
+      return false
+    }
+  })
   contents.ipc.handle(IPC.QA_SEARCH, (event, payload) =>
     event.senderFrame === contents.mainFrame ? session.search(payload) : { ok: false, code: 'UNAVAILABLE' })
   contents.ipc.handle(IPC.QA_LOCATE, (event, payload) =>

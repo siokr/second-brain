@@ -283,6 +283,8 @@ import type { QaSendBridge, QaSearchPayload, QaSearchResult, QaLocatePayload, Qa
 export interface BridgeApi extends QaSendBridge {
   qaRole(roleId: string): void
   qaBranches(): Promise<{ value: string; label: string }[]>
+  qaHybrid(payload: QaSearchPayload, question: string): Promise<QaSearchResult>
+  qaDownload(): Promise<boolean>
   qaSearch(payload: QaSearchPayload): Promise<QaSearchResult>
   qaLocate(payload: QaLocatePayload): Promise<QaLocateResult>
   qaClear(): void

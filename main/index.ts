@@ -27,7 +27,7 @@ import {
 import { registerBackupIpc } from './ipc/backup'
 import { bindQaWindow } from './ipc/qa'
 import { registerSearchIpc } from './ipc/search'
-import { createLocalEmbedder, type SemanticEmbedder } from './search/local-embedder'
+import { createLocalEmbedder, createOfflineEmbedder } from './search/local-embedder'
 import { registerGraphIpc } from './ipc/graph'
 import { registerStatsIpc } from './ipc/stats'
 
@@ -61,13 +61,16 @@ let vault: Vault | null = null
 let vaultSession: VaultSessionStore | null = null
 let backupStore: BackupConfigStore | null = null
 /** 本地语义嵌入器（S24）：懒创建；模型在第一次 embed 时才动态加载/下载。 */
-let localEmbedder: SemanticEmbedder | null = null
+function modelCacheDir(): string {
+  return process.env['SECOND_BRAIN_MODEL_CACHE'] || join(app.getPath('userData'), 'models')
+}
 
-function getLocalEmbedder(): SemanticEmbedder {
+let localEmbedder: ReturnType<typeof createLocalEmbedder> | null = null
+
+function getLocalEmbedder() {
   if (!localEmbedder) {
     /* 模型缓存默认放 userData/models；验收/演示可用环境变量指向已有缓存，不碰真实库 */
-    const cacheDir = process.env['SECOND_BRAIN_MODEL_CACHE'] || join(app.getPath('userData'), 'models')
-    localEmbedder = createLocalEmbedder(cacheDir)
+    localEmbedder = createLocalEmbedder(modelCacheDir())
   }
   return localEmbedder
 }
@@ -309,6 +312,8 @@ function createWindow(): void {
   })
 
   clearQa = bindQaWindow(mainWindow.webContents, {
+    offlineModel: createOfflineEmbedder(modelCacheDir()),
+    downloadModel: () => getLocalEmbedder().prepare(),
     getAiStatus: () => aiStore.status(),
     transport: { readApiKey: () => aiStore.readApiKey() },
     getRepos: () => database?.repos ?? null,

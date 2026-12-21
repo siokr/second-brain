@@ -26,8 +26,8 @@ const edits = {
 }
 
 export const labels = Object.keys(edits)
-export function mutant(label) {
-  const [anchor, replacement] = edits[label]
+export function mutant(label, changes = edits) {
+  const [anchor, replacement] = changes[label]
   return app => {
     const assets = join(app, 'renderer', 'assets')
     const file = join(assets, readdirSync(assets).find(f => /^index-.*\.js$/.test(f)))
